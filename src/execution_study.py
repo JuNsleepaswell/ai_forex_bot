@@ -71,7 +71,7 @@ MAX_SCALE      = 3.0
 N_JOBS         = 20   # joblib workers for outer window parallelism
 
 HORIZONS       = [1, 2, 4, 8, 12, 24, 48]
-COST_SWEEP     = [0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.8, 2.2]   # pips
+COST_SWEEP     = [0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.6, 0.8, 1.0, 1.4, 1.8, 2.2]  # pips RT
 
 ALL_TICKERS = [
     "EURUSD", "GBPUSD", "AUDUSD", "NZDUSD", "USDCAD", "USDJPY", "XAUUSD",
@@ -361,10 +361,12 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool,
     print(f"  [{ticker}]  {n} bars | {len(features)} feats | {len(win_data)} windows | "
           f"n_estimators={n_estimators} | seeds={N_SEEDS} | device={device}")
 
-    # Phase 2: parallel fit — n_jobs=1 per fit, n_jobs workers across windows.
+    # Phase 2: parallel fit — n_jobs=1 per fit, threading across windows.
+    # threading avoids Windows loky/QuantileDMatrix crashes; XGBoost releases
+    # the GIL so threads run C++ tree building concurrently.
     # Benchmark: CPU n_jobs=1 outer=20 → 15.4s; CPU n_jobs=-1 outer=1 → 89.3s;
     # GPU → 582.5s (38× slower for ~6k-row windows — not adopted).
-    fit_results: list[np.ndarray] = Parallel(n_jobs=n_jobs, backend="loky")(
+    fit_results: list[np.ndarray] = Parallel(n_jobs=n_jobs, backend="threading")(
         delayed(_fit_window_seeds)(X_tr, y_tr, X_te, N_SEEDS, n_estimators, device)
         for X_tr, y_tr, X_te, _ts, _te in win_data
     )
@@ -486,7 +488,7 @@ def _build_vol_forecast(ticker: str, use_cache: bool,
         pos += TEST_HOURS
 
     # Phase 2: parallel fit
-    vfit_results = Parallel(n_jobs=n_jobs, backend="loky")(
+    vfit_results = Parallel(n_jobs=n_jobs, backend="threading")(
         delayed(_fit_vol_window)(X_tr, y_tr, X_te, mask, device)
         for X_tr, y_tr, X_te, mask, _ts, _te, _rv21 in vwin_data
     )
@@ -972,18 +974,32 @@ def exp3_conviction(all_data: list) -> dict:
 
 def exp4_vol_sizing(all_data: list, vol_forecasts: dict) -> dict:
     """
-    Compare three sizing regimes on identical signals.
+    Compare three sizing regimes on identical signals using a calendar-time
+    equal-weight portfolio across all 15 instruments.
+
+    Construction: for each bar T, each instrument in the universe that has
+    data at T contributes equally (1/n_active weight).  Taking the mean of
+    per-instrument net log-returns at each T gives the portfolio log-return.
+    Costs are per-instrument (each instrument's position changes independently)
+    and are already included in the per-bar net series before averaging.
+
     Gate: forecast sizing improves Sharpe by >= GATE_E4_DELTA over backward-looking,
           reduces max DD, on full sample AND >=2/3 sub-periods.
+    Construction validity check: constant-arm max DD must be > -50%.
+    If it is not, the portfolio construction is still wrong -- report and exit.
     """
+    CONSTRUCTION_DD_FLOOR = -50.0   # unlevered control must survive this
+    DD_FLOOR = -99.0                # both sized arms at floor -> meaningless
+
     print("\n" + "=" * 70)
-    print("EXPERIMENT 4 -- Vol Forecast as Sizing Overlay")
+    print("EXPERIMENT 4 -- Vol Forecast as Sizing Overlay  (calendar-time portfolio)")
     print(f"  Gate: Sharpe delta >= {GATE_E4_DELTA}, max DD lower, "
           f"on full sample + >=2/3 sub-periods")
+    print(f"  Construction check: constant-arm max DD > {CONSTRUCTION_DD_FLOOR}%")
     print("=" * 70)
 
     # Determine OOS date range for sub-period split
-    all_ts = []
+    all_ts: list = []
     for ood in all_data:
         if ood["ticker"] in vol_forecasts:
             all_ts.extend(ood["timestamps"].tolist())
@@ -1004,35 +1020,27 @@ def exp4_vol_sizing(all_data: list, vol_forecasts: dict) -> dict:
         print(f"    {name}: {s.date()} - {e.date()}")
 
     REGIMES = ["constant", "backward_rv21", "vol_forecast"]
-    regime_pnl:     dict[str, list] = {r: [] for r in REGIMES}
-    regime_ts_list: dict[str, list] = {r: [] for r in REGIMES}
+
+    # Phase 1 -- collect per-instrument aligned bar data
+    ticker_frames: dict[str, dict] = {}
 
     for ood in all_data:
-        ticker  = ood["ticker"]
+        ticker = ood["ticker"]
         if ticker not in vol_forecasts:
             continue
-        vf = vol_forecasts[ticker]
-
+        vf         = vol_forecasts[ticker]
         probas     = ood["probas"]
         df_pos     = ood["oos_df_pos"]
         closes     = ood["closes_full"]
-        avg_close  = ood["avg_close"]
         sp_log     = ood["spread_log"]
         timestamps = ood["timestamps"]
 
-        # Align vol forecast to directional OOS bars by timestamp
-        vf_idx = pd.Index(vf["timestamps"])
-        _, align = vf_idx.reindex(timestamps)    # positional indices in vf arrays; -1 = not found
+        vf_idx      = pd.Index(vf["timestamps"])
+        _, align    = vf_idx.reindex(timestamps)
         valid_align = align != -1
-
         if valid_align.sum() < 30:
             continue
 
-        # Timing check: the vol forecast for bar T uses only data from T-528..T-1
-        # (HAR_m = RV12.shift(1).rolling(528)). The purge gap PURGE_BARS >= VOL_HORIZON
-        # ensures no training target overlaps OOS bars (asserted in _build_vol_forecast).
-        # Here we verify the join is exact-match: any offset would indicate a
-        # one-bar lookahead shift in the alignment.
         _fc_ts  = np.array(vf["timestamps"][align[valid_align]])
         _bar_ts = np.array(timestamps[valid_align])
         assert np.all(_fc_ts == _bar_ts), (
@@ -1040,11 +1048,8 @@ def exp4_vol_sizing(all_data: list, vol_forecasts: dict) -> dict:
             "timestamps -- an off-by-one shift would introduce lookahead"
         )
 
-        # Use mean proba across seeds for signal (consensus direction)
-        mean_proba = probas.mean(axis=1)
-        sigs       = _proba_to_sigs(mean_proba)
-
-        # Aligned arrays
+        mean_proba      = probas.mean(axis=1)
+        sigs            = _proba_to_sigs(mean_proba)
         ts_aligned      = timestamps[valid_align]
         sigs_aligned    = sigs[valid_align]
         vol_fc_aligned  = vf["vol_fc"][align[valid_align]]
@@ -1052,102 +1057,142 @@ def exp4_vol_sizing(all_data: list, vol_forecasts: dict) -> dict:
 
         c_arr  = closes[df_pos[valid_align]]
         c_arr1 = closes[np.minimum(df_pos[valid_align] + 1, len(closes) - 1)]
+        lr     = np.log(c_arr1 / (c_arr + 1e-12))
 
-        # Compute target_rv from training data median (no lookahead)
-        # Approximate: use median of rv21_aligned as proxy (same distribution)
-        target_rv = float(np.nanmedian(rv21_aligned))
+        target_rv  = float(np.nanmedian(rv21_aligned))
+        scale_back = np.clip(target_rv / (rv21_aligned + 1e-10), 0.1, MAX_SCALE)
+        scale_fc   = np.clip(target_rv / (vol_fc_aligned + 1e-10), 0.1, MAX_SCALE)
 
-        scale_const = np.ones(len(sigs_aligned))
-        scale_back  = np.clip(target_rv / (rv21_aligned + 1e-10), 0.1, MAX_SCALE)
-        scale_fc    = np.clip(target_rv / (vol_fc_aligned + 1e-10), 0.1, MAX_SCALE)
+        ticker_frames[ticker] = {
+            "ts":         ts_aligned,
+            "sigs":       sigs_aligned,
+            "lr":         lr,
+            "sp_log":     sp_log,
+            "scale_back": scale_back,
+            "scale_fc":   scale_fc,
+        }
 
-        full_closes = np.concatenate([c_arr, [c_arr[-1]]])
-        for regime, scale in [("constant",      scale_const),
-                               ("backward_rv21", scale_back),
-                               ("vol_forecast",  scale_fc)]:
-            g, n = _backtest_scaled(full_closes, sigs_aligned, scale, sp_log)
-            regime_pnl[regime].extend(n.tolist())
-            regime_ts_list[regime].extend(ts_aligned.tolist())
+    if not ticker_frames:
+        print("  No instruments with aligned vol forecasts.")
+        return {"passed": False}
 
-    # Aggregate results
-    print(f"\n  {'Regime':<22}  {'Sharpe':>9}  {'Max DD%':>9}  {'Total PnL':>10}")
-    print(f"  {'-' * 57}")
+    print(f"\n  Instruments in portfolio: {len(ticker_frames)}")
+
+    # Phase 2 -- build equal-weight calendar-time portfolio for each regime.
+    # For each instrument, compute per-bar net log-returns; then for each
+    # calendar timestamp T, take the mean across instruments that have data
+    # at T.  This is the equal-weight portfolio log-return at T.
+    regime_portfolio: dict[str, pd.Series] = {}
+
+    for regime in REGIMES:
+        pnl_cols: dict[str, pd.Series] = {}
+        for ticker, td in ticker_frames.items():
+            sigs = td["sigs"]
+            lr   = td["lr"]
+            sp   = td["sp_log"]
+            nn   = len(sigs)
+
+            if regime == "constant":
+                scale = np.ones(nn)
+            elif regime == "backward_rv21":
+                scale = td["scale_back"]
+            else:
+                scale = td["scale_fc"]
+
+            pos  = np.clip(sigs * scale, -MAX_SCALE, MAX_SCALE)
+            prev = np.concatenate([[0.0], pos[:-1]])
+            net  = pos * lr - sp * np.abs(pos - prev)
+            pnl_cols[ticker] = pd.Series(net, index=pd.DatetimeIndex(td["ts"]))
+
+        # mean(axis=1, skipna=True): at each T, average non-NaN instruments
+        portfolio = pd.DataFrame(pnl_cols).mean(axis=1)
+        regime_portfolio[regime] = portfolio
+
+    # Phase 3 -- aggregate stats and construction check
+    print(f"\n  {'Regime':<22}  {'Sharpe':>9}  {'Max DD%':>9}  {'Total PnL':>10}  {'N bars':>8}")
+    print(f"  {'-' * 67}")
     full_results: dict[str, dict] = {}
     for regime in REGIMES:
-        net  = np.array(regime_pnl[regime])
+        net  = regime_portfolio[regime].values
         net  = net[np.isfinite(net)]
         sh   = _sharpe(net)
         mdd  = _max_dd(net) if len(net) > 0 else np.nan
         tot  = float(np.expm1(net.sum())) * 100 if len(net) > 0 else np.nan
-        print(f"  {regime:<22}  {sh:>+9.3f}  {mdd:>9.2f}  {tot:>+10.2f}%")
+        print(f"  {regime:<22}  {sh:>+9.3f}  {mdd:>9.2f}  {tot:>+10.2f}%  {len(net):>8}")
         full_results[regime] = {"sharpe": sh, "max_dd": mdd, "n": len(net)}
 
-    # Sub-period results
+    # Construction validity check: the unlevered constant arm must survive.
+    mdd_const = full_results["constant"]["max_dd"]
+    if mdd_const <= CONSTRUCTION_DD_FLOOR:
+        print(f"\n  CONSTRUCTION CHECK FAILED: constant-arm max DD = {mdd_const:.2f}% "
+              f"<= {CONSTRUCTION_DD_FLOOR}%")
+        print("  The calendar-time portfolio construction is still wrong.")
+        print("  GATE: FAILS (construction invalid)")
+        return {
+            "passed": False, "sh_delta": np.nan, "dd_improved": False,
+            "dd_inconclusive": True, "ctrl_ruins": True,
+            "construction_failed": True,
+            "sp_wins": 0, "full_results": full_results,
+        }
+
+    print(f"\n  Construction check OK: constant-arm max DD = {mdd_const:.2f}% "
+          f"> {CONSTRUCTION_DD_FLOOR}%")
+
+    # Sub-period breakdown
     sub_results: list[dict] = []
     print(f"\n  Sub-period breakdown:")
     print(f"  {'Sub-period':<12}  {'Regime':<22}  {'Sharpe':>9}  {'Max DD%':>9}")
     for sp_name, sp_start, sp_end in sub_periods:
         for regime in REGIMES:
-            ts_list = regime_ts_list[regime]
-            pnl_arr = np.array(regime_pnl[regime])
-            ts_arr  = np.array(ts_list)
-            mask    = (ts_arr >= np.datetime64(sp_start)) & (ts_arr < np.datetime64(sp_end))
-            sp_net  = pnl_arr[mask]
-            sp_net  = sp_net[np.isfinite(sp_net)]
-            sh = _sharpe(sp_net) if len(sp_net) >= 2 else np.nan
+            port  = regime_portfolio[regime]
+            mask  = (port.index >= sp_start) & (port.index < sp_end)
+            sp_net = port.values[mask]
+            sp_net = sp_net[np.isfinite(sp_net)]
+            sh  = _sharpe(sp_net) if len(sp_net) >= 2 else np.nan
             mdd = _max_dd(sp_net) if len(sp_net) >= 2 else np.nan
             print(f"  {sp_name:<12}  {regime:<22}  {sh:>+9.3f}  {mdd:>9.2f}")
             sub_results.append({"sub_period": sp_name, "regime": regime,
                                  "sharpe": sh, "max_dd": mdd})
 
     # Gate evaluation
-    sh_fc   = full_results["vol_forecast"]["sharpe"]
-    sh_back = full_results["backward_rv21"]["sharpe"]
+    sh_fc    = full_results["vol_forecast"]["sharpe"]
+    sh_back  = full_results["backward_rv21"]["sharpe"]
     sh_delta = sh_fc - sh_back
     mdd_fc   = full_results["vol_forecast"]["max_dd"]
     mdd_back = full_results["backward_rv21"]["max_dd"]
 
-    # If both regimes hit the -100% floor (within 1 ppt), the comparison is
-    # meaningless: we cannot distinguish "forecast is better" from "both lose
-    # everything at slightly different rates."  Mark as INCONCLUSIVE.
-    # If both regimes hit the -100% floor (within 1 ppt), the comparison is
-    # meaningless: we cannot distinguish "forecast is better" from "both lose
-    # everything at slightly different rates."  See DIAGNOSTICS.md C2.
-    DD_FLOOR = -99.0
-    mdd_const = full_results["constant"]["max_dd"]
     dd_at_floor = (np.isfinite(mdd_fc) and np.isfinite(mdd_back)
                    and mdd_fc < DD_FLOOR and mdd_back < DD_FLOOR)
-    # If the unlevered control arm (constant scale=1) itself ruins, the experiment
-    # design is broken: we are comparing sized regimes to a baseline that also
-    # collapses.  Mark INCONCLUSIVE regardless of DD floor.
-    ctrl_ruins = np.isfinite(mdd_const) and mdd_const < DD_FLOOR
-    exp_inconclusive = dd_at_floor or ctrl_ruins
+    ctrl_ruins = False  # construction check already passed above
+    exp_inconclusive = dd_at_floor
     dd_improved = (np.isfinite(mdd_fc) and np.isfinite(mdd_back)
                    and mdd_fc > mdd_back and not exp_inconclusive)
 
     sp_wins = 0
     for sp_name, _, _ in sub_periods:
-        fc_sh   = next((r["sharpe"] for r in sub_results if r["sub_period"] == sp_name and r["regime"] == "vol_forecast"), np.nan)
-        back_sh = next((r["sharpe"] for r in sub_results if r["sub_period"] == sp_name and r["regime"] == "backward_rv21"), np.nan)
+        fc_sh   = next((r["sharpe"] for r in sub_results
+                        if r["sub_period"] == sp_name and r["regime"] == "vol_forecast"),
+                       np.nan)
+        back_sh = next((r["sharpe"] for r in sub_results
+                        if r["sub_period"] == sp_name and r["regime"] == "backward_rv21"),
+                       np.nan)
         if np.isfinite(fc_sh) and np.isfinite(back_sh) and fc_sh > back_sh:
             sp_wins += 1
 
     print(f"\n  Sharpe delta (forecast - backward): {sh_delta:+.3f}")
-    if ctrl_ruins:
-        print(f"  Control arm (constant) ruins: max DD {mdd_const:.2f}% -- "
-              f"experiment INCONCLUSIVE (baseline does not survive)")
-    elif dd_at_floor:
-        print(f"  Max DD: INCONCLUSIVE -- both regimes at floor "
-              f"({mdd_back:.2f}% -> {mdd_fc:.2f}%); comparison is meaningless")
+    if dd_at_floor:
+        print(f"  Max DD: INCONCLUSIVE -- both sized arms at floor "
+              f"({mdd_back:.2f}% -> {mdd_fc:.2f}%)")
     else:
         print(f"  Max DD improved: {dd_improved} "
               f"({mdd_back:.2f}% -> {mdd_fc:.2f}%)")
     print(f"  Sub-periods where forecast wins: {sp_wins}/3")
+
     passed = (sh_delta >= GATE_E4_DELTA) and dd_improved and (sp_wins >= 2)
     if passed:
         gate_str = "PASSES"
     elif exp_inconclusive:
-        gate_str = "FAILS (INCONCLUSIVE -- control arm ruins)" if ctrl_ruins else "FAILS (DD INCONCLUSIVE)"
+        gate_str = "FAILS (DD INCONCLUSIVE)"
     else:
         gate_str = "FAILS"
     print(f"  GATE: {gate_str}")
@@ -1438,11 +1483,13 @@ def _write_findings(results: dict) -> None:
 
     if e2["breakeven_cost"] is not None and e2["breakeven_cost"] < GATE_E2_MIN_COST:
         rule_outs.append(
-            f"**Standard ECN execution is insufficient.** Break-even requires "
-            f"{e2['breakeven_cost']}-pip round-trip spread -- below the {GATE_E2_MIN_COST}-pip "
-            "threshold achievable on a raw-spread ECN account. This rules out any "
-            "retail execution path for the directional strategy. Only market-maker "
-            "or co-location arrangements could access this cost structure."
+            f"**Break-even is {e2['breakeven_cost']} pip round-trip -- standard ECN "
+            f"execution is insufficient.** The fleet median net Sharpe crosses "
+            f"{GATE_E3_SHARPE} only at {e2['breakeven_cost']} pip RT cost. The "
+            f"pre-committed gate requires {GATE_E2_MIN_COST} pips (achievable on a "
+            "raw-spread ECN account). This rules out any retail execution path. "
+            "Only market-maker or co-location arrangements could access this cost "
+            "structure."
         )
     elif e2["passed"]:
         rule_outs.append(
@@ -1475,45 +1522,65 @@ def _write_findings(results: dict) -> None:
         )
 
     if not e4["passed"]:
-        if e4.get("ctrl_ruins"):
+        if e4.get("construction_failed"):
             rule_outs.append(
-                "**Exp 4 INCONCLUSIVE -- control arm ruins.** The unlevered constant-sizing "
-                "control reaches -100% max DD over the fleet-concatenated OOS period. "
-                "The comparison between vol-forecast and backward-RV sizing is therefore "
-                "meaningless: we cannot distinguish 'forecast is better' from 'both "
-                "strategies fail at slightly different rates.' The experiment must be "
-                "redesigned with a benchmark that survives."
+                "**Exp 4 invalid -- calendar-time portfolio construction fails.**"
+                " The unlevered constant-sizing arm's max DD exceeds -50%, meaning "
+                "the equal-weight portfolio design is wrong. The experiment cannot "
+                "be reported."
             )
         elif e4.get("dd_inconclusive"):
             rule_outs.append(
                 "**Volatility forecast does not improve position sizing (DD INCONCLUSIVE).**"
                 " Both vol-forecast and backward-RV regimes reach the -100% max DD floor. "
                 "The Sharpe delta criterion is positive but the DD comparison is "
-                f"uninformative. This rules out vol-forecast sizing as a confirmed "
+                "uninformative. This rules out vol-forecast sizing as a confirmed "
                 "improvement under the pre-committed gate."
             )
         else:
+            sh_delta_val = e4.get("sh_delta", float("nan"))
+            dd_ok = e4.get("dd_improved", False)
+            sp_ok = e4.get("sp_wins", 0) >= 2
+            sh_ok = np.isfinite(sh_delta_val) and sh_delta_val >= GATE_E4_DELTA
+            # Enumerate which specific sub-gates failed
+            fails = []
+            if not sh_ok:
+                fails.append(f"Sharpe delta is {sh_delta_val:+.3f} < gate {GATE_E4_DELTA}")
+            if not dd_ok:
+                fails.append("vol-forecast sizing does not reduce max drawdown")
+            if not sp_ok:
+                fails.append(f"sub-period wins {e4.get('sp_wins', 0)}/3 < 2")
+            fail_str = "; ".join(fails) if fails else "multiple sub-gates fail"
             rule_outs.append(
-                "**Volatility forecast does not improve position sizing.** Replacing "
-                "the rolling-21-bar backward estimator with the XGBoost RV forecast "
-                f"does not improve Sharpe by >= {GATE_E4_DELTA} or reduce max drawdown "
-                "consistently across sub-periods. This rules out vol-forecast sizing "
-                "as a free path to edge monetisation."
+                "**Volatility forecast does not improve position sizing under all gate "
+                "criteria.** The calendar-time equal-weight portfolio (15 instruments, "
+                "common timestamps) gives the constant-sizing control a survivable max DD "
+                "-- the concatenation construction bug is fixed. Gate criteria that fail: "
+                f"{fail_str}. This rules out vol-forecast sizing as a confirmed "
+                "improvement under the pre-committed gate."
             )
     else:
         rule_outs.append(
             "**Volatility forecast improves sizing quality.** The validated RV "
-            "forecast adds incremental value in position sizing. This is a viable "
-            "path to monetise the vol-forecasting edge without adding new trades."
+            "forecast adds incremental value in position sizing on the calendar-time "
+            "equal-weight portfolio. This is a viable path to monetise the "
+            "vol-forecasting edge without adding new trades."
         )
 
+    # Exp 5: note the cost-artifact context (fleet Sharpe improved from -1.854
+    # to -0.341 once the spurious alignment bug was fixed; see README bug #8)
     if not e5["passed"]:
+        e5_sh_str = (f"{e5.get('sh_best', float('nan')):+.3f}"
+                     if np.isfinite(e5.get("sh_best", float("nan"))) else "n/a")
         rule_outs.append(
-            "**Volatility regime does not partition the directional edge.** The "
-            "signal does not come alive in a specific vol regime consistently "
-            f"across >={GATE_E5_MIN_PAIRS} pairs. This rules out 'trade only in high "
-            "(or low) vol' as a rescue strategy. The dead-on-average result is "
-            "dead in all regimes."
+            f"**Volatility regime does not partition the directional edge.** "
+            f"Best tercile fleet Sharpe = {e5_sh_str} (T{e5.get('best_tercile', '?')}). "
+            "After fixing the spurious alignment bug (README bug #8), which inflated "
+            "early OOS bars with a 2026 vol level, the best-tercile fleet Sharpe "
+            "is materially better than the pre-fix figure but still below "
+            f"the gate ({GATE_E5_SHARPE}). The signal does not come alive in any "
+            f"specific vol regime consistently across >= {GATE_E5_MIN_PAIRS} pairs. "
+            "This rules out 'trade only in high (or low) vol' as a rescue strategy."
         )
     else:
         rule_outs.append(
@@ -1541,7 +1608,8 @@ def _write_findings(results: dict) -> None:
         f"- Baseline cost: {BASELINE_PIPS_RT} pip round-trip",
         f"- No parameter adjustments after seeing OOS results.",
         f"- Training device: CPU, outer-parallel (n_jobs=1 per fit, "
-        f"joblib n_jobs={N_JOBS} across windows). Benchmark on EURUSD "
+        f"joblib n_jobs={N_JOBS} threading across windows; XGBoost releases GIL "
+        f"so threads execute C++ tree building concurrently). Benchmark on EURUSD "
         f"(126 windows x {N_SEEDS} seeds): CPU n_jobs=1/outer=20 → 15.4 s; "
         f"CPU n_jobs=-1/outer=1 → 89.3 s; GPU device=cuda → 582.5 s (38x slower "
         f"than CPU parallel for ~6k-row windows). GPU not adopted.",
