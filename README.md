@@ -1,44 +1,14 @@
 # Quantitative Research Pipeline
 
-A systematic research pipeline for testing whether trading strategies survive
-realistic transaction costs and out-of-sample validation. Seven independent
-studies, each with pre-committed acceptance criteria defined before results
-were computed.
+The H1 FX directional signal (XGBoost, 15 pairs) has a measurable gross edge
+of roughly 0.18 pip per bar. It breaks even at **0.6 pips round-trip** — narrowly
+below the ~0.8-0.9 pip cost of a retail raw-spread ECN account. The signal is
+real; execution is the bottleneck.
 
----
-
-## Engineering Highlights
-
-### Walk-forward validation with purge gaps
-
-All backtests use a strict train / test / purge structure. A gap of 5–24 bars
-separates the training cutoff from the first OOS bar, sized to the longest
-rolling lookback in the feature set. This prevents realized-volatility features,
-moving averages, and cointegration residuals from leaking across the boundary.
-
-### Live / backtest feature reconciliation (1×10⁻⁶ tolerance)
-
-`reconcile_features.py` recomputes every feature offline from the same bar data
-the live system used, then diffs the values. Any divergence above 1×10⁻⁶
-relative error is flagged FAIL. This surfaced a floating-point mismatch between
-the pandas_ta Wilder EMA and the manual rolling implementation used in training.
-
-### MT5 live deployment harness
-
-`src/10_live_trader.py` / `src/live_audusd_xgb.py` implement production-grade
-handling that backtests cannot test:
-
-- **Broker-state resync** — reads open positions from MT5 on every reconnect;
-  does not assume the in-memory position register survived the disconnect.
-- **Stale-bar detection** — tracks `last_processed_bar_time`; skips signal
-  logic if the fetched bar matches the prior poll cycle.
-- **Dynamic filling-mode resolution** — reads `symbol_info().filling_mode`
-  bitmask at startup; selects IOC, FOK, or RETURN based on broker capability
-  rather than hardcoding one mode.
-- **ATR-based stops** — stop distance computed from current ATR, not a fixed
-  pip value, so risk scales with realized volatility.
-- **Prop-firm risk limits** — daily drawdown floor, trailing high-water-mark,
-  configurable daily reset at the broker-confirmed reset hour (not assumed UTC).
+This is a systematic research pipeline for testing whether trading strategies
+survive realistic transaction costs and out-of-sample validation. Seven
+independent studies, each with pre-committed acceptance criteria defined before
+results were computed.
 
 ---
 
@@ -156,6 +126,41 @@ at h=12. AUDCAD: code reported 13.094 pips; correct value was 1.091 pips.
 claiming a multi-bar pip edge that does not exist, and potentially advancing the
 strategy to live testing on fabricated out-of-sample performance.
 
+### 10 — Cost charged at 2× (round-trip spread applied per leg)
+
+**What:** `sp_log` was built from `BASELINE_PIPS_RT = 1.8` (the full
+round-trip cost), but applied against `|delta_pos|` at every position change.
+Since a round trip involves two position changes of size 1 (entry and exit),
+the cost per trade was 2 × 1.8 = 3.6 pips instead of 1.8. This made the
+strategy appear ~2× more expensive than it actually is.  
+**Detected:** A live assertion comparing `total_cost / n_round_trips` against
+`BASELINE_PIPS_RT`; the diagnostic printed 3.6 pip/trade and flagged the
+discrepancy.  
+**Cost if undetected:** Exp 2 would have reported "no break-even at any tested
+cost" when the true break-even is 0.6 pip RT; Exp 5 fleet Sharpe read −1.854
+instead of roughly −0.34, making a just-below-gate result look catastrophic.
+
+### 11 — Break-even scan returned first crossing instead of last
+
+**What:** The `exp2_cost_sweep` loop scanned `COST_SWEEP` in ascending order
+and stopped at the first entry where median Sharpe ≥ gate:
+
+```python
+if med >= GATE_E3_SHARPE and breakeven_cost is None:
+    breakeven_cost = pips  # stops immediately -- always the cheapest level
+```
+
+Since Sharpe is well above the gate at the cheapest cost (0.1 pip → Sharpe
++1.14), the loop set `breakeven_cost = 0.1` on the very first iteration and
+never updated it. The intended break-even is the *highest* cost before Sharpe
+falls below the gate, which is 0.6 pip.  
+**Detected:** The reported value equalled the sweep floor across two different
+sweep ranges (0.4 with the original sweep, 0.1 after extending the sweep
+downward), making the boundary pattern obvious.  
+**Cost if undetected:** Break-even reported as 0.1 pip (or 0.4 pip with the
+original sweep) instead of 0.6 pip — misrepresenting the true execution
+constraint by a factor of 6×.
+
 ---
 
 ## Research Findings
@@ -163,12 +168,47 @@ strategy to live testing on fabricated out-of-sample performance.
 | Study | Method | Pre-committed gate | Result |
 |---|---|---|---|
 | **Volatility forecasting — H1 XGBoost** | HAR-RV features + XGBoost on Andersen-Bollerslev daily RV | OOS Spearman ≥ 0.30 vs HAR-RV and persistence | **PASSES.** Spearman 0.46–0.60 on EURUSD, GBPUSD, XAUUSD; beats HAR-RV and rolling persistence. Trend-artifact validation (always-long, demeaned, 500 random-entry permutations) confirms timing skill, not directional bias. |
-| **XGBoost directional — H1 FX** | Walk-forward 12m/1m/24-bar purge; 30 random seeds; 14 pairs | Net Sharpe > 0.4 at realistic spread | Gross signal confirmed (~0.43 pip/bar edge, Sharpe ~1.0). Net edge consumed at 1.8-pip RT cost. Signal exists; execution is the bottleneck. |
+| **XGBoost directional — execution study** | Walk-forward 12m/1m/24-bar purge; 30 seeds; 15 pairs; 5 experiments (see FINDINGS.md) | Per-experiment gates pre-committed | Exp 1: 2/15 pairs show multi-bar gross edge. Exp 2: break-even 0.6 pip RT (gate: 0.8 pip; FAILS). Exp 3: conviction filtering fails. Exp 4: vol-forecast sizing fails DD gate (normalisation artifact; see Exp 4b). Exp 4b: exposure-matched sizing fails sub-period gate (1/3 periods). Exp 5: vol regime conditioning fails. |
 | **Cross-asset trend following — 27 ETFs** | Ensemble MA 50/200 + 252-day momentum, vol-targeted sizing, 2004–2026 | Net Sharpe > 0.4 at 0.10% cost, ≥ 3 asset classes positive | Full-sample gate passes (Sharpe +0.46). Sub-period decomposition: 2004–2010 drove the result (Sharpe +0.76); 2011–2017 and 2018–2024 both +0.27. Commodity and real-asset classes contribute only in the early sub-period. |
 | **Bond trend — skill vs duration exposure** | B&H comparison, demeaned test, rate-regime split (2004–2021 vs 2022–2024), short-side P&L decomposition | Beat B&H on Sharpe; demeaned Sharpe > 0.3; positive in both rate regimes | 1 of 9 bond ETFs passes all three gates (BNDX). The bond "trend edge" in the full-sample run is duration exposure to a 40-year bull market: demeaned Sharpe collapses to ≈0 on 8 of 9 instruments; short side loses money on 6 of 9. |
 | **Crypto funding capture — BTC/ETH/SOL/BNB/XRP/AVAX** | Delta-neutral long spot / short perp, Binance 8h funding, 2020–2026 | Net yield on 150%-capital > 8%/yr, no negative calendar year | ETH is the only instrument passing both gates (9.1% net on capital, no negative year). BTC misses the yield gate by 38 bps. SOL: −38% funding yield in 2022. BNB: 0% positive periods in 2022. Edge is heavily concentrated in 2021 bull market; 2025 gross compressed to 4–5%/yr on BTC and ETH. |
 | **FX / ETF pairs cointegration** | Engle-Granger, rolling OLS hedge, z-score entry; 91 FX pairs + 66 ETF pairs | ≥ 30 OOS trades; net return > 0 | 0 pairs advance. Cointegration holds in < 15% of OOS windows for any pair tested. Signal is real in-sample; it is not persistent enough to trade systematically. |
 | **DRL directional — H1 FX** | PPO / A2C (Stable-Baselines3), multi-timeframe features, custom reward shaping | Net Sharpe > 0.4 OOS | Does not pass. Value function fails to learn a stable policy at H1 resolution; noise in the reward signal overwhelms the critic update. |
+
+---
+
+## Engineering Highlights
+
+### Walk-forward validation with purge gaps
+
+All backtests use a strict train / test / purge structure. A gap of 5–24 bars
+separates the training cutoff from the first OOS bar, sized to the longest
+rolling lookback in the feature set. This prevents realized-volatility features,
+moving averages, and cointegration residuals from leaking across the boundary.
+
+### Live / backtest feature reconciliation (1×10⁻⁶ tolerance)
+
+`reconcile_features.py` recomputes every feature offline from the same bar data
+the live system used, then diffs the values. Any divergence above 1×10⁻⁶
+relative error is flagged FAIL. This surfaced a floating-point mismatch between
+the pandas_ta Wilder EMA and the manual rolling implementation used in training.
+
+### MT5 live deployment harness
+
+`src/10_live_trader.py` / `src/live_audusd_xgb.py` implement production-grade
+handling that backtests cannot test:
+
+- **Broker-state resync** — reads open positions from MT5 on every reconnect;
+  does not assume the in-memory position register survived the disconnect.
+- **Stale-bar detection** — tracks `last_processed_bar_time`; skips signal
+  logic if the fetched bar matches the prior poll cycle.
+- **Dynamic filling-mode resolution** — reads `symbol_info().filling_mode`
+  bitmask at startup; selects IOC, FOK, or RETURN based on broker capability
+  rather than hardcoding one mode.
+- **ATR-based stops** — stop distance computed from current ATR, not a fixed
+  pip value, so risk scales with realized volatility.
+- **Prop-firm risk limits** — daily drawdown floor, trailing high-water-mark,
+  configurable daily reset at the broker-confirmed reset hour (not assumed UTC).
 
 ---
 
