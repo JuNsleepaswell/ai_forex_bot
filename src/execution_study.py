@@ -60,7 +60,8 @@ PURGE_BARS     = 24
 FORWARD_BARS   = 4
 LONG_THR       = 0.58
 SHORT_THR      = 0.58
-BASELINE_PIPS  = 1.8
+BASELINE_PIPS_RT = 1.8           # round-trip spread, both sides (entry + exit)
+PIPS_PER_SIDE    = BASELINE_PIPS_RT / 2  # per-side cost; |delta_pos|=1 per side
 N_SEEDS        = 30
 N_ESTIMATORS   = 100            # overridden by --fast
 VOL_HORIZON    = 12             # bars for realized vol target (vol_forecast.py)
@@ -153,8 +154,14 @@ def _proba_to_sigs(proba_up: np.ndarray, min_hold: int = 0) -> np.ndarray:
 
 
 def _backtest(closes: np.ndarray, sigs: np.ndarray,
-              spread_log: float) -> tuple:
-    """Returns (gross, net) log-return arrays."""
+              spread_log: float, avg_close: float | None = None) -> tuple:
+    """Returns (gross, net) log-return arrays.
+
+    spread_log must be built from PIPS_PER_SIDE (half the round-trip pip cost).
+    |delta_pos| = 1 on entry and 1 on exit, so one round trip costs
+    2 * PIPS_PER_SIDE = BASELINE_PIPS_RT total.  Pass avg_close to activate the
+    cost assertion that verifies this.
+    """
     lr = np.log(closes[1:] / (closes[:-1] + 1e-12))
     n = min(len(lr), len(sigs))
     gross, net = np.empty(n), np.empty(n)
@@ -164,6 +171,18 @@ def _backtest(closes: np.ndarray, sigs: np.ndarray,
         gross[i] = s * lr[i]
         net[i] = gross[i] - spread_log * abs(s - prev)
         prev = s
+    if avg_close is not None:
+        pip_sz    = _pip_size(avg_close)
+        sigs_ext  = np.concatenate([[0.0], sigs[:n]])
+        n_sides   = float(np.sum(np.abs(np.diff(sigs_ext))))  # total weighted side-transitions
+        if n_sides > 0:
+            total_cost_pips = spread_log * n_sides * avg_close / pip_sz
+            implied_rt      = total_cost_pips / (n_sides / 2)   # per round trip
+            assert abs(implied_rt - BASELINE_PIPS_RT) / BASELINE_PIPS_RT < 0.05, (
+                f"Cost assertion failed: implied {implied_rt:.4f} pips/RT, "
+                f"expected {BASELINE_PIPS_RT} pips/RT.  "
+                f"spread_log should be built from PIPS_PER_SIDE={PIPS_PER_SIDE}"
+            )
     return gross, net
 
 
@@ -173,13 +192,13 @@ def _backtest_scaled(
     scale:  np.ndarray,
     spread_log: float,
 ) -> tuple:
-    """Vol-scaled backtest. Position = sig x scale; cost prop. position change."""
+    """Vol-scaled backtest. Position = clip(sig x scale, -MAX_SCALE, MAX_SCALE)."""
     lr = np.log(closes[1:] / (closes[:-1] + 1e-12))
     n = min(len(lr), len(sigs), len(scale))
     gross, net = np.empty(n), np.empty(n)
     prev_pos = 0.0
     for i in range(n):
-        pos = sigs[i] * scale[i]
+        pos = float(np.clip(sigs[i] * scale[i], -MAX_SCALE, MAX_SCALE))
         gross[i] = pos * lr[i]
         net[i] = gross[i] - spread_log * abs(pos - prev_pos)
         prev_pos = pos
@@ -216,7 +235,7 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool) -> OOSData | N
       timestamps    : DatetimeIndex (n_oos,)
       avg_close     : float
       pip_size      : float
-      spread_log    : float                    -- at BASELINE_PIPS
+      spread_log    : float                    -- at BASELINE_PIPS_RT
       ticker        : str
       n_windows     : int
     """
@@ -251,7 +270,8 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool) -> OOSData | N
         return None
 
     avg_close = float(df["Close"].mean())
-    sp_log = _spread_log(avg_close, BASELINE_PIPS)
+    sp_log     = _spread_log(avg_close, PIPS_PER_SIDE)   # per-side; not RT
+    sp_log_old = _spread_log(avg_close, BASELINE_PIPS_RT) # what the old (wrong) code used
 
     closes_full = df["Close"].values.copy()
     all_probas:  list[np.ndarray] = []
@@ -308,7 +328,8 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool) -> OOSData | N
         "timestamps":    pd.DatetimeIndex(all_ts),
         "avg_close":     avg_close,
         "pip_size":      _pip_size(avg_close),
-        "spread_log":    sp_log,
+        "spread_log":    sp_log,       # built from PIPS_PER_SIDE (per-side cost)
+        "spread_log_rt": sp_log_old,   # built from BASELINE_PIPS_RT (old wrong value)
         "n_windows":     n_windows,
         "n_estimators":  n_estimators,
     }
@@ -370,6 +391,16 @@ def _build_vol_forecast(ticker: str, use_cache: bool) -> dict | None:
     features = vol_feats + har_cols
     df["oos_vol_fc"]   = np.nan   # XGB vol forecast (exp scale)
     df["oos_rv21"]     = np.nan   # backward-looking RV21
+
+    # Timing assertion: the purge gap must be >= VOL_HORIZON so that the
+    # RV12_fwd training target at the cutoff bar does not reference any OOS bar.
+    # RV12_fwd at bar t_end-1 looks forward VOL_HORIZON bars to t_end-1+VOL_HORIZON.
+    # If PURGE_BARS >= VOL_HORIZON, t_end-1+VOL_HORIZON < te_start.
+    assert PURGE_BARS >= VOL_HORIZON, (
+        f"PURGE_BARS={PURGE_BARS} < VOL_HORIZON={VOL_HORIZON}: "
+        f"the RV12_fwd target at training cutoff bar {'{t_end}'} extends "
+        f"into the OOS window (starts at {'{te_start}'}), introducing lookahead."
+    )
 
     pos = 0
     while pos + TRAIN_HOURS + PURGE_BARS + TEST_HOURS <= n:
@@ -568,7 +599,7 @@ def _plot_decay(rows: list, all_data: list) -> None:
         ax.axhline(0,               color="black",  lw=0.6)
         ax.axhline(GATE_E1_PIPS,    color="red",    lw=0.9, ls="--",
                    label=f"{GATE_E1_PIPS} pip gate")
-        ax.axhline(BASELINE_PIPS,   color="orange", lw=0.8, ls=":",
+        ax.axhline(BASELINE_PIPS_RT,   color="orange", lw=0.8, ls=":",
                    label="1.8 pip cost")
         ax.set_title(ticker, fontsize=9)
         ax.set_xticks(hh)
@@ -632,10 +663,13 @@ def exp2_cost_sweep(all_data: list, best_h: int) -> dict:
 
             gross_v = sig_v * lr_v
             prev    = np.concatenate([[0.0], sig_v[:-1]])
-            cost_v  = np.abs(sig_v - prev) / avg_close * _pip_size(avg_close)
+            # cost_unit: log-return cost per 1 pip per side (|delta_pos|=1)
+            cost_unit = np.abs(sig_v - prev) * _pip_size(avg_close) / avg_close
 
             for pips in COST_SWEEP:
-                net_v = gross_v - cost_v * pips
+                # pips is a round-trip figure; divide by 2 for per-side cost so
+                # each completed round trip is charged exactly `pips` total.
+                net_v = gross_v - cost_unit * (pips / 2)
                 sharpe_by_cost[pips].append(_sharpe(net_v))
 
     # Summarise
@@ -649,7 +683,7 @@ def exp2_cost_sweep(all_data: list, best_h: int) -> dict:
         p25   = float(np.nanpercentile(arr, 25))
         p75   = float(np.nanpercentile(arr, 75))
         iqr   = p75 - p25
-        flag  = "  <- actual" if pips == BASELINE_PIPS else ""
+        flag  = "  <- actual" if pips == BASELINE_PIPS_RT else ""
         print(f"  {pips:>11.1f}p  {med:>+12.3f}  {iqr:>8.3f}  "
               f"{p25:>+8.3f}  {p75:>+8.3f}{flag}")
         rows.append({"cost_pips": pips, "med_sharpe": med, "iqr": iqr,
@@ -709,7 +743,7 @@ def exp3_conviction(all_data: list) -> dict:
     """
     print("\n" + "=" * 70)
     print("EXPERIMENT 3 -- Conviction Filtering")
-    print(f"  Gate: net Sharpe > {GATE_E3_SHARPE} at {BASELINE_PIPS} pip, >={GATE_E3_MIN_TRADES} trades")
+    print(f"  Gate: net Sharpe > {GATE_E3_SHARPE} at {BASELINE_PIPS_RT} pip, >={GATE_E3_MIN_TRADES} trades")
     print("=" * 70)
 
     # Accumulators per decile across all tickers and seeds
@@ -822,7 +856,7 @@ def exp3_conviction(all_data: list) -> dict:
               f"({'warning: edge may be clustered in a few weeks' if top3_frac > 0.5 else 'ok'})")
 
     # Selectivity backtest results
-    print(f"\n  Selectivity backtest (at {BASELINE_PIPS} pip cost):")
+    print(f"\n  Selectivity backtest (at {BASELINE_PIPS_RT} pip cost):")
     print(f"  {'Threshold':>20}  {'Med Sharpe':>12}  {'IQR':>8}  {'Med trades':>12}  Gate")
     print(f"  {'-' * 65}")
     any_pass = False
@@ -929,6 +963,18 @@ def exp4_vol_sizing(all_data: list, vol_forecasts: dict) -> dict:
         if valid_align.sum() < 30:
             continue
 
+        # Timing check: the vol forecast for bar T uses only data from T-528..T-1
+        # (HAR_m = RV12.shift(1).rolling(528)). The purge gap PURGE_BARS >= VOL_HORIZON
+        # ensures no training target overlaps OOS bars (asserted in _build_vol_forecast).
+        # Here we verify the join is exact-match: any offset would indicate a
+        # one-bar lookahead shift in the alignment.
+        _fc_ts  = np.array(vf["timestamps"][align[valid_align]])
+        _bar_ts = np.array(timestamps[valid_align])
+        assert np.all(_fc_ts == _bar_ts), (
+            f"[{ticker}] E4: vol forecast timestamps do not exactly match bar "
+            "timestamps -- an off-by-one shift would introduce lookahead"
+        )
+
         # Use mean proba across seeds for signal (consensus direction)
         mean_proba = probas.mean(axis=1)
         sigs       = _proba_to_sigs(mean_proba)
@@ -999,12 +1045,20 @@ def exp4_vol_sizing(all_data: list, vol_forecasts: dict) -> dict:
     # If both regimes hit the -100% floor (within 1 ppt), the comparison is
     # meaningless: we cannot distinguish "forecast is better" from "both lose
     # everything at slightly different rates."  Mark as INCONCLUSIVE.
-    # See DIAGNOSTICS.md C2.
-    DD_FLOOR = -99.0  # threshold below which we treat max DD as "at floor"
+    # If both regimes hit the -100% floor (within 1 ppt), the comparison is
+    # meaningless: we cannot distinguish "forecast is better" from "both lose
+    # everything at slightly different rates."  See DIAGNOSTICS.md C2.
+    DD_FLOOR = -99.0
+    mdd_const = full_results["constant"]["max_dd"]
     dd_at_floor = (np.isfinite(mdd_fc) and np.isfinite(mdd_back)
                    and mdd_fc < DD_FLOOR and mdd_back < DD_FLOOR)
+    # If the unlevered control arm (constant scale=1) itself ruins, the experiment
+    # design is broken: we are comparing sized regimes to a baseline that also
+    # collapses.  Mark INCONCLUSIVE regardless of DD floor.
+    ctrl_ruins = np.isfinite(mdd_const) and mdd_const < DD_FLOOR
+    exp_inconclusive = dd_at_floor or ctrl_ruins
     dd_improved = (np.isfinite(mdd_fc) and np.isfinite(mdd_back)
-                   and mdd_fc > mdd_back and not dd_at_floor)
+                   and mdd_fc > mdd_back and not exp_inconclusive)
 
     sp_wins = 0
     for sp_name, _, _ in sub_periods:
@@ -1014,7 +1068,10 @@ def exp4_vol_sizing(all_data: list, vol_forecasts: dict) -> dict:
             sp_wins += 1
 
     print(f"\n  Sharpe delta (forecast - backward): {sh_delta:+.3f}")
-    if dd_at_floor:
+    if ctrl_ruins:
+        print(f"  Control arm (constant) ruins: max DD {mdd_const:.2f}% -- "
+              f"experiment INCONCLUSIVE (baseline does not survive)")
+    elif dd_at_floor:
         print(f"  Max DD: INCONCLUSIVE -- both regimes at floor "
               f"({mdd_back:.2f}% -> {mdd_fc:.2f}%); comparison is meaningless")
     else:
@@ -1022,13 +1079,18 @@ def exp4_vol_sizing(all_data: list, vol_forecasts: dict) -> dict:
               f"({mdd_back:.2f}% -> {mdd_fc:.2f}%)")
     print(f"  Sub-periods where forecast wins: {sp_wins}/3")
     passed = (sh_delta >= GATE_E4_DELTA) and dd_improved and (sp_wins >= 2)
-    gate_str = "PASSES" if passed else ("FAILS (DD INCONCLUSIVE)" if dd_at_floor else "FAILS")
+    if passed:
+        gate_str = "PASSES"
+    elif exp_inconclusive:
+        gate_str = "FAILS (INCONCLUSIVE -- control arm ruins)" if ctrl_ruins else "FAILS (DD INCONCLUSIVE)"
+    else:
+        gate_str = "FAILS"
     print(f"  GATE: {gate_str}")
 
     pd.DataFrame(sub_results).to_csv(os.path.join(OUT_DIR, "exp4_vol_sizing.csv"), index=False)
     return {
         "passed": passed, "sh_delta": sh_delta, "dd_improved": dd_improved,
-        "dd_inconclusive": dd_at_floor,
+        "dd_inconclusive": exp_inconclusive, "ctrl_ruins": ctrl_ruins,
         "sp_wins": sp_wins, "full_results": full_results,
     }
 
@@ -1070,9 +1132,17 @@ def exp5_vol_regime(all_data: list, vol_forecasts: dict) -> dict:
         vf_idx      = pd.Index(vf["timestamps"])
         _, align    = vf_idx.reindex(timestamps)
         valid_align = align != -1   # -1 means "not found"; cast to float gives -1.0 not NaN
-        assert (align[valid_align] >= 0).all(), "E5: alignment indexer has negative entries"
         if valid_align.sum() < 30:
             continue
+
+        # Timing check: same invariant as Exp 4. Verify the join is exact-match
+        # (no timestamp offset that would introduce a 1-bar lookahead).
+        _fc_ts5  = np.array(vf["timestamps"][align[valid_align]])
+        _bar_ts5 = np.array(timestamps[valid_align])
+        assert np.all(_fc_ts5 == _bar_ts5), (
+            f"[{ticker}] E5: vol forecast timestamps do not exactly match bar "
+            "timestamps -- an off-by-one shift would introduce lookahead"
+        )
 
         vol_fc_aligned = vf["vol_fc"][align[valid_align]]
         # Tercile thresholds computed on the OOS vol distribution (no lookahead OK:
@@ -1218,7 +1288,9 @@ def _write_findings(results: dict) -> None:
     e3_detail = (f"Best threshold: {e3_best_thr}; calendar distribution {e3_cal}."
                  if e3["sel_rows"] else "No thresholds tested.")
     e4_delta_s  = f"{e4.get('sh_delta', float('nan')):+.3f}"
-    if e4.get("dd_inconclusive"):
+    if e4.get("ctrl_ruins"):
+        e4_dd_s = "INCONCLUSIVE (control arm ruins)"
+    elif e4.get("dd_inconclusive"):
         e4_dd_s = "INCONCLUSIVE (both at -100% floor)"
     elif e4.get("dd_improved"):
         e4_dd_s = "improved"
@@ -1255,7 +1327,7 @@ def _write_findings(results: dict) -> None:
          f"| Break-even cost >= {GATE_E2_MIN_COST} pips "
          f"| {yn(e2['passed'])}. Break-even: {e2_be}. {e2_exec} |"),
         (f"| **Exp 3 -- Conviction filtering** | OOS predictions bucketed by "
-         f"|P(up)-0.5|; top decile / quintile / tercile at {BASELINE_PIPS}-pip cost "
+         f"|P(up)-0.5|; top decile / quintile / tercile at {BASELINE_PIPS_RT}-pip cost "
          f"| Net Sharpe > {GATE_E3_SHARPE} at 1.8 pip, >={GATE_E3_MIN_TRADES} trades "
          f"| {yn(e3['passed'])}. {e3_detail} |"),
         (f"| **Exp 4 -- Vol forecast sizing** | Three sizing regimes (constant, "
@@ -1277,12 +1349,17 @@ def _write_findings(results: dict) -> None:
         "",
     ]
 
+    # Derive the h=1 cross-pair median pip figure from results for prose accuracy.
+    h1_rows = [r for r in e1.get("rows", []) if r.get("horizon_h") == 1]
+    h1_med_pips = float(np.nanmedian([r["pip_med"] for r in h1_rows])) if h1_rows else float("nan")
+
     rule_outs = []
     if not e1["passed"]:
+        h1_str = f"{h1_med_pips:+.2f}" if np.isfinite(h1_med_pips) else "~0.4"
         rule_outs.append(
-            "**Signal is a single-bar microstructure effect.** The gross edge at h=1 "
-            "bar does not compound to > 2.5 pips of cumulative edge at h>=4 bars on "
-            f">=5 pairs. The 0.43 pip/bar figure disappears within 1-2 bars for most "
+            f"**Signal is a single-bar microstructure effect.** The gross edge at h=1 "
+            f"bar does not compound to > {GATE_E1_PIPS} pips of cumulative edge at h>=4 bars on "
+            f">={GATE_E1_MIN_PAIRS} pairs. The {h1_str} pip/bar figure disappears within 1-2 bars for most "
             "instruments. This means the edge is a one-bar predictability of uncertain "
             "origin, not a multi-bar momentum effect that longer holds can amortise. "
             "Longer holds do not solve the cost problem."
@@ -1333,13 +1410,31 @@ def _write_findings(results: dict) -> None:
         )
 
     if not e4["passed"]:
-        rule_outs.append(
-            "**Volatility forecast does not improve position sizing.** Replacing "
-            "the rolling-21-bar backward estimator with the XGBoost RV forecast "
-            f"does not improve Sharpe by >= {GATE_E4_DELTA} or reduce max drawdown "
-            "consistently across sub-periods. This rules out vol-forecast sizing "
-            "as a free path to edge monetisation."
-        )
+        if e4.get("ctrl_ruins"):
+            rule_outs.append(
+                "**Exp 4 INCONCLUSIVE -- control arm ruins.** The unlevered constant-sizing "
+                "control reaches -100% max DD over the fleet-concatenated OOS period. "
+                "The comparison between vol-forecast and backward-RV sizing is therefore "
+                "meaningless: we cannot distinguish 'forecast is better' from 'both "
+                "strategies fail at slightly different rates.' The experiment must be "
+                "redesigned with a benchmark that survives."
+            )
+        elif e4.get("dd_inconclusive"):
+            rule_outs.append(
+                "**Volatility forecast does not improve position sizing (DD INCONCLUSIVE).**"
+                " Both vol-forecast and backward-RV regimes reach the -100% max DD floor. "
+                "The Sharpe delta criterion is positive but the DD comparison is "
+                f"uninformative. This rules out vol-forecast sizing as a confirmed "
+                "improvement under the pre-committed gate."
+            )
+        else:
+            rule_outs.append(
+                "**Volatility forecast does not improve position sizing.** Replacing "
+                "the rolling-21-bar backward estimator with the XGBoost RV forecast "
+                f"does not improve Sharpe by >= {GATE_E4_DELTA} or reduce max drawdown "
+                "consistently across sub-periods. This rules out vol-forecast sizing "
+                "as a free path to edge monetisation."
+            )
     else:
         rule_outs.append(
             "**Volatility forecast improves sizing quality.** The validated RV "
@@ -1378,7 +1473,7 @@ def _write_findings(results: dict) -> None:
         f"- Seeds: {N_SEEDS} random states per walk-forward window. "
         "Metrics report median and IQR across seeds.",
         f"- Pairs tested: {', '.join(results['tickers'])}",
-        f"- Baseline cost: {BASELINE_PIPS} pip round-trip",
+        f"- Baseline cost: {BASELINE_PIPS_RT} pip round-trip",
         f"- No parameter adjustments after seeing OOS results.",
         "",
         f"*Results written to `results/execution_study/`. "
@@ -1445,6 +1540,31 @@ def main():
             vol_forecasts[t] = vf
 
     print(f"  Vol forecasts built for {len(vol_forecasts)} tickers.")
+
+    # Cost accounting diagnostic (EURUSD, seed 0)
+    # Shows before/after to confirm the 2x overcharge was real and is now fixed.
+    _diag_ood = next((d for d in all_data if d["ticker"] == "EURUSD"), None)
+    if _diag_ood is not None:
+        _sigs0  = _proba_to_sigs(_diag_ood["probas"][:, 0])
+        _df_pos = _diag_ood["oos_df_pos"]
+        _closes = _diag_ood["closes_full"]
+        _c0     = _closes[_df_pos]
+        _c1     = _closes[np.minimum(_df_pos + 1, len(_closes) - 1)]
+        _lr0    = np.log(_c1 / (_c0 + 1e-12))
+        _ac     = _diag_ood["avg_close"]
+        _ps     = _diag_ood["pip_size"]
+
+        def _rt_cost(sp):
+            _sext = np.concatenate([[0.0], _sigs0])
+            _ns   = float(np.sum(np.abs(np.diff(_sext))))
+            return sp * _ns * _ac / _ps, _ns / 2
+
+        _cost_old, _nrt_old = _rt_cost(_diag_ood["spread_log_rt"])  # old: RT spread
+        _cost_new, _nrt_new = _rt_cost(_diag_ood["spread_log"])     # new: per-side spread
+        print("\n--- Cost accounting diagnostic (EURUSD, seed 0) ---")
+        print(f"  n_round_trips:          {_nrt_new:.0f}")
+        print(f"  BEFORE fix: total cost  {_cost_old:+.1f} pips  implied {_cost_old/_nrt_old:.4f} pips/RT (expected {BASELINE_PIPS_RT})")
+        print(f"  AFTER  fix: total cost  {_cost_new:+.1f} pips  implied {_cost_new/_nrt_new:.4f} pips/RT (expected {BASELINE_PIPS_RT})")
 
     # Step 3: Run experiments in order
     print("\n--- Running Experiments ---")
