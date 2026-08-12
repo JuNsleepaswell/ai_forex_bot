@@ -4,6 +4,7 @@ models/
 *.joblib
 *.npz
 *.csv
+!results/**/*.csv
 *.zip
 *.log
 *.log
