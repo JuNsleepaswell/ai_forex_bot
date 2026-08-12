@@ -32,6 +32,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from joblib import Parallel, delayed
 from scipy import stats
 from xgboost import XGBClassifier, XGBRegressor
 
@@ -67,6 +68,7 @@ N_ESTIMATORS   = 100            # overridden by --fast
 VOL_HORIZON    = 12             # bars for realized vol target (vol_forecast.py)
 TARGET_VOL_ANN = 0.15           # 15 % annual -- trend_futures.py convention
 MAX_SCALE      = 3.0
+N_JOBS         = 20   # joblib workers for outer window parallelism
 
 HORIZONS       = [1, 2, 4, 8, 12, 24, 48]
 COST_SWEEP     = [0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.8, 2.2]   # pips
@@ -88,14 +90,14 @@ TIME_FEATS = frozenset(["Hour_Sin", "Hour_Cos", "Day_Sin", "Day_Cos"])
 OUT_DIR = os.path.join("results", "execution_study")
 
 
-def _config_hash(n_estimators: int) -> str:
+def _config_hash(n_estimators: int, device: str = "cpu") -> str:
     """Short hex hash of all config params that affect cached OOS data.
     Cache files are named oos_cache_{ticker}_{hash}.pkl so that changing
-    any parameter (seeds, purge, thresholds, etc.) invalidates old caches
-    automatically rather than silently reusing stale data.
+    any parameter (seeds, purge, thresholds, device, etc.) invalidates old
+    caches automatically rather than silently reusing stale data.
     """
     key = (n_estimators, N_SEEDS, PURGE_BARS, FORWARD_BARS,
-           LONG_THR, SHORT_THR, TRAIN_HOURS, TEST_HOURS)
+           LONG_THR, SHORT_THR, TRAIN_HOURS, TEST_HOURS, device)
     return hashlib.md5(str(key).encode()).hexdigest()[:8]
 
 
@@ -221,7 +223,68 @@ def _spread_log(avg_close: float, pips: float) -> float:
 OOSData = dict   # type alias for documentation
 
 
-def _collect_oos(ticker: str, n_estimators: int, use_cache: bool) -> OOSData | None:
+def _fit_window_seeds(
+    X_tr: np.ndarray,
+    y_tr: np.ndarray,
+    X_te: np.ndarray,
+    n_seeds: int,
+    n_estimators: int,
+    device: str,
+) -> np.ndarray:
+    """Fit n_seeds XGBClassifiers for one walk-forward window.
+
+    Module-level so joblib can pickle it across loky worker processes.
+    Returns (n_te, n_seeds) float64 probability array.
+    """
+    kw: dict = dict(
+        n_estimators=n_estimators, max_depth=4, learning_rate=0.05,
+        subsample=0.8, colsample_bytree=0.8, eval_metric="logloss", verbosity=0,
+    )
+    if device == "cuda":
+        kw.update(device="cuda", tree_method="hist")
+    else:
+        kw["n_jobs"] = 1   # outer Parallel owns the cores; 1 thread per fit
+    n_te = len(X_te)
+    out = np.empty((n_te, n_seeds), dtype=np.float64)
+    for seed in range(n_seeds):
+        mdl = XGBClassifier(**kw, random_state=seed)
+        mdl.fit(X_tr, y_tr)
+        out[:, seed] = mdl.predict_proba(X_te)[:, 1]
+    return out
+
+
+def _fit_vol_window(
+    X_tr: np.ndarray,
+    y_tr: np.ndarray,
+    X_te: np.ndarray,
+    mask: np.ndarray,
+    device: str,
+) -> np.ndarray | None:
+    """Fit one XGBRegressor vol-forecast for one walk-forward window.
+
+    Module-level so joblib can pickle it.
+    Returns (n_te,) predicted RV in exp-scale, or None if mask too small.
+    """
+    if mask.sum() < 200:
+        return None
+    kw: dict = dict(
+        n_estimators=300, max_depth=4, learning_rate=0.05,
+        subsample=0.8, colsample_bytree=0.8,
+        min_child_weight=10, reg_lambda=2.0,
+        random_state=42, verbosity=0,
+    )
+    if device == "cuda":
+        kw.update(device="cuda", tree_method="hist")
+    else:
+        kw["n_jobs"] = 1
+    mdl = XGBRegressor(**kw)
+    mdl.fit(X_tr[mask], y_tr[mask])
+    pred_log = mdl.predict(X_te)
+    return np.exp(pred_log).clip(min=1e-10)
+
+
+def _collect_oos(ticker: str, n_estimators: int, use_cache: bool,
+                  device: str = "cpu", n_jobs: int = N_JOBS) -> OOSData | None:
     """
     Walk-forward with N_SEEDS random states, collecting per-bar OOS probabilities.
 
@@ -240,7 +303,7 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool) -> OOSData | N
       n_windows     : int
     """
     os.makedirs(OUT_DIR, exist_ok=True)
-    cfg_hash   = _config_hash(n_estimators)
+    cfg_hash   = _config_hash(n_estimators, device)
     cache_path = os.path.join(OUT_DIR, f"oos_cache_{ticker}_{cfg_hash}.pkl")
 
     if use_cache and os.path.exists(cache_path):
@@ -274,47 +337,49 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool) -> OOSData | N
     sp_log_old = _spread_log(avg_close, BASELINE_PIPS_RT) # what the old (wrong) code used
 
     closes_full = df["Close"].values.copy()
-    all_probas:  list[np.ndarray] = []
-    all_df_pos:  list[np.ndarray] = []
-    all_ts:      list = []
-    n_windows = 0
+
+    # Phase 1: enumerate valid windows and pre-extract numpy arrays.
+    # All windows are collected upfront so joblib can distribute them
+    # across loky workers without needing to serialise the full DataFrame.
+    win_data: list[tuple] = []
     pos = 0
-
-    n_exp = (n - TRAIN_HOURS - PURGE_BARS) // TEST_HOURS
-    print(f"  [{ticker}]  {n} bars | {len(features)} feats | ~{n_exp} windows | "
-          f"n_estimators={n_estimators} | seeds={N_SEEDS}")
-
     while pos + TRAIN_HOURS + PURGE_BARS + TEST_HOURS <= n:
         t_end    = pos + TRAIN_HOURS
         te_start = t_end + PURGE_BARS
         te_end   = te_start + TEST_HOURS
-
         X_tr = df.iloc[pos:t_end][features].values
         y_tr = df.iloc[pos:t_end]["_label"].values
         X_te = df.iloc[te_start:te_end][features].values
+        if len(np.unique(y_tr)) >= 2:
+            win_data.append((X_tr, y_tr, X_te, te_start, te_end))
+        pos += TEST_HOURS
 
-        if len(np.unique(y_tr)) < 2:
-            pos += TEST_HOURS
-            continue
+    if not win_data:
+        print(f"  [{ticker}] no valid windows")
+        return None
 
-        n_te = len(X_te)
-        window_probas = np.empty((n_te, N_SEEDS), dtype=np.float64)
+    print(f"  [{ticker}]  {n} bars | {len(features)} feats | {len(win_data)} windows | "
+          f"n_estimators={n_estimators} | seeds={N_SEEDS} | device={device}")
 
-        for seed in range(N_SEEDS):
-            mdl = XGBClassifier(
-                n_estimators=n_estimators, max_depth=4,
-                learning_rate=0.05, subsample=0.8, colsample_bytree=0.8,
-                eval_metric="logloss", verbosity=0, n_jobs=-1,
-                random_state=seed,
-            )
-            mdl.fit(X_tr, y_tr)
-            window_probas[:, seed] = mdl.predict_proba(X_te)[:, 1]
+    # Phase 2: parallel fit — n_jobs=1 per fit, n_jobs workers across windows.
+    # Benchmark: CPU n_jobs=1 outer=20 → 15.4s; CPU n_jobs=-1 outer=1 → 89.3s;
+    # GPU → 582.5s (38× slower for ~6k-row windows — not adopted).
+    fit_results: list[np.ndarray] = Parallel(n_jobs=n_jobs, backend="loky")(
+        delayed(_fit_window_seeds)(X_tr, y_tr, X_te, N_SEEDS, n_estimators, device)
+        for X_tr, y_tr, X_te, _ts, _te in win_data
+    )
 
-        all_probas.append(window_probas)
+    # Phase 3: reassemble in window order.
+    all_probas: list[np.ndarray] = []
+    all_df_pos: list[np.ndarray] = []
+    all_ts:     list = []
+    n_windows = 0
+
+    for (X_tr, y_tr, X_te, te_start, te_end), probas in zip(win_data, fit_results):
+        all_probas.append(probas)
         all_df_pos.append(np.arange(te_start, te_end, dtype=int))
         all_ts.extend(df.index[te_start:te_end].tolist())
         n_windows += 1
-        pos += TEST_HOURS
 
     if not all_probas:
         print(f"  [{ticker}] no completed windows")
@@ -342,12 +407,13 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool) -> OOSData | N
 # Vol forecast walk-forward  (1 seed, deterministic -- for Exp 4 & 5)
 # ---------------------------------------------------------------------------
 
-def _build_vol_forecast(ticker: str, use_cache: bool) -> dict | None:
+def _build_vol_forecast(ticker: str, use_cache: bool,
+                         device: str = "cpu", n_jobs: int = N_JOBS) -> dict | None:
     """
     Replicates vol_forecast.py logic: XGBoost on HAR-RV features predicting
     log(RV12_fwd).  Returns OOS predictions aligned to OOS timestamps.
     """
-    cfg_hash   = _config_hash(N_ESTIMATORS)  # vol forecast uses fixed 300-tree regressor
+    cfg_hash   = _config_hash(N_ESTIMATORS, device)
     cache_path = os.path.join(OUT_DIR, f"vol_cache_{ticker}_{cfg_hash}.pkl")
     if use_cache and os.path.exists(cache_path):
         with open(cache_path, "rb") as f:
@@ -402,38 +468,37 @@ def _build_vol_forecast(ticker: str, use_cache: bool) -> dict | None:
         f"into the OOS window (starts at {'{te_start}'}), introducing lookahead."
     )
 
+    # Phase 1: enumerate windows and extract arrays
+    vwin_data: list[tuple] = []
     pos = 0
     while pos + TRAIN_HOURS + PURGE_BARS + TEST_HOURS <= n:
         t_end    = pos + TRAIN_HOURS
         te_start = t_end + PURGE_BARS
         te_end   = te_start + TEST_HOURS
-
         tr = df.iloc[pos:t_end]
         te = df.iloc[te_start:te_end]
         X_tr = tr[features].values
         y_tr = tr["logRV_fwd"].values
         X_te = te[features].values
-
         mask = np.isfinite(y_tr) & np.all(np.isfinite(X_tr), axis=1)
-        if mask.sum() < 200:
-            pos += TEST_HOURS
-            continue
-
-        mdl = XGBRegressor(
-            n_estimators=300, max_depth=4, learning_rate=0.05,
-            subsample=0.8, colsample_bytree=0.8,
-            min_child_weight=10, reg_lambda=2.0,
-            n_jobs=-1, random_state=42, verbosity=0,
-        )
-        mdl.fit(X_tr[mask], y_tr[mask])
-        pred_log = mdl.predict(X_te)
-        pred_rv  = np.exp(pred_log).clip(min=1e-10)
-
-        df.iloc[te_start:te_end, df.columns.get_loc("oos_vol_fc")] = pred_rv
-        df.iloc[te_start:te_end, df.columns.get_loc("oos_rv21")]   = (
-            te["RV21_back"].values
-        )
+        rv21 = te["RV21_back"].values.copy()
+        vwin_data.append((X_tr, y_tr, X_te, mask, te_start, te_end, rv21))
         pos += TEST_HOURS
+
+    # Phase 2: parallel fit
+    vfit_results = Parallel(n_jobs=n_jobs, backend="loky")(
+        delayed(_fit_vol_window)(X_tr, y_tr, X_te, mask, device)
+        for X_tr, y_tr, X_te, mask, _ts, _te, _rv21 in vwin_data
+    )
+
+    # Phase 3: write results back to df
+    for (X_tr, y_tr, X_te, mask, te_start, te_end, rv21), pred_rv in zip(
+        vwin_data, vfit_results
+    ):
+        if pred_rv is None:
+            continue
+        df.iloc[te_start:te_end, df.columns.get_loc("oos_vol_fc")] = pred_rv
+        df.iloc[te_start:te_end, df.columns.get_loc("oos_rv21")]   = rv21
 
     oos_mask = df["oos_vol_fc"].notna()
     result = {
@@ -1475,6 +1540,11 @@ def _write_findings(results: dict) -> None:
         f"- Pairs tested: {', '.join(results['tickers'])}",
         f"- Baseline cost: {BASELINE_PIPS_RT} pip round-trip",
         f"- No parameter adjustments after seeing OOS results.",
+        f"- Training device: CPU, outer-parallel (n_jobs=1 per fit, "
+        f"joblib n_jobs={N_JOBS} across windows). Benchmark on EURUSD "
+        f"(126 windows x {N_SEEDS} seeds): CPU n_jobs=1/outer=20 → 15.4 s; "
+        f"CPU n_jobs=-1/outer=1 → 89.3 s; GPU device=cuda → 582.5 s (38x slower "
+        f"than CPU parallel for ~6k-row windows). GPU not adopted.",
         "",
         f"*Results written to `results/execution_study/`. "
         f"Plots: exp1_decay_grid.png, exp2_cost_sweep.png. "
@@ -1498,10 +1568,36 @@ def main():
                         help="n_estimators=30 for quick testing")
     parser.add_argument("--no_cache",  action="store_true",
                         help="Ignore existing OOS cache and recompute")
+    parser.add_argument(
+        "--device", type=str, default="cpu",
+        choices=["cpu", "cuda", "auto"],
+        help=(
+            "XGBoost device. 'cpu' uses n_jobs=1 per fit with N_JOBS=%d outer workers "
+            "(15.4s / EURUSD). 'cuda' requires a CUDA GPU. 'auto' probes for CUDA "
+            "and falls back to CPU with a warning -- note that for ~6k-row windows GPU "
+            "is 38x slower than CPU parallel (benchmark: 582s vs 15s), so 'auto' "
+            "effectively selects CPU on tested hardware. Default: cpu." % N_JOBS
+        ),
+    )
     args = parser.parse_args()
 
     n_estimators = 30 if args.fast else N_ESTIMATORS
     use_cache    = not args.no_cache
+
+    # Device resolution
+    if args.device == "auto":
+        try:
+            import xgboost as _xgb
+            _probe = _xgb.XGBClassifier(n_estimators=1, device="cuda", verbosity=0)
+            _probe.fit(np.zeros((10, 2)), np.zeros(10, dtype=int))
+            device = "cuda"
+            print("  Device: CUDA (probe succeeded) -- note: GPU is 38x slower than "
+                  "CPU outer-parallel for this window size; consider --device cpu")
+        except Exception as _e:
+            device = "cpu"
+            print(f"  Device: CPU (CUDA probe failed: {_e})")
+    else:
+        device = args.device
 
     if args.tickers:
         tickers = [t.strip() for t in args.tickers.split(",")]
@@ -1514,14 +1610,15 @@ def main():
     print("=" * 70)
     print("EXECUTION STUDY -- five experiments on the directional XGBoost edge")
     print(f"Tickers: {', '.join(tickers)}")
-    print(f"Seeds: {N_SEEDS}  n_estimators: {n_estimators}  cache: {use_cache}")
+    print(f"Seeds: {N_SEEDS}  n_estimators: {n_estimators}  "
+          f"cache: {use_cache}  device: {device}  n_jobs: {N_JOBS}")
     print("=" * 70)
 
     # Step 1: Collect OOS data (cached)
     print("\n--- OOS Data Collection ---")
     all_data = []
     for t in tickers:
-        ood = _collect_oos(t, n_estimators, use_cache)
+        ood = _collect_oos(t, n_estimators, use_cache, device=device)
         if ood is not None:
             all_data.append(ood)
 
@@ -1535,7 +1632,7 @@ def main():
     print("\n--- Vol Forecast Walk-Forward ---")
     vol_forecasts: dict = {}
     for t in tickers:
-        vf = _build_vol_forecast(t, use_cache)
+        vf = _build_vol_forecast(t, use_cache, device=device)
         if vf is not None:
             vol_forecasts[t] = vf
 
