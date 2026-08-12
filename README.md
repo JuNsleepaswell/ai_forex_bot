@@ -140,6 +140,23 @@ discrepancy.
 cost" when the true break-even is 0.6 pip RT; Exp 5 fleet Sharpe read −1.854
 instead of roughly −0.34, making a just-below-gate result look catastrophic.
 
+### 12 — Carry income excluded from FX carry portfolio returns
+
+**What:** `_backtest` computed portfolio gross return as `(w × spot_log_return).sum()`,
+omitting the interest rate differential income that constitutes the core of the FX
+carry premium. Total return for a carry position is spot return **plus** carry income
+`(local_rate - USD_rate) / 12 / 100`. Without carry income the backtest measures only
+the uncovered-interest-parity spot component, which is near-zero or slightly negative
+over long samples (consistent with UIP), causing carry gross Sharpe to read -0.066
+over 2000-2026.  
+**Detected:** Check 2 decomposition — computed carry income separately, confirmed it
+was +3.095%/yr (Sharpe +8.01 by construction); confirmed spot component was -0.175%/yr.
+Total with carry income: Sharpe +0.405. Diagnostic confirmed no sign-convention bug in
+FX quote inversion (USD-base pairs correctly inverted); the missing income was the sole cause.  
+**Cost if undetected:** The carry study would have reported gross Sharpe -0.066 and
+concluded "FX carry has failed over 2000-2026 even before costs" — contradicting 40 years
+of empirical carry literature and drawing the wrong conclusion from a coding omission.
+
 ### 11 — Break-even scan returned first crossing instead of last
 
 **What:** The `exp2_cost_sweep` loop scanned `COST_SWEEP` in ascending order
@@ -174,7 +191,7 @@ constraint by a factor of 6×.
 | **Crypto funding capture — BTC/ETH/SOL/BNB/XRP/AVAX** | Delta-neutral long spot / short perp, Binance 8h funding, 2020–2026 | Net yield on 150%-capital > 8%/yr, no negative calendar year | ETH is the only instrument passing both gates (9.1% net on capital, no negative year). BTC misses the yield gate by 38 bps. SOL: −38% funding yield in 2022. BNB: 0% positive periods in 2022. Edge is heavily concentrated in 2021 bull market; 2025 gross compressed to 4–5%/yr on BTC and ETH. |
 | **FX / ETF pairs cointegration** | Engle-Granger, rolling OLS hedge, z-score entry; 91 FX pairs + 66 ETF pairs | ≥ 30 OOS trades; net return > 0 | 0 pairs advance. Cointegration holds in < 15% of OOS windows for any pair tested. Signal is real in-sample; it is not persistent enough to trade systematically. |
 | **DRL directional — H1 FX** | PPO / A2C (Stable-Baselines3), multi-timeframe features, custom reward shaping | Net Sharpe > 0.4 OOS | Does not pass. Value function fails to learn a stable policy at H1 resolution; noise in the reward signal overwhelms the critic update. |
-| **FX carry and momentum — G10 monthly** | Carry: long top-yield third, short bottom-yield third; momentum: 12-1 month cross-sectional; vol-targeted 10% annual; OECD 3M interbank rates from FRED (see proxy notes in `results/lowfreq/FINDINGS.md`) | Carry: net Sharpe > 0.3, >=2/3 sub-periods positive, demeaned Sharpe > 0.2. Momentum: net Sharpe > 0.3, >=2/3 sub-periods positive, both legs positive | Both FAIL. Carry: gross Sharpe -0.066 (negative before costs); net Sharpe -0.075; sub-period wins 1/3; skew -1.14, worst month -17.7% (crash-risk distribution but not a premium). Momentum: gross Sharpe -0.111; net -0.143; long leg negative, short leg positive; sub-period wins 1/3. Neither strategy has a positive break-even cost. Data limitation: SEK rate series unavailable from FRED after October 2020 (see FINDINGS.md). |
+| **FX carry and momentum — G10 monthly** | Carry: long top-yield third, short bottom-yield third, total return = spot + carry income (rate diff / 12); momentum: 12-1 month spot cross-sectional; vol-targeted 10% annual; OECD 3M interbank rates from FRED (see proxy notes in `results/lowfreq/FINDINGS.md`) | Carry: net Sharpe > 0.3, >=2/3 sub-periods positive, demeaned Sharpe > 0.2. Momentum: net Sharpe > 0.3, >=2/3 sub-periods positive, both legs positive | Both FAIL. Carry: gross Sharpe +0.415; net Sharpe +0.406 (passes gate); 3/3 sub-periods positive (passes gate); demeaned Sharpe -0.000 (FAILS gate — the premium is persistent carry income, not timing skill). Break-even 25.0 bps/leg. Skew -1.08, worst month -17.4% (crash-risk distribution with positive return — genuine carry premium, not sustainable without absorbing tail risk). Momentum: gross Sharpe -0.111; net -0.143; long leg negative, short leg positive; sub-period wins 1/3; no positive break-even. Note: carry income was initially omitted from portfolio returns (Bug #12), causing carry gross Sharpe to read -0.066; fixed before final results. |
 
 ---
 
