@@ -48,6 +48,8 @@ GATE_E2_MIN_COST   = 0.8   # break-even cost must be >= this many pips
 GATE_E3_SHARPE     = 0.4   # net Sharpe at 1.8 pip cost
 GATE_E3_MIN_TRADES = 30    # minimum OOS trades for a valid pass
 GATE_E4_DELTA      = 0.15  # Sharpe improvement from vol-forecast sizing
+GATE_E4B_DELTA     = 0.15  # same gate, applied to exposure-matched arms
+GATE_E4B_DD_TOL    = 2.0   # pp; fc DD allowed to be at most this worse than back
 GATE_E5_SHARPE     = 0.4   # net Sharpe within winning vol tercile
 GATE_E5_MIN_PAIRS  = 8     # same tercile must win on this many pairs
 
@@ -1206,6 +1208,223 @@ def exp4_vol_sizing(all_data: list, vol_forecasts: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Experiment 4b -- Exposure-matched sizing comparison (diagnostic)
+# ---------------------------------------------------------------------------
+
+def exp4b_exposure_matched(all_data: list, vol_forecasts: dict) -> dict:
+    """
+    Repeat the Exp 4 comparison with both sizing arms normalised to identical
+    average gross exposure before the MAX_SCALE clip is applied.
+
+    For each instrument, scale_back and scale_fc are each divided by their own
+    full-sample OOS mean, so both have mean = 1.0 (approximately, before
+    re-clipping).  The MAX_SCALE clip is then applied.
+
+    Diagnostic caveat: the normalisation uses full-sample means computed over
+    the entire OOS period, which is future information at any live bar.  This
+    experiment is diagnostic -- it isolates forecast timing from leverage level
+    -- not a tradeable sizing rule.
+
+    Gate (pre-committed, written before results):
+      GATE_E4B_DELTA  = 0.15: forecast arm must beat backward-RV on Sharpe
+                              by >= 0.15 on the full sample.
+      GATE_E4B_DD_TOL = 2.0 pp: forecast arm max DD must not be worse than
+                              backward-RV max DD by more than 2 percentage
+                              points on the full sample.
+      Both conditions must hold on the full sample AND in >= 2 of 3 sub-periods.
+    """
+    print("\n" + "=" * 70)
+    print("EXPERIMENT 4b -- Exposure-Matched Sizing (diagnostic, not tradeable)")
+    print(f"  Gate: Sharpe delta >= {GATE_E4B_DELTA}, DD no worse by > "
+          f"{GATE_E4B_DD_TOL} pp, full sample + >=2/3 sub-periods")
+    print(f"  Normalisation: each scale array / its own full-sample mean, "
+          f"then clip to [0.1, {MAX_SCALE}]")
+    print("=" * 70)
+
+    all_ts: list = []
+    for ood in all_data:
+        if ood["ticker"] in vol_forecasts:
+            all_ts.extend(ood["timestamps"].tolist())
+    if not all_ts:
+        print("  No aligned vol-forecast data -- skip.")
+        return {"passed": False}
+    ts_min = min(all_ts); ts_max = max(all_ts)
+    span = (ts_max - ts_min).total_seconds()
+    sub1_end = ts_min + pd.Timedelta(seconds=span / 3)
+    sub2_end = ts_min + pd.Timedelta(seconds=2 * span / 3)
+    sub_periods = [
+        ("Sub-period 1", ts_min,   sub1_end),
+        ("Sub-period 2", sub1_end, sub2_end),
+        ("Sub-period 3", sub2_end, ts_max),
+    ]
+
+    # Phase 1 -- collect per-instrument frames with UNNORMALISED scales
+    ticker_frames: dict[str, dict] = {}
+    for ood in all_data:
+        ticker = ood["ticker"]
+        if ticker not in vol_forecasts:
+            continue
+        vf         = vol_forecasts[ticker]
+        probas     = ood["probas"]
+        df_pos     = ood["oos_df_pos"]
+        closes     = ood["closes_full"]
+        sp_log     = ood["spread_log"]
+        timestamps = ood["timestamps"]
+
+        vf_idx      = pd.Index(vf["timestamps"])
+        _, align    = vf_idx.reindex(timestamps)
+        valid_align = align != -1
+        if valid_align.sum() < 30:
+            continue
+
+        _fc_ts  = np.array(vf["timestamps"][align[valid_align]])
+        _bar_ts = np.array(timestamps[valid_align])
+        assert np.all(_fc_ts == _bar_ts), (
+            f"[{ticker}] E4b: timestamp mismatch -- lookahead risk"
+        )
+
+        mean_proba      = probas.mean(axis=1)
+        sigs            = _proba_to_sigs(mean_proba)
+        ts_aligned      = timestamps[valid_align]
+        sigs_aligned    = sigs[valid_align]
+        vol_fc_aligned  = vf["vol_fc"][align[valid_align]]
+        rv21_aligned    = vf["rv21_back"][align[valid_align]]
+
+        c_arr  = closes[df_pos[valid_align]]
+        c_arr1 = closes[np.minimum(df_pos[valid_align] + 1, len(closes) - 1)]
+        lr     = np.log(c_arr1 / (c_arr + 1e-12))
+
+        target_rv   = float(np.nanmedian(rv21_aligned))
+        scale_back0 = np.clip(target_rv / (rv21_aligned  + 1e-10), 0.1, MAX_SCALE)
+        scale_fc0   = np.clip(target_rv / (vol_fc_aligned + 1e-10), 0.1, MAX_SCALE)
+
+        # Normalise each arm by its own full-sample mean, then re-clip
+        mean_back = float(np.mean(scale_back0))
+        mean_fc   = float(np.mean(scale_fc0))
+        scale_back = np.clip(scale_back0 / mean_back, 0.1, MAX_SCALE)
+        scale_fc   = np.clip(scale_fc0   / mean_fc,   0.1, MAX_SCALE)
+
+        ticker_frames[ticker] = {
+            "ts":         ts_aligned,
+            "sigs":       sigs_aligned,
+            "lr":         lr,
+            "sp_log":     sp_log,
+            "scale_back": scale_back,
+            "scale_fc":   scale_fc,
+            "mean_back0": mean_back,
+            "mean_fc0":   mean_fc,
+        }
+
+    if not ticker_frames:
+        print("  No instruments with aligned vol forecasts.")
+        return {"passed": False}
+
+    # Print normalisation summary
+    mean_backs = [td["mean_back0"] for td in ticker_frames.values()]
+    mean_fcs   = [td["mean_fc0"]   for td in ticker_frames.values()]
+    print(f"\n  Pre-norm fleet mean  scale_back: {np.mean(mean_backs):.4f}  "
+          f"scale_fc: {np.mean(mean_fcs):.4f}")
+    print(f"  Post-norm fleet mean scale_back: "
+          f"{np.mean(np.concatenate([td['scale_back'] for td in ticker_frames.values()])):.4f}  "
+          f"scale_fc: "
+          f"{np.mean(np.concatenate([td['scale_fc'] for td in ticker_frames.values()])):.4f}")
+
+    # Phase 2 -- build portfolio
+    REGIMES = ["backward_rv21", "vol_forecast"]
+    regime_portfolio: dict[str, pd.Series] = {}
+    for regime in REGIMES:
+        pnl_cols: dict[str, pd.Series] = {}
+        for ticker, td in ticker_frames.items():
+            scale = td["scale_back"] if regime == "backward_rv21" else td["scale_fc"]
+            pos   = np.clip(td["sigs"] * scale, -MAX_SCALE, MAX_SCALE)
+            prev  = np.concatenate([[0.0], pos[:-1]])
+            net   = pos * td["lr"] - td["sp_log"] * np.abs(pos - prev)
+            pnl_cols[ticker] = pd.Series(net, index=pd.DatetimeIndex(td["ts"]))
+        regime_portfolio[regime] = pd.DataFrame(pnl_cols).mean(axis=1)
+
+    # Phase 3 -- full-sample stats
+    print(f"\n  {'Regime':<22}  {'Sharpe':>9}  {'Max DD%':>9}  {'N bars':>8}")
+    print(f"  {'-' * 55}")
+    full_results: dict[str, dict] = {}
+    for regime in REGIMES:
+        net = regime_portfolio[regime].values
+        net = net[np.isfinite(net)]
+        sh  = _sharpe(net)
+        mdd = _max_dd(net) if len(net) > 0 else np.nan
+        print(f"  {regime:<22}  {sh:>+9.3f}  {mdd:>9.2f}  {len(net):>8}")
+        full_results[regime] = {"sharpe": sh, "max_dd": mdd}
+
+    sh_fc    = full_results["vol_forecast"]["sharpe"]
+    sh_back  = full_results["backward_rv21"]["sharpe"]
+    sh_delta = sh_fc - sh_back
+    mdd_fc   = full_results["vol_forecast"]["max_dd"]
+    mdd_back = full_results["backward_rv21"]["max_dd"]
+
+    dd_within_tol = (np.isfinite(mdd_fc) and np.isfinite(mdd_back)
+                     and (mdd_fc - mdd_back) >= -GATE_E4B_DD_TOL)
+
+    print(f"\n  Sharpe delta: {sh_delta:+.3f}  (gate >= {GATE_E4B_DELTA})")
+    print(f"  DD gap (fc - back): {mdd_fc - mdd_back:+.2f} pp  "
+          f"(within {GATE_E4B_DD_TOL} pp tolerance: {dd_within_tol})")
+
+    # Phase 4 -- sub-period breakdown
+    sub_results: list[dict] = []
+    print(f"\n  Sub-period breakdown:")
+    print(f"  {'Sub-period':<12}  {'Regime':<22}  {'Sharpe':>9}  {'Max DD%':>9}")
+    for sp_name, sp_start, sp_end in sub_periods:
+        for regime in REGIMES:
+            port   = regime_portfolio[regime]
+            mask   = (port.index >= sp_start) & (port.index < sp_end)
+            sp_net = port.values[mask]
+            sp_net = sp_net[np.isfinite(sp_net)]
+            sh  = _sharpe(sp_net) if len(sp_net) >= 2 else np.nan
+            mdd = _max_dd(sp_net) if len(sp_net) >= 2 else np.nan
+            print(f"  {sp_name:<12}  {regime:<22}  {sh:>+9.3f}  {mdd:>9.2f}")
+            sub_results.append({"sub_period": sp_name, "regime": regime,
+                                 "sharpe": sh, "max_dd": mdd})
+
+    # Sub-period gate: Sharpe delta >= GATE_E4B_DELTA AND DD within tolerance
+    sp_wins = 0
+    for sp_name, _, _ in sub_periods:
+        fc_sh  = next((r["sharpe"] for r in sub_results
+                       if r["sub_period"] == sp_name and r["regime"] == "vol_forecast"),
+                      np.nan)
+        bk_sh  = next((r["sharpe"] for r in sub_results
+                       if r["sub_period"] == sp_name and r["regime"] == "backward_rv21"),
+                      np.nan)
+        fc_mdd = next((r["max_dd"] for r in sub_results
+                       if r["sub_period"] == sp_name and r["regime"] == "vol_forecast"),
+                      np.nan)
+        bk_mdd = next((r["max_dd"] for r in sub_results
+                       if r["sub_period"] == sp_name and r["regime"] == "backward_rv21"),
+                      np.nan)
+        sp_sh_ok = (np.isfinite(fc_sh) and np.isfinite(bk_sh)
+                    and (fc_sh - bk_sh) >= GATE_E4B_DELTA)
+        sp_dd_ok = (np.isfinite(fc_mdd) and np.isfinite(bk_mdd)
+                    and (fc_mdd - bk_mdd) >= -GATE_E4B_DD_TOL)
+        if sp_sh_ok and sp_dd_ok:
+            sp_wins += 1
+
+    print(f"\n  Sub-periods passing both gate criteria: {sp_wins}/3")
+
+    full_sh_ok = (np.isfinite(sh_delta) and sh_delta >= GATE_E4B_DELTA)
+    passed = full_sh_ok and dd_within_tol and (sp_wins >= 2)
+    print(f"  GATE: {'PASSES' if passed else 'FAILS'}")
+
+    pd.DataFrame(sub_results).to_csv(
+        os.path.join(OUT_DIR, "exp4b_matched.csv"), index=False)
+    return {
+        "passed":       passed,
+        "sh_delta":     sh_delta,
+        "dd_within_tol": dd_within_tol,
+        "mdd_fc":       mdd_fc,
+        "mdd_back":     mdd_back,
+        "sp_wins":      sp_wins,
+        "full_results": full_results,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Experiment 5 -- Volatility regime conditioning
 # ---------------------------------------------------------------------------
 
@@ -1376,8 +1595,9 @@ def _write_findings(results: dict) -> None:
     e1 = results["exp1"]
     e2 = results["exp2"]
     e3 = results["exp3"]
-    e4 = results["exp4"]
-    e5 = results["exp5"]
+    e4  = results["exp4"]
+    e4b = results["exp4b"]
+    e5  = results["exp5"]
     n_tickers = len(results["tickers"])
 
     def yn(x):
@@ -1397,7 +1617,13 @@ def _write_findings(results: dict) -> None:
               else "spread (ok)")
     e3_detail = (f"Best threshold: {e3_best_thr}; calendar distribution {e3_cal}."
                  if e3["sel_rows"] else "No thresholds tested.")
-    e4_delta_s  = f"{e4.get('sh_delta', float('nan')):+.3f}"
+    e4_delta_s   = f"{e4.get('sh_delta', float('nan')):+.3f}"
+    e4b_delta_s  = f"{e4b.get('sh_delta', float('nan')):+.3f}"
+    e4b_dd_gap_s = (f"{e4b.get('mdd_fc', float('nan')) - e4b.get('mdd_back', float('nan')):+.2f} pp"
+                    if np.isfinite(e4b.get("mdd_fc", float("nan")))
+                       and np.isfinite(e4b.get("mdd_back", float("nan")))
+                    else "n/a")
+    e4b_sp_s     = str(e4b.get("sp_wins", 0))
     if e4.get("ctrl_ruins"):
         e4_dd_s = "INCONCLUSIVE (control arm ruins)"
     elif e4.get("dd_inconclusive"):
@@ -1415,10 +1641,10 @@ def _write_findings(results: dict) -> None:
     lines = [
         "# Execution Study -- Findings",
         "",
-        "Five experiments on the XGBoost directional edge (H1 FX, 14-15 pairs).",
-        "Pre-committed gates are stated in `src/execution_study.py` before any",
-        "results were computed. All Sharpe figures are medians across 30 random",
-        "seeds; IQR reported where applicable.",
+        "Five main experiments plus one diagnostic (Exp 4b) on the XGBoost",
+        "directional edge (H1 FX, 14-15 pairs). Pre-committed gates are stated",
+        "in `src/execution_study.py` before any results were computed. All Sharpe",
+        "figures are medians across 30 random seeds; IQR reported where applicable.",
         "",
         "---",
         "",
@@ -1446,6 +1672,13 @@ def _write_findings(results: dict) -> None:
          f"| Sharpe delta >= {GATE_E4_DELTA}, DD lower, full sample + >=2/3 sub-periods "
          f"| {yn(e4['passed'])}. Sharpe delta = {e4_delta_s}; max DD {e4_dd_s}; "
          f"sub-period wins {e4_sp_s}/3. |"),
+        (f"| **Exp 4b -- Exposure-matched sizing (diagnostic)** | Same signals; "
+         f"both scale arrays normalised by per-instrument full-sample mean so "
+         f"mean exposure = 1.0 before MAX_SCALE clip; sub-periods: full OOS thirds "
+         f"| Sharpe delta >= {GATE_E4B_DELTA}, DD no worse by > {GATE_E4B_DD_TOL} pp, "
+         f"full sample + >=2/3 sub-periods "
+         f"| {yn(e4b['passed'])}. Sharpe delta = {e4b_delta_s}; "
+         f"DD gap (fc-back) = {e4b_dd_gap_s}; sub-period wins {e4b_sp_s}/3. |"),
         (f"| **Exp 5 -- Vol regime conditioning** | Directional signal split by "
          f"XGB RV forecast tercile; fleet + per-pair Sharpe "
          f"| Net Sharpe > {GATE_E5_SHARPE} in >=1 tercile, >={GATE_E3_MIN_TRADES} trades, "
@@ -1573,6 +1806,37 @@ def _write_findings(results: dict) -> None:
             "forecast adds incremental value in position sizing on the calendar-time "
             "equal-weight portfolio. This is a viable path to monetise the "
             "vol-forecasting edge without adding new trades."
+        )
+
+    # Exp 4b
+    if e4b.get("passed"):
+        rule_outs.append(
+            f"**Exposure-matched forecast sizing passes all gate criteria (Exp 4b).**"
+            f" When both sizing arms are normalised to mean exposure 1.0 per instrument "
+            f"before the MAX_SCALE clip, vol-forecast sizing beats backward-RV21 on "
+            f"Sharpe (delta = {e4b_delta_s}) and DD gap is within tolerance "
+            f"({e4b_dd_gap_s}), with sub-period wins {e4b_sp_s}/3. The Exp 4 gate "
+            f"failure was a leverage normalisation artifact. Note: this normalisation "
+            f"uses full-sample OOS means and is diagnostic -- not a tradeable rule."
+        )
+    else:
+        e4b_sh_ok = (np.isfinite(e4b.get("sh_delta", float("nan")))
+                     and e4b.get("sh_delta", float("nan")) >= GATE_E4B_DELTA)
+        e4b_dd_ok = e4b.get("dd_within_tol", False)
+        e4b_sp_ok = e4b.get("sp_wins", 0) >= 2
+        e4b_fails = []
+        if not e4b_sh_ok:
+            e4b_fails.append(f"Sharpe delta {e4b_delta_s} < gate {GATE_E4B_DELTA}")
+        if not e4b_dd_ok:
+            e4b_fails.append(f"DD gap {e4b_dd_gap_s} outside {GATE_E4B_DD_TOL} pp tolerance")
+        if not e4b_sp_ok:
+            e4b_fails.append(f"sub-period wins {e4b_sp_s}/3 < 2")
+        e4b_fail_str = "; ".join(e4b_fails) if e4b_fails else "gate criteria not met"
+        rule_outs.append(
+            f"**Exposure-matched forecast sizing fails gate (Exp 4b, diagnostic).**"
+            f" Even after normalising both arms to identical mean gross exposure, "
+            f"the vol-forecast arm does not clear all criteria: {e4b_fail_str}. "
+            f"The Exp 4 leverage artifact was not the only source of the result."
         )
 
     # Exp 5: note the cost-artifact context (fleet Sharpe improved from -1.854
@@ -1747,26 +2011,28 @@ def main():
     e1 = exp1_decay(all_data, n_estimators)
     e2 = exp2_cost_sweep(all_data, e1["best_h"])
     e3 = exp3_conviction(all_data)
-    e4 = exp4_vol_sizing(all_data, vol_forecasts)
-    e5 = exp5_vol_regime(all_data, vol_forecasts)
+    e4  = exp4_vol_sizing(all_data, vol_forecasts)
+    e4b = exp4b_exposure_matched(all_data, vol_forecasts)
+    e5  = exp5_vol_regime(all_data, vol_forecasts)
 
     # Step 4: Summary gate table
     print("\n" + "=" * 70)
     print("SUMMARY -- Gate Evaluation")
     print("=" * 70)
     for name, res in [
-        ("Exp 1 -- Signal decay",       e1),
-        ("Exp 2 -- Cost threshold",     e2),
-        ("Exp 3 -- Conviction filter",  e3),
-        ("Exp 4 -- Vol sizing overlay", e4),
-        ("Exp 5 -- Vol regime",         e5),
+        ("Exp 1 -- Signal decay",            e1),
+        ("Exp 2 -- Cost threshold",          e2),
+        ("Exp 3 -- Conviction filter",       e3),
+        ("Exp 4 -- Vol sizing overlay",      e4),
+        ("Exp 4b -- Exposure-matched sizing", e4b),
+        ("Exp 5 -- Vol regime",              e5),
     ]:
         status = "PASS" if res.get("passed") else "FAIL"
         print(f"  {name:<28}  {status}")
 
     # Step 5: Write FINDINGS.md
     _write_findings({
-        "exp1": e1, "exp2": e2, "exp3": e3, "exp4": e4, "exp5": e5,
+        "exp1": e1, "exp2": e2, "exp3": e3, "exp4": e4, "exp4b": e4b, "exp5": e5,
         "tickers": [d["ticker"] for d in all_data],
     })
 

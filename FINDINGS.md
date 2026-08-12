@@ -1,9 +1,9 @@
 # Execution Study -- Findings
 
-Five experiments on the XGBoost directional edge (H1 FX, 14-15 pairs).
-Pre-committed gates are stated in `src/execution_study.py` before any
-results were computed. All Sharpe figures are medians across 30 random
-seeds; IQR reported where applicable.
+Five main experiments plus one diagnostic (Exp 4b) on the XGBoost
+directional edge (H1 FX, 14-15 pairs). Pre-committed gates are stated
+in `src/execution_study.py` before any results were computed. All Sharpe
+figures are medians across 30 random seeds; IQR reported where applicable.
 
 ---
 
@@ -15,6 +15,7 @@ seeds; IQR reported where applicable.
 | **Exp 2 -- Cost sensitivity** | Cost sweep [0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.6, 0.8, 1.0, 1.4, 1.8, 2.2] pips at best_h=1 min hold, 30 seeds | Break-even cost >= 0.8 pips | **FAILS**. Break-even: 0.6 pips. Structurally inaccessible at retail cost. |
 | **Exp 3 -- Conviction filtering** | OOS predictions bucketed by |P(up)-0.5|; top decile / quintile / tercile at 1.8-pip cost | Net Sharpe > 0.4 at 1.8 pip, >=30 trades | **FAILS**. Best threshold: none; calendar distribution spread (ok). |
 | **Exp 4 -- Vol forecast sizing** | Three sizing regimes (constant, rolling-21 RV, XGB RV forecast) on consensus signals; identical cost; sub-periods: full OOS thirds | Sharpe delta >= 0.15, DD lower, full sample + >=2/3 sub-periods | **FAILS**. Sharpe delta = +0.224; max DD not improved; sub-period wins 2/3. |
+| **Exp 4b -- Exposure-matched sizing (diagnostic)** | Same signals; both scale arrays normalised by per-instrument full-sample mean so mean exposure = 1.0 before MAX_SCALE clip; sub-periods: full OOS thirds | Sharpe delta >= 0.15, DD no worse by > 2.0 pp, full sample + >=2/3 sub-periods | **FAILS**. Sharpe delta = +0.291; DD gap (fc-back) = +1.66 pp; sub-period wins 1/3. |
 | **Exp 5 -- Vol regime conditioning** | Directional signal split by XGB RV forecast tercile; fleet + per-pair Sharpe | Net Sharpe > 0.4 in >=1 tercile, >=30 trades, same tercile wins on >=8 pairs | **FAILS**. Best tercile: T3 (fleet Sharpe -0.217); wins on 10/15 pairs. |
 
 ---
@@ -28,6 +29,8 @@ seeds; IQR reported where applicable.
 - **Conviction filtering does not rescue the net edge.** Trading only the highest-confidence predictions (top decile, quintile, tercile) does not produce net Sharpe > 0.4 at 1.8-pip cost. This rules out selectivity as a free improvement -- the model does not produce a useful conviction signal that separates profitable from unprofitable trades.
 
 - **Volatility forecast does not improve position sizing under all gate criteria.** The calendar-time equal-weight portfolio (15 instruments, common timestamps) gives the constant-sizing control a survivable max DD -- the concatenation construction bug is fixed. Gate criteria that fail: vol-forecast sizing does not reduce max drawdown. The DD gap is a normalisation artifact: the vol-forecast arm runs at fleet-mean scale 1.82x vs 1.06x for the backward-RV arm, hitting the MAX_SCALE=3.0 cap 4.57% of bars vs 0.28% (16x more often). Rescaling scale_fc by mean(scale_back)/mean(scale_fc) = 0.5849 to give both arms identical average gross exposure collapses the 17.79 pp DD gap to +1.44 pp (fc -47.09% vs back -48.53%; fc marginally better). The committed gate was evaluated on the raw unmatched scales and the gate result is unchanged. The vol-forecast arm fails the DD gate because it runs at 1.71x the leverage of the backward arm, not because of inferior forecast timing.
+
+- **Exposure-matched forecast sizing fails gate (Exp 4b, diagnostic).** Even after normalising both arms to identical mean gross exposure, the vol-forecast arm does not clear all criteria: sub-period wins 1/3 < 2. The Exp 4 leverage artifact was not the only source of the result.
 
 - **Volatility regime does not partition the directional edge.** Best tercile fleet Sharpe = -0.217 (T3). After fixing the spurious alignment bug (README bug #8), which inflated early OOS bars with a 2026 vol level, the best-tercile fleet Sharpe is materially better than the pre-fix figure but still below the gate (0.4). The signal does not come alive in any specific vol regime consistently across >= 8 pairs. This rules out 'trade only in high (or low) vol' as a rescue strategy.
 
