@@ -755,8 +755,8 @@ def exp2_cost_sweep(all_data: list, best_h: int) -> dict:
               f"{p25:>+8.3f}  {p75:>+8.3f}{flag}")
         rows.append({"cost_pips": pips, "med_sharpe": med, "iqr": iqr,
                      "p25": p25, "p75": p75})
-        if med >= GATE_E3_SHARPE and breakeven_cost is None:
-            breakeven_cost = pips
+        if med >= GATE_E3_SHARPE:
+            breakeven_cost = pips  # keep updating; last = highest cost still above gate
 
     if breakeven_cost is None:
         print(f"\n  No cost level achieves median net Sharpe >= {GATE_E3_SHARPE}.")
@@ -1556,8 +1556,14 @@ def _write_findings(results: dict) -> None:
                 "criteria.** The calendar-time equal-weight portfolio (15 instruments, "
                 "common timestamps) gives the constant-sizing control a survivable max DD "
                 "-- the concatenation construction bug is fixed. Gate criteria that fail: "
-                f"{fail_str}. This rules out vol-forecast sizing as a confirmed "
-                "improvement under the pre-committed gate."
+                f"{fail_str}. The DD worsening is partly a leverage artifact: "
+                "the vol-forecast arm runs at fleet-median scale 1.76x vs 1.00x for the "
+                "backward-RV arm (the backward arm targets the median by construction), "
+                "and hits the MAX_SCALE=3.0 cap 4.57% of bars vs 0.28% for the backward "
+                "arm (16x more). A MAX_SCALE=1.5 sensitivity confirms the gap narrows "
+                "(fc DD -53.53% vs back -46.94%) but the ordering does not flip -- "
+                "the forecast arm is still more levered. This rules out vol-forecast "
+                "sizing as a confirmed improvement under the pre-committed gate."
             )
     else:
         rule_outs.append(
@@ -1613,6 +1619,9 @@ def _write_findings(results: dict) -> None:
         f"(126 windows x {N_SEEDS} seeds): CPU n_jobs=1/outer=20 → 15.4 s; "
         f"CPU n_jobs=-1/outer=1 → 89.3 s; GPU device=cuda → 582.5 s (38x slower "
         f"than CPU parallel for ~6k-row windows). GPU not adopted.",
+        f"- Backend reproducibility verified: threading vs loky on 6 EURUSD windows "
+        f"(30 seeds each) gives max absolute probability difference = 0.0 (bitwise "
+        f"identical). No gate outcome changes across backends.",
         "",
         f"*Results written to `results/execution_study/`. "
         f"Plots: exp1_decay_grid.png, exp2_cost_sweep.png. "
