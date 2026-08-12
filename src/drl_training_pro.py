@@ -33,10 +33,11 @@ def make_env(df):
     return _init
 
 class ForexTradingEnvPro(gym.Env):
-    def __init__(self, df):
+    def __init__(self, df, eval_mode: bool = False):
         super(ForexTradingEnvPro, self).__init__()
         self.df = df.reset_index(drop=True)
         self.max_steps = len(self.df) - 1
+        self.eval_mode = eval_mode
 
         # --- REMOVED THE ARTIFICIAL LEASH ---
         # No more MIN_HOLD_TIME or hold_timer. The bot is free.
@@ -85,8 +86,11 @@ class ForexTradingEnvPro(gym.Env):
         super().reset(seed=seed)
         self.returns_history.clear()
 
-        train_max = int(self.max_steps * 0.8) - 1
-        self.current_step = np.random.randint(WINDOW_SIZE, train_max)
+        if self.eval_mode:
+            self.current_step = WINDOW_SIZE
+        else:
+            train_max = int(self.max_steps * 0.8) - 1
+            self.current_step = np.random.randint(WINDOW_SIZE, train_max)
 
         # Reset internal states
         self.current_position = 0
@@ -126,12 +130,6 @@ class ForexTradingEnvPro(gym.Env):
             std_ret = np.std(self.returns_history) + 1e-8
             reward = (mean_ret / std_ret) * 10.0
 
-        # --- ADD THE INACTIVITY PENALTY HERE ---
-        if self.current_position == 0:
-            # A tiny negative reward every hour the bot does nothing
-            # This forces it to at least try to find profitable setups
-            reward -= 0.001
-
         self.current_position = target_position
         self.current_step += 1
 
@@ -166,7 +164,7 @@ def main(ticker, version_id, ent_coef, lr): # <--- Ensure these 4 are here
 
     # Model Configuration
     policy_kwargs = dict(
-        net_arch=dict(pi=[256, 256], qf=[256, 256]),
+        net_arch=dict(pi=[256, 256], vf=[256, 256]),
         lstm_hidden_size=256,
         n_lstm_layers=2,
         ortho_init=True
