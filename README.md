@@ -128,6 +128,34 @@ OOS Spearman to 0.30–0.55 on the same instruments.
 broken code rather than correctly attributed to measurement noise in the
 target variable, and the H1 construction would never have been tried.
 
+### 8 — Spurious vol-forecast alignment (540–720 bars/ticker introduced in Exp 5)
+
+**What:** The vol-forecast-to-H1-bar join in Experiment 5 used
+`valid_align = ~np.isnan(align.astype(float))`. `pd.Index.reindex()` returns
+integer indexer with -1 for "not found", not NaN. `-1.astype(float) = -1.0`,
+`~np.isnan(-1.0) = True`, so bars with NO vol forecast match were treated as
+valid and received `vf["vol_fc"][-1]` — the last vol forecast value, from the
+final OOS window (2026 data).  
+**Detected:** Diagnostic script `src/execution_study_diagnostics.py` counted
+540–720 spurious bars per ticker (0.6–0.8% of OOS). Spurious bars were the
+earliest OOS bars, before HAR monthly warmup; they received a 2026 vol level
+and were assigned to the wrong tercile.  
+**Cost if undetected:** Experiment 5 tercile analysis would reflect a small but
+real contamination: 0.6–0.8% of bars using future vol information.
+
+### 9 — Exp 1 `edge_pips × h` inflation turned a FAIL into a published PASS
+
+**What:** Experiment 1 computed per-trade pip edge as `edge_pips * h`, where
+`edge_pips` is already the expected pip gain from one h-bar hold. Multiplying
+by h again inflated values by exactly h× — at h=12, every pair's gross pip
+figure was 12× its true value. This caused 11/15 pairs to appear to pass the
+2.5-pip gate when the correct count was 2/15.  
+**Detected:** Diagnostic script confirmed the exact 12.0× ratio on every pair
+at h=12. AUDCAD: code reported 13.094 pips; correct value was 1.091 pips.  
+**Cost if undetected:** The execution study would have committed a false PASS —
+claiming a multi-bar pip edge that does not exist, and potentially advancing the
+strategy to live testing on fabricated out-of-sample performance.
+
 ---
 
 ## Research Findings
