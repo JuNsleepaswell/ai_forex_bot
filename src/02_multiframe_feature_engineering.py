@@ -137,6 +137,8 @@ def main(ticker):
     macro_df = get_macro_data(start_str, end_str)
 
     if not macro_df.empty:
+        # Shift macro by 1 day so today's DXY/SPY close is only visible on the next trading day
+        macro_df.index = macro_df.index + pd.Timedelta(days=1)
         merged = pd.merge_asof(merged, macro_df, left_index=True, right_index=True, direction='backward')
 
     # ATR Ratio (Volatility Compression)

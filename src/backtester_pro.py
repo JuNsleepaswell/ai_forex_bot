@@ -45,8 +45,8 @@ def run_backtest(ticker, version): # 1. Added version parameter
 
     print(f"  [Data] Testing on {len(test_df)} unseen hours...")
 
-    # Initialize Env (The class now handles the +2 features internally)
-    env = DummyVecEnv([lambda: ForexTradingEnvPro(test_df)])
+    # eval_mode=True: reset always starts at WINDOW_SIZE and runs full dataset
+    env = DummyVecEnv([lambda: ForexTradingEnvPro(test_df, eval_mode=True)])
     model = RecurrentPPO.load(model_path, env=env)
 
     obs = env.reset()

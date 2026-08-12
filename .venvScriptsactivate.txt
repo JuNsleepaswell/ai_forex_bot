@@ -50,17 +50,30 @@ python src/11_wfo_processor.py --ticker NZDUSD
 python src/11_wfo_processor.py --ticker USDCAD
 python src/11_wfo_processor.py --ticker XAUUSD
 
+python src/backtester_pro.py --ticker AUDUSD
+python src/backtester_pro.py --ticker EURUSD
+python src/backtester_pro.py --ticker GBPUSD
+python src/backtester_pro.py --ticker NZDUSD
+python src/backtester_pro.py --ticker USDCAD
+python src/backtester_pro.py --ticker USDJPY
+python src/backtester_pro.py --ticker XAUUSD
 
-D:
-cd ai_forex_bot
-.\venv\Scripts\activate
+	
 python src/10_live_trader.py
+
 
 
 D:
 cd ai_forex_bot
 .\venv\Scripts\activate
 python src/10_live_trader.py --mt5_path "C:\Program Files\MetaTrader 5 Terminal\terminal64.exe"
+
+python src/10_live_trader.py --mt5_path "C:\Program Files\MT5_Account_2\terminal64.exe"
+
+python src/10_live_trader_asian_scalper.py --mt5_path "C:\Program Files\MetaTrader 5 Terminal\terminal64.exe"
+python src/10_live_trader_drl_gold.py --mt5_path "C:\Program Files\MetaTrader 5 Terminal\terminal64.exe"
+
+
 
 python src/10_live_trader_us500.py --mt5_path "C:\Program Files\MetaTrader 5 Terminal\terminal64.exe"
 
@@ -107,7 +120,25 @@ python src/05_lstm_model_training.py --ticker USDCAD
 python src/05_lstm_model_training.py --ticker USDCHF
 python src/05_lstm_model_training.py --ticker USDJPY
 
+python src/01_mt5_multiframe_ingestion.py --ticker AUDCAD
+python src/01_mt5_multiframe_ingestion.py --ticker AUDNZD
+python src/01_mt5_multiframe_ingestion.py --ticker NZDCAD
+python src/01_mt5_multiframe_ingestion.py --ticker EURGBP
+python src/01_mt5_multiframe_ingestion.py --ticker EURAUD
 
+python src/02_multiframe_feature_engineering.py --ticker AUDCAD
+python src/02_multiframe_feature_engineering.py --ticker AUDNZD
+python src/02_multiframe_feature_engineering.py --ticker NZDCAD
+python src/02_multiframe_feature_engineering.py --ticker EURGBP
+python src/02_multiframe_feature_engineering.py --ticker EURAUD
+
+python src/11_wfo_processor.py --ticker AUDCAD
+python src/11_wfo_processor.py --ticker AUDNZD
+python src/11_wfo_processor.py --ticker NZDCAD
+python src/11_wfo_processor.py --ticker EURGBP
+python src/11_wfo_processor.py --ticker EURAUD
+
+python src/12_wfo_visualizer.py
 
 No problem at all. Here is the step-by-step guide to recreating your environment from scratch on Windows.
 
