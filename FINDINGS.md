@@ -12,10 +12,10 @@ seeds; IQR reported where applicable.
 | Experiment | Method | Pre-committed gate | Result |
 |---|---|---|---|
 | **Exp 1 -- Signal decay curve** | Spearman IC and cumulative gross pip edge at h in {1,2,4,8,12,24,48} bars, 30 seeds, 15 pairs | Gross edge at h>=4 > 2.5 pips on >=5 pairs | **FAILS**. 2/15 pairs pass. Best cross-pair horizon h=8, median cross-pair edge +0.44 pips. |
-| **Exp 2 -- Cost sensitivity** | Cost sweep [0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.8, 2.2] pips at best_h=1 min hold, 30 seeds | Break-even cost >= 0.8 pips | **FAILS**. Break-even: 0.4 pips. Structurally inaccessible at retail cost. |
+| **Exp 2 -- Cost sensitivity** | Cost sweep [0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.6, 0.8, 1.0, 1.4, 1.8, 2.2] pips at best_h=1 min hold, 30 seeds | Break-even cost >= 0.8 pips | **FAILS**. Break-even: 0.1 pips. Structurally inaccessible at retail cost. |
 | **Exp 3 -- Conviction filtering** | OOS predictions bucketed by |P(up)-0.5|; top decile / quintile / tercile at 1.8-pip cost | Net Sharpe > 0.4 at 1.8 pip, >=30 trades | **FAILS**. Best threshold: none; calendar distribution spread (ok). |
-| **Exp 4 -- Vol forecast sizing** | Three sizing regimes (constant, rolling-21 RV, XGB RV forecast) on consensus signals; identical cost; sub-periods: full OOS thirds | Sharpe delta >= 0.15, DD lower, full sample + >=2/3 sub-periods | **FAILS**. Sharpe delta = +0.151; max DD INCONCLUSIVE (control arm ruins); sub-period wins 3/3. |
-| **Exp 5 -- Vol regime conditioning** | Directional signal split by XGB RV forecast tercile; fleet + per-pair Sharpe | Net Sharpe > 0.4 in >=1 tercile, >=30 trades, same tercile wins on >=8 pairs | **FAILS**. Best tercile: T3 (fleet Sharpe -0.341); wins on 11/15 pairs. |
+| **Exp 4 -- Vol forecast sizing** | Three sizing regimes (constant, rolling-21 RV, XGB RV forecast) on consensus signals; identical cost; sub-periods: full OOS thirds | Sharpe delta >= 0.15, DD lower, full sample + >=2/3 sub-periods | **FAILS**. Sharpe delta = +0.224; max DD not improved; sub-period wins 2/3. |
+| **Exp 5 -- Vol regime conditioning** | Directional signal split by XGB RV forecast tercile; fleet + per-pair Sharpe | Net Sharpe > 0.4 in >=1 tercile, >=30 trades, same tercile wins on >=8 pairs | **FAILS**. Best tercile: T3 (fleet Sharpe -0.217); wins on 10/15 pairs. |
 
 ---
 
@@ -23,13 +23,13 @@ seeds; IQR reported where applicable.
 
 - **Signal is a single-bar microstructure effect.** The gross edge at h=1 bar does not compound to > 2.5 pips of cumulative edge at h>=4 bars on >=5 pairs. The +0.18 pip/bar figure disappears within 1-2 bars for most instruments. This means the edge is a one-bar predictability of uncertain origin, not a multi-bar momentum effect that longer holds can amortise. Longer holds do not solve the cost problem.
 
-- **Standard ECN execution is insufficient.** Break-even requires 0.4-pip round-trip spread -- below the 0.8-pip threshold achievable on a raw-spread ECN account. This rules out any retail execution path for the directional strategy. Only market-maker or co-location arrangements could access this cost structure.
+- **Break-even is 0.1 pip round-trip -- standard ECN execution is insufficient.** The fleet median net Sharpe crosses 0.4 only at 0.1 pip RT cost. The pre-committed gate requires 0.8 pips (achievable on a raw-spread ECN account). This rules out any retail execution path. Only market-maker or co-location arrangements could access this cost structure.
 
 - **Conviction filtering does not rescue the net edge.** Trading only the highest-confidence predictions (top decile, quintile, tercile) does not produce net Sharpe > 0.4 at 1.8-pip cost. This rules out selectivity as a free improvement -- the model does not produce a useful conviction signal that separates profitable from unprofitable trades.
 
-- **Exp 4 INCONCLUSIVE -- control arm ruins.** The unlevered constant-sizing control reaches -100% max DD over the fleet-concatenated OOS period. The comparison between vol-forecast and backward-RV sizing is therefore meaningless: we cannot distinguish 'forecast is better' from 'both strategies fail at slightly different rates.' The experiment must be redesigned with a benchmark that survives.
+- **Volatility forecast does not improve position sizing under all gate criteria.** The calendar-time equal-weight portfolio (15 instruments, common timestamps) gives the constant-sizing control a survivable max DD -- the concatenation construction bug is fixed. Gate criteria that fail: vol-forecast sizing does not reduce max drawdown. This rules out vol-forecast sizing as a confirmed improvement under the pre-committed gate.
 
-- **Volatility regime does not partition the directional edge.** The signal does not come alive in a specific vol regime consistently across >=8 pairs. This rules out 'trade only in high (or low) vol' as a rescue strategy. The dead-on-average result is dead in all regimes.
+- **Volatility regime does not partition the directional edge.** Best tercile fleet Sharpe = -0.217 (T3). After fixing the spurious alignment bug (README bug #8), which inflated early OOS bars with a 2026 vol level, the best-tercile fleet Sharpe is materially better than the pre-fix figure but still below the gate (0.4). The signal does not come alive in any specific vol regime consistently across >= 8 pairs. This rules out 'trade only in high (or low) vol' as a rescue strategy.
 
 ---
 
@@ -40,5 +40,6 @@ seeds; IQR reported where applicable.
 - Pairs tested: EURUSD, GBPUSD, AUDUSD, NZDUSD, USDCAD, USDJPY, XAUUSD, AUDCAD, AUDNZD, EURAUD, NZDCAD, EURGBP, CADCHF, USDCHF, US500
 - Baseline cost: 1.8 pip round-trip
 - No parameter adjustments after seeing OOS results.
+- Training device: CPU, outer-parallel (n_jobs=1 per fit, joblib n_jobs=20 threading across windows; XGBoost releases GIL so threads execute C++ tree building concurrently). Benchmark on EURUSD (126 windows x 30 seeds): CPU n_jobs=1/outer=20 → 15.4 s; CPU n_jobs=-1/outer=1 → 89.3 s; GPU device=cuda → 582.5 s (38x slower than CPU parallel for ~6k-row windows). GPU not adopted.
 
 *Results written to `results/execution_study/`. Plots: exp1_decay_grid.png, exp2_cost_sweep.png. CSVs: exp1_decay.csv, exp2_cost_sweep.csv, exp3_deciles.csv, exp3_selectivity.csv, exp4_vol_sizing.csv, exp5_vol_regime.csv.*
