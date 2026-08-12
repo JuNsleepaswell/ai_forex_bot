@@ -21,6 +21,7 @@ Usage:
 """
 
 import argparse
+import hashlib
 import os
 import pickle
 import sys
@@ -84,6 +85,17 @@ CANDIDATE_FEATURES = [
 TIME_FEATS = frozenset(["Hour_Sin", "Hour_Cos", "Day_Sin", "Day_Cos"])
 
 OUT_DIR = os.path.join("results", "execution_study")
+
+
+def _config_hash(n_estimators: int) -> str:
+    """Short hex hash of all config params that affect cached OOS data.
+    Cache files are named oos_cache_{ticker}_{hash}.pkl so that changing
+    any parameter (seeds, purge, thresholds, etc.) invalidates old caches
+    automatically rather than silently reusing stale data.
+    """
+    key = (n_estimators, N_SEEDS, PURGE_BARS, FORWARD_BARS,
+           LONG_THR, SHORT_THR, TRAIN_HOURS, TEST_HOURS)
+    return hashlib.md5(str(key).encode()).hexdigest()[:8]
 
 
 # ---------------------------------------------------------------------------
@@ -209,14 +221,14 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool) -> OOSData | N
       n_windows     : int
     """
     os.makedirs(OUT_DIR, exist_ok=True)
-    cache_path = os.path.join(OUT_DIR, f"oos_cache_{ticker}.pkl")
+    cfg_hash   = _config_hash(n_estimators)
+    cache_path = os.path.join(OUT_DIR, f"oos_cache_{ticker}_{cfg_hash}.pkl")
 
     if use_cache and os.path.exists(cache_path):
         with open(cache_path, "rb") as f:
             cached = pickle.load(f)
-        if cached.get("n_estimators") == n_estimators:
-            print(f"  [{ticker}] cache hit ({cached['n_windows']} windows)")
-            return cached
+        print(f"  [{ticker}] cache hit ({cached['n_windows']} windows, hash={cfg_hash})")
+        return cached
 
     path = f"data/{ticker}_SUPER_dataset.csv"
     if not os.path.exists(path):
@@ -314,7 +326,8 @@ def _build_vol_forecast(ticker: str, use_cache: bool) -> dict | None:
     Replicates vol_forecast.py logic: XGBoost on HAR-RV features predicting
     log(RV12_fwd).  Returns OOS predictions aligned to OOS timestamps.
     """
-    cache_path = os.path.join(OUT_DIR, f"vol_cache_{ticker}.pkl")
+    cfg_hash   = _config_hash(N_ESTIMATORS)  # vol forecast uses fixed 300-tree regressor
+    cache_path = os.path.join(OUT_DIR, f"vol_cache_{ticker}_{cfg_hash}.pkl")
     if use_cache and os.path.exists(cache_path):
         with open(cache_path, "rb") as f:
             return pickle.load(f)
@@ -455,11 +468,14 @@ def exp1_decay(all_data: list, n_estimators: int) -> dict:
                     rho, _ = stats.spearmanr(signal_cont[valid], lr_h[valid])
                 ic_by_h[h].append(rho if np.isfinite(rho) else np.nan)
 
-                # Directional pip edge: trade in direction of signal_cont
+                # Edge per one h-bar hold: mean(direction * lr_h) in pips.
+                # NOT multiplied by h -- edge_pips is already the per-trade
+                # pip for a single h-bar position.  The earlier code applied
+                # * h here, which produced an artificially inflated value with
+                # no financial interpretation.  See DIAGNOSTICS.md C3.
                 direction = np.sign(signal_cont[valid])
                 edge_pips = float(np.nanmean(direction * lr_h[valid]) * ac / ps)
-                # Cumulative: edge x h (holding h bars)
-                pip_by_h[h].append(edge_pips * h)
+                pip_by_h[h].append(edge_pips)
 
         best_h_pips = -np.inf
         for h in HORIZONS:
@@ -472,7 +488,7 @@ def exp1_decay(all_data: list, n_estimators: int) -> dict:
 
         print(f"\n  {ticker}:")
         print(f"  {'h':>4}  {'IC med':>8}  {'IC IQR':>8}  "
-              f"{'pip med':>9}  {'pip IQR':>9}  {'N obs':>7}  flag")
+              f"{'pips/trade':>10}  {'pip IQR':>9}  {'N obs':>7}  flag")
         for h in HORIZONS:
             if not ic_by_h[h]:
                 continue
@@ -521,11 +537,12 @@ def exp1_decay(all_data: list, n_estimators: int) -> dict:
     _plot_decay(rows, all_data)
 
     return {
-        "passed":       passed,
-        "pairs_passing": pairs_passing,
-        "best_h":       best_h_overall if passed else 1,
+        "passed":         passed,
+        "pairs_passing":  pairs_passing,
+        "best_h":         best_h_overall if passed else 1,  # used as min_hold for Exp 2
+        "best_h_report":  best_h_overall,                   # for FINDINGS.md only
         "cross_pair_med_pips": cross_pair_med,
-        "rows":         rows,
+        "rows":           rows,
     }
 
 
@@ -743,11 +760,16 @@ def exp3_conviction(all_data: list) -> dict:
                 lr_d   = lr[mask_d]
                 dir_d  = direction[mask_d]
                 g_pips = float(np.nanmean(dir_d * lr_d) * avg_close / ps)
-                n_pips = g_pips - BASELINE_PIPS * (mask_d.sum() / len(lr))
+                # Net pips/bar: gross minus round-trip cost amortised over
+                # how frequently you actually transition in/out.
+                # Actual cost is sp_log * |delta_pos| per bar summed across
+                # all OOS bars (not just D=d bars).  For the decile table we
+                # report gross only; net is correctly captured in the
+                # selectivity backtest below.  See DIAGNOSTICS.md C1.
                 n_tr   = int((np.diff(np.concatenate([[0], dir_d])) != 0).sum()) // 2 + 1
                 hit    = float((dir_d * lr_d > 0).mean())
                 decile_gross_pips[d].append(g_pips)
-                decile_net_pips[d].append(n_pips)
+                decile_net_pips[d].append(g_pips)   # placeholder kept for CSV compat
                 decile_trades[d].append(n_tr)
                 decile_hit[d].append(hit)
 
@@ -775,18 +797,18 @@ def exp3_conviction(all_data: list) -> dict:
 
     # Report decile table
     print(f"\n  Decile analysis (all pairs, 30 seeds, avg across seeds shown as median):")
-    print(f"  {'Decile':>8}  {'Gross pips/trade':>18}  {'Net pips/trade':>15}  "
-          f"{'Hit rate':>9}  {'Trades/seed':>12}")
-    print(f"  {'-' * 70}")
+    print(f"  Note: 'Gross pips/bar' is mean pip per OOS bar within the decile.")
+    print(f"  Net cost depends on signal clustering; see selectivity backtest below.")
+    print(f"  {'Decile':>8}  {'Gross pips/bar':>16}  {'Hit rate':>9}  {'Trades/seed':>12}")
+    print(f"  {'-' * 55}")
     for d in range(N_DECILES):
         if not decile_gross_pips[d]:
             continue
         gm = float(np.nanmedian(decile_gross_pips[d]))
-        nm = float(np.nanmedian(decile_net_pips[d]))
         hm = float(np.nanmedian(decile_hit[d])) * 100
         tm = float(np.nanmedian(decile_trades[d]))
         label = f"D{d+1} ({'low' if d < 2 else 'high' if d >= 8 else 'mid'})"
-        print(f"  {label:>8}  {gm:>+18.4f}  {nm:>+15.4f}  {hm:>8.1f}%  {tm:>12.0f}")
+        print(f"  {label:>8}  {gm:>+16.4f}  {hm:>8.1f}%  {tm:>12.0f}")
 
     # Calendar distribution of top-decile trades
     if top_decile_timestamps:
@@ -973,7 +995,16 @@ def exp4_vol_sizing(all_data: list, vol_forecasts: dict) -> dict:
     sh_delta = sh_fc - sh_back
     mdd_fc   = full_results["vol_forecast"]["max_dd"]
     mdd_back = full_results["backward_rv21"]["max_dd"]
-    dd_improved = (np.isfinite(mdd_fc) and np.isfinite(mdd_back) and mdd_fc > mdd_back)  # less negative
+
+    # If both regimes hit the -100% floor (within 1 ppt), the comparison is
+    # meaningless: we cannot distinguish "forecast is better" from "both lose
+    # everything at slightly different rates."  Mark as INCONCLUSIVE.
+    # See DIAGNOSTICS.md C2.
+    DD_FLOOR = -99.0  # threshold below which we treat max DD as "at floor"
+    dd_at_floor = (np.isfinite(mdd_fc) and np.isfinite(mdd_back)
+                   and mdd_fc < DD_FLOOR and mdd_back < DD_FLOOR)
+    dd_improved = (np.isfinite(mdd_fc) and np.isfinite(mdd_back)
+                   and mdd_fc > mdd_back and not dd_at_floor)
 
     sp_wins = 0
     for sp_name, _, _ in sub_periods:
@@ -983,15 +1014,21 @@ def exp4_vol_sizing(all_data: list, vol_forecasts: dict) -> dict:
             sp_wins += 1
 
     print(f"\n  Sharpe delta (forecast - backward): {sh_delta:+.3f}")
-    print(f"  Max DD improved: {dd_improved} "
-          f"({mdd_back:.2f}% -> {mdd_fc:.2f}%)")
+    if dd_at_floor:
+        print(f"  Max DD: INCONCLUSIVE -- both regimes at floor "
+              f"({mdd_back:.2f}% -> {mdd_fc:.2f}%); comparison is meaningless")
+    else:
+        print(f"  Max DD improved: {dd_improved} "
+              f"({mdd_back:.2f}% -> {mdd_fc:.2f}%)")
     print(f"  Sub-periods where forecast wins: {sp_wins}/3")
     passed = (sh_delta >= GATE_E4_DELTA) and dd_improved and (sp_wins >= 2)
-    print(f"  GATE: {'PASSES' if passed else 'FAILS'}")
+    gate_str = "PASSES" if passed else ("FAILS (DD INCONCLUSIVE)" if dd_at_floor else "FAILS")
+    print(f"  GATE: {gate_str}")
 
     pd.DataFrame(sub_results).to_csv(os.path.join(OUT_DIR, "exp4_vol_sizing.csv"), index=False)
     return {
         "passed": passed, "sh_delta": sh_delta, "dd_improved": dd_improved,
+        "dd_inconclusive": dd_at_floor,
         "sp_wins": sp_wins, "full_results": full_results,
     }
 
@@ -1030,9 +1067,10 @@ def exp5_vol_regime(all_data: list, vol_forecasts: dict) -> dict:
         sp_log     = ood["spread_log"]
         timestamps = ood["timestamps"]
 
-        vf_idx     = pd.Index(vf["timestamps"])
-        align      = vf_idx.reindex(timestamps)[1]
-        valid_align = ~np.isnan(align.astype(float))
+        vf_idx      = pd.Index(vf["timestamps"])
+        _, align    = vf_idx.reindex(timestamps)
+        valid_align = align != -1   # -1 means "not found"; cast to float gives -1.0 not NaN
+        assert (align[valid_align] >= 0).all(), "E5: alignment indexer has negative entries"
         if valid_align.sum() < 30:
             continue
 
@@ -1180,7 +1218,12 @@ def _write_findings(results: dict) -> None:
     e3_detail = (f"Best threshold: {e3_best_thr}; calendar distribution {e3_cal}."
                  if e3["sel_rows"] else "No thresholds tested.")
     e4_delta_s  = f"{e4.get('sh_delta', float('nan')):+.3f}"
-    e4_dd_s     = "improved" if e4.get("dd_improved") else "not improved"
+    if e4.get("dd_inconclusive"):
+        e4_dd_s = "INCONCLUSIVE (both at -100% floor)"
+    elif e4.get("dd_improved"):
+        e4_dd_s = "improved"
+    else:
+        e4_dd_s = "not improved"
     e4_sp_s     = str(e4.get("sp_wins", 0))
     e5_t        = str(e5.get("best_tercile", "?"))
     e5_sh_s     = f"{e5.get('sh_best', float('nan')):+.3f}"
@@ -1205,8 +1248,8 @@ def _write_findings(results: dict) -> None:
          f"edge at h in {{1,2,4,8,12,24,48}} bars, 30 seeds, {n_tickers} pairs "
          f"| Gross edge at h>=4 > {GATE_E1_PIPS} pips on >={GATE_E1_MIN_PAIRS} pairs "
          f"| {yn(e1['passed'])}. {e1['pairs_passing']}/{n_tickers} pairs pass. "
-         f"Best cross-pair horizon h={e1['best_h']}, "
-         f"median cumulative edge {e1['cross_pair_med_pips']:+.2f} pips. |"),
+         f"Best cross-pair horizon h={e1['best_h_report']}, "
+         f"median cross-pair edge {e1['cross_pair_med_pips']:+.2f} pips. |"),
         (f"| **Exp 2 -- Cost sensitivity** | Cost sweep {COST_SWEEP} pips at "
          f"best_h={e1['best_h']} min hold, 30 seeds "
          f"| Break-even cost >= {GATE_E2_MIN_COST} pips "
