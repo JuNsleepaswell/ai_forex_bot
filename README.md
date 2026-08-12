@@ -1,251 +1,203 @@
-# AI Forex / Statistical-Arbitrage Research Pipeline
+# Quantitative Research Pipeline
 
-A personal research project exploring whether machine-learning and statistical-arbitrage strategies can produce a net-positive edge in FX and ETF markets after realistic transaction costs. The short answer, documented here in full, is no — not with the frameworks tested.
-
----
-
-## 1  Project Summary
-
-The pipeline progresses through three distinct research phases:
-
-1. **Deep Reinforcement Learning (DRL)** — PPO/A2C agents trained on multi-timeframe FX features with custom reward shaping. Several iterations, each attempting to fix reward-signal and observation-space defects identified in the prior run.
-
-2. **XGBoost Directional Classification** — walk-forward backtester predicting next-N-bar direction on 14 FX pairs at H1 resolution. More interpretable than DRL; easier to reconcile against live execution.
-
-3. **Statistical Arbitrage** — Engle-Granger cointegration scan across FX H1, FX D1, and ETF daily universes. Pre-committed graduation gate: requires both sufficient OOS trade count and net-positive return after costs to advance.
-
-Each phase was built with a live MT5 paper-trading bridge so findings could be validated outside the backtest.
+A systematic research pipeline for testing whether trading strategies survive
+realistic transaction costs and out-of-sample validation. Seven independent
+studies, each with pre-committed acceptance criteria defined before results
+were computed.
 
 ---
 
-## 2  Architecture
+## Engineering Highlights
 
-```
-MT5 / yfinance
-     │
-     ▼
-01_mt5_multiframe_ingestion.py   ← pulls H1 + D1 OHLCV from MT5
-02_multiframe_feature_engineering.py  ← FracDiff, RSI, ATR, time
-     │                                    cyclicals, vol-regime, z-scores
-     ▼
-┌────────────────────────┐   ┌──────────────────────────────────┐
-│  DRL path              │   │  XGBoost path                    │
-│  drl_training_pro.py   │   │  xgb_walkforward.py              │
-│  backtester_pro.py     │   │  12m train / 1m test / 24-bar    │
-│  PPO / A2C (SB3)       │   │  purge; costs shown gross+net    │
-└────────┬───────────────┘   └────────────┬─────────────────────┘
-         │                                │
-         └──────────┬─────────────────────┘
-                    ▼
-         live_audusd_xgb.py          ← MT5 demo paper-trader
-         10_live_trader.py           ← DRL variant
-         reconcile_features.py       ← offline live/backtest feature diff
+### Walk-forward validation with purge gaps
 
-┌─────────────────────────────────────────────────────────────┐
-│  Statistical Arbitrage                                       │
-│  pairs_walkforward.py      ← FX H1, 91 pairs               │
-│  pairs_walkforward_d1.py   ← FX D1, 91 pairs               │
-│  pairs_walkforward_etf.py  ← ETF daily, 66 pairs, yfinance │
-│  All use: Engle-Granger + rolling OLS hedge + z-score entry │
-│  Walk-forward: 36m train / 6m test / 5-bar purge           │
-└─────────────────────────────────────────────────────────────┘
-```
+All backtests use a strict train / test / purge structure. A gap of 5–24 bars
+separates the training cutoff from the first OOS bar, sized to the longest
+rolling lookback in the feature set. This prevents realized-volatility features,
+moving averages, and cointegration residuals from leaking across the boundary.
 
-**Key files:**
+### Live / backtest feature reconciliation (1×10⁻⁶ tolerance)
 
-| File | Purpose |
-|---|---|
-| `src/xgb_walkforward.py` | XGBoost WFO harness; reports gross and net side-by-side across cost scenarios |
-| `src/live_audusd_xgb.py` | MT5 AUDUSD paper trader; reconnect loop, filling-mode auto-detect, min-hold guard |
-| `src/reconcile_features.py` | Compares live bar features against offline-recomputed values; flags drift |
-| `src/pairs_walkforward_etf.py` | ETF scan; downloads via yfinance, caches to `data/etf/`, % cost model |
-| `src/backtester_pro.py` | DRL backtester with fixed episode-start and purge-aware evaluation |
+`reconcile_features.py` recomputes every feature offline from the same bar data
+the live system used, then diffs the values. Any divergence above 1×10⁻⁶
+relative error is flagged FAIL. This surfaced a floating-point mismatch between
+the pandas_ta Wilder EMA and the manual rolling implementation used in training.
+
+### MT5 live deployment harness
+
+`src/10_live_trader.py` / `src/live_audusd_xgb.py` implement production-grade
+handling that backtests cannot test:
+
+- **Broker-state resync** — reads open positions from MT5 on every reconnect;
+  does not assume the in-memory position register survived the disconnect.
+- **Stale-bar detection** — tracks `last_processed_bar_time`; skips signal
+  logic if the fetched bar matches the prior poll cycle.
+- **Dynamic filling-mode resolution** — reads `symbol_info().filling_mode`
+  bitmask at startup; selects IOC, FOK, or RETURN based on broker capability
+  rather than hardcoding one mode.
+- **ATR-based stops** — stop distance computed from current ATR, not a fixed
+  pip value, so risk scales with realized volatility.
+- **Prop-firm risk limits** — daily drawdown floor, trailing high-water-mark,
+  configurable daily reset at the broker-confirmed reset hour (not assumed UTC).
 
 ---
 
-## 3  Engineering Issues Found and Fixed
+## Bugs Found and Fixed
 
-These are listed because they each produced misleading results before the fix. None are unusual; they are the standard failure modes of trading-system research.
+Each produced materially wrong results before the fix. Inclusion here is the
+point — finding them before deployment is the outcome the validation framework
+was built for.
 
-### 3.1  Random-start backtest invalidating DRL results
+### 1 — Random-episode start invalidating DRL OOS numbers
 
-Early DRL episodes started at a random bar in the dataset. This inflated apparent performance by letting the model see different start conditions across episodes, mixing in-sample and OOS data. Fixed by requiring episodes to start strictly after the training cutoff.
+**What:** Early DRL episodes started at a random bar in the full dataset,
+including bars inside the training window. Apparent OOS performance was
+inflated because some "test" episodes ran on in-sample data.  
+**Detected:** Code review when formalising the walk-forward split.  
+**Cost if undetected:** Would have advanced a strategy to live testing on
+entirely fabricated out-of-sample numbers.
 
-### 3.2  Macro-data lookahead
+### 2 — Macro-data lookahead
 
-A feature derived from macro releases (economic calendar data) was computed using the release *value* at bar time, before the release was actually published. The feature column existed in the dataset because the ingestion script back-filled. Removed from the feature set.
+**What:** An economic-calendar feature used the release value at the bar
+timestamp before the release was published. The ingestion script back-filled
+values for all bars after the event, including the first bar.  
+**Detected:** Manual inspection of feature timestamps against known release
+schedules.  
+**Cost if undetected:** Model exploiting information that does not exist at
+decision time; live performance near-random.
 
-### 3.3  PPO qf/vf misconfiguration
+### 3 — Live / backtest FLAT-exit mismatch (found in production logs)
 
-The SB3 PPO actor/critic shared the wrong policy-kwargs key (`qf_kwargs` instead of `vf_coef`), silently falling back to defaults. Reward variance was also unscaled, making the value function diverge. Fixed by explicit `vf_coef` and normalising rewards to unit variance before the critic update.
-
-### 3.4  FLAT-signal exit mismatch (live vs backtest)
-
-The backtest `_apply_min_hold()` closes a position on *any* signal change once the minimum hold expires, including a change to FLAT (signal = 0). The live trader had:
+**What:** The backtest exits a position on any signal change once the minimum
+hold expires, including FLAT (signal = 0). The live trader had:
 
 ```python
-if can_exit and signal != 0 and signal != pos_dir:   # wrong
+if can_exit and signal != 0 and signal != pos_dir:  # wrong
 ```
 
-The `signal != 0` guard prevented the live trader from closing on a FLAT signal. This caused the live system to hold through extended losing periods that the backtest would have exited. Fixed to:
+The `signal != 0` guard silently prevented flat-exits in live, causing the
+live system to hold through losing periods the backtest would have closed.  
+**Detected:** Comparing live position lifetimes against the backtest
+position-lifetime distribution after reading production logs.  
+**Cost if undetected:** Systematic and compounding live / backtest divergence;
+would have been invisible in any pre-run review.
 
-```python
-if can_exit and signal != pos_dir:   # matches backtest
-```
+### 4 — Broker timezone offset (session filter firing 2–3 h early)
 
-Commit: `d69ac39`.
+**What:** MT5 server timestamps are in broker local time (UTC+2/+3 DST). The
+London/NY session overlap filter assumed UTC, so it fired 2–3 hours early.  
+**Detected:** Comparing `symbol_info_tick().time` to `datetime.utcnow()` at
+startup; divergence > 1 h → offset detected.  
+**Cost if undetected:** Systematic trading outside the intended liquidity
+window, higher spreads, worse fills.
 
-### 3.5  Stale-bar guard missing
+### 5 — Stale-bar reprocessing loop
 
-The live polling loop could, on a slow tick, fetch the same closed bar twice and fire a trade signal twice on the same candle. Fixed by tracking `last_processed_bar_time` and skipping the signal loop if the fetched bar timestamp matches.
+**What:** On slow ticks the polling loop fetched the same closed bar twice and
+fired duplicate signals on one candle.  
+**Detected:** Duplicate timestamps in the signal audit trail.  
+**Cost if undetected:** Doubled position sizes on reprocessed bars; order
+state corruption.
 
-### 3.6  Broker timezone offset
+### 6 — Degenerate GARCH benchmark
 
-MT5 server timestamps were in broker local time (UTC+2/3 DST). The session filter was written assuming UTC, so London/NY overlap filtering fired 2–3 hours early. Fixed by detecting server offset from the broker's `symbol_info_tick().time` vs `datetime.utcnow()` at startup.
+**What:** The GARCH model used as the volatility-forecasting baseline was
+producing near-flat forecasts — parameter estimates were hitting the
+stationarity boundary (α + β ≈ 1), making the model an integrated GARCH
+that effectively predicts constant variance. The persistence benchmark
+outperformed it trivially on every instrument.  
+**Detected:** Plotting GARCH forecast variance alongside a rolling-window
+persistence forecast; the GARCH was a flatter line.  
+**Cost if undetected:** The volatility study would have reported a "win over
+GARCH" that was actually a win over a broken baseline, not a real comparison.
 
-### 3.7  MT5 filling-mode rejection (retcode 10030)
+### 7 — Daily-RV measurement noise diagnosed via AC(1)
 
-The order request hardcoded `ORDER_FILLING_IOC`. Some demo brokers require `ORDER_FILLING_FOK` or `ORDER_FILLING_RETURN`. Fixed with a `_resolve_filling()` helper that reads `symbol_info(SYMBOL).filling_mode` bitmask and selects the best supported mode at startup, logging the choice once.
+**What:** The volatility pipeline was first built against single-bar daily
+|log-return| as the target. OOS Spearman was 0.003–0.093 across all
+instruments and all forecasters, including trivial lag-1 persistence. This
+looked like a code bug.  
+**Detected:** Computing AC(1) of the target series — AC(1) = 0.12–0.23,
+confirming the signal barely exists in single-bar data. Spearman of 0.05 is
+correct, not a bug.  
+**Fix:** Switched to Andersen-Bollerslev daily RV — sum of 22 hourly
+|log-returns| per calendar day from H1 bars. AC(1) rose to 0.50–0.70 and
+OOS Spearman to 0.30–0.55 on the same instruments.  
+**Cost if undetected:** The volatility study would have been abandoned as
+broken code rather than correctly attributed to measurement noise in the
+target variable, and the H1 construction would never have been tried.
 
 ---
 
-## 4  Research Findings
+## Research Findings
 
-### 4.1  XGBoost directional (H1, AUDUSD representative)
-
-Walk-forward: 12-month train / 1-month test / 24-bar purge, 30 randomised initialisation runs to guard against lucky seeds.
-
-| Metric | Value |
-|---|---|
-| Gross Sharpe (annualised, H1) | ~1.0 |
-| Gross edge per bar | ~0.43 pips |
-| Net return at 1.8 pip RT cost | ~0 |
-| Net return at 1.0 pip RT cost | marginally positive |
-| Net Sharpe at any realistic spread | < 0.3 |
-
-The model learns a real signal — the gross equity curve is consistently upward-sloping across OOS windows and across 13 FX pairs. The problem is that H1 mean-reversion signals are small: the average winning trade is only a few pips, and the bid-ask spread plus slippage consumes the entire edge at realistic retail costs.
-
-A limit-order variant (passive fills at 0.5 pip inside the spread) improves the picture but requires reliable fill rates that cannot be guaranteed in an H1 live system.
-
-**Conclusion:** The signal exists. It is not large enough to survive realistic execution costs at H1 on retail spreads.
-
-### 4.2  FX statistical arbitrage (H1 and D1)
-
-Universe: 14 instruments → 91 pair combinations. Engle-Granger cointegration on the first 60% of aligned history; candidate gate: p < 0.05 AND 12h ≤ half-life ≤ 500h (H1) or 5d ≤ HL ≤ 120d (D1).
-
-**H1 result:** 0 of 91 pairs passed. Every pair that achieves p < 0.05 has a half-life of 1,000–4,000 hours — cointegration exists, but only at a regime scale of months to years. At that speed the spread cannot be traded profitably with per-bar holding costs.
-
-**D1 result:** 8 of 91 pairs passed Phase 1 (including EURUSD/AUDUSD, USDCHF/AUDCAD, AUDCAD/EURAUD). Walk-forward on those 8 pairs produced 0–9 OOS trades each over the 13-year backtest period. The graduation gate requires ≥ 30 trades for the statistics to be interpretable. No pair reached that threshold.
-
-**Root cause:** The cointegration found on the training window does not persist in OOS windows. Across 37 six-month walk-forward windows, cointegration held (p < 0.05) in fewer than 15% of periods for any pair tested.
-
-**Conclusion:** FX cointegration is episodic, not structural. The Engle-Granger framework cannot reliably identify pairs that will be cointegrated in the next test period.
-
-### 4.3  ETF statistical arbitrage (daily, yfinance)
-
-Universe: 12 liquid US ETFs (SPY, QQQ, IWM, TLT, IEF, GLD, SLV, XLE, XLF, XLK, XLU, XLB) → 66 combinations. Same walk-forward structure as FX D1. Cost model: fraction of portfolio notional (A + |β| × B) per trade event, not pips.
-
-**Phase 1:** 3 pairs passed — QQQ/XLU (p = 0.045, HL = 115d), XLK/XLU (p = 0.027, HL = 99d), XLU/XLB (p = 0.019, HL = 84d). All three involve XLU (Utilities), which is rate-sensitive and moves differently from growth/tech and cyclicals.
-
-**Phase 2 walk-forward:**
-
-| Pair | OOS trades | Coint windows | Gross ret | Net ret (5 bp) |
-|---|---|---|---|---|
-| QQQ/XLU | 1 | 3% of 37 | −11.1% | −11.1% |
-| XLK/XLU | 3 | 8% of 37 | −17.2% | −17.3% |
-| XLU/XLB | 4 | 5% of 37 | −11.7% | −12.3% |
-
-All three rejected at the graduation gate (< 30 trades, negative net return).
-
-The cointegration found in the 2004–2018 training window does not hold in 92–97% of subsequent 6-month periods. When the system trades, it is almost always entering a spread that does not mean-revert on the expected timescale.
-
-**Conclusion:** ETF pairs cointegration in the standard Engle-Granger framework is as unstable as FX pairs cointegration. The same failure mode — in-sample signal that does not persist OOS — applies across asset classes.
+| Study | Method | Pre-committed gate | Result |
+|---|---|---|---|
+| **Volatility forecasting — H1 XGBoost** | HAR-RV features + XGBoost on Andersen-Bollerslev daily RV | OOS Spearman ≥ 0.30 vs HAR-RV and persistence | **PASSES.** Spearman 0.46–0.60 on EURUSD, GBPUSD, XAUUSD; beats HAR-RV and rolling persistence. Trend-artifact validation (always-long, demeaned, 500 random-entry permutations) confirms timing skill, not directional bias. |
+| **XGBoost directional — H1 FX** | Walk-forward 12m/1m/24-bar purge; 30 random seeds; 14 pairs | Net Sharpe > 0.4 at realistic spread | Gross signal confirmed (~0.43 pip/bar edge, Sharpe ~1.0). Net edge consumed at 1.8-pip RT cost. Signal exists; execution is the bottleneck. |
+| **Cross-asset trend following — 27 ETFs** | Ensemble MA 50/200 + 252-day momentum, vol-targeted sizing, 2004–2026 | Net Sharpe > 0.4 at 0.10% cost, ≥ 3 asset classes positive | Full-sample gate passes (Sharpe +0.46). Sub-period decomposition: 2004–2010 drove the result (Sharpe +0.76); 2011–2017 and 2018–2024 both +0.27. Commodity and real-asset classes contribute only in the early sub-period. |
+| **Bond trend — skill vs duration exposure** | B&H comparison, demeaned test, rate-regime split (2004–2021 vs 2022–2024), short-side P&L decomposition | Beat B&H on Sharpe; demeaned Sharpe > 0.3; positive in both rate regimes | 1 of 9 bond ETFs passes all three gates (BNDX). The bond "trend edge" in the full-sample run is duration exposure to a 40-year bull market: demeaned Sharpe collapses to ≈0 on 8 of 9 instruments; short side loses money on 6 of 9. |
+| **Crypto funding capture — BTC/ETH/SOL/BNB/XRP/AVAX** | Delta-neutral long spot / short perp, Binance 8h funding, 2020–2026 | Net yield on 150%-capital > 8%/yr, no negative calendar year | ETH is the only instrument passing both gates (9.1% net on capital, no negative year). BTC misses the yield gate by 38 bps. SOL: −38% funding yield in 2022. BNB: 0% positive periods in 2022. Edge is heavily concentrated in 2021 bull market; 2025 gross compressed to 4–5%/yr on BTC and ETH. |
+| **FX / ETF pairs cointegration** | Engle-Granger, rolling OLS hedge, z-score entry; 91 FX pairs + 66 ETF pairs | ≥ 30 OOS trades; net return > 0 | 0 pairs advance. Cointegration holds in < 15% of OOS windows for any pair tested. Signal is real in-sample; it is not persistent enough to trade systematically. |
+| **DRL directional — H1 FX** | PPO / A2C (Stable-Baselines3), multi-timeframe features, custom reward shaping | Net Sharpe > 0.4 OOS | Does not pass. Value function fails to learn a stable policy at H1 resolution; noise in the reward signal overwhelms the critic update. |
 
 ---
 
-## 5  Methodology Lessons
+## Methodology Notes
 
-**Pre-committed graduation gates.** Setting acceptance criteria (≥ 30 trades AND net return > 0) before running the backtest prevents post-hoc rationalisation of marginal results. If the gate is defined after seeing the numbers, it will be moved to let promising-looking strategies through.
+**Pre-committed gates.** Every script states its acceptance criteria at the
+top before any results are shown. The gate is not adjusted after seeing the
+numbers.
 
-**Gross and net reporting side-by-side.** Every table in this codebase shows gross returns alongside net returns at multiple cost scenarios. A strategy with a genuine gross edge but negative net return is not a usable strategy — but it is a research finding (the signal exists; execution is the bottleneck).
+**Gross and net side-by-side.** All tables show both. A gross edge with
+negative net is a research finding — the signal exists, execution is the
+bottleneck — not a failure to be buried.
 
-**Walk-forward with purge gaps.** A 24-bar (H1) or 5-bar (D1) purge between training and test windows prevents labels from leaking across the boundary. Without the purge, the model implicitly trains on the outcome of the first OOS bars.
+**Benchmark validation before use.** Benchmarks are verified against trivial
+baselines before being declared valid comparisons. The GARCH benchmark was
+caught producing degenerate forecasts. `vol_forecast.py` also runs
+always-long, always-short, and 500 random-entry permutations alongside the
+main result so timing skill can be separated from directional drift.
 
-**Live/backtest feature reconciliation.** `reconcile_features.py` recomputes every feature offline using the same bar data the live system used, then diffs the values. This catches silent divergences (e.g., floating-point differences in pandas_ta vs manual Wilder EMA, timestamp misalignment) before they compound into strategy drift.
+**Demeaned tests.** The bond trend and crypto funding studies subtract the
+full-sample mean daily return and re-run the strategy. If Sharpe collapses,
+the result was drift (bull-market exposure), not timing skill. This is
+diagnostic — it uses future information — but it is the right tool for
+distinguishing passive exposure from active edge.
 
-**Cointegration is not the same as tradeable mean-reversion.** Statistical significance at a given training window (p < 0.05) does not imply the relationship persists. A half-life of 80–120 days means a single failed trade can remain open for months. Regime tests should be rerun frequently, and non-cointegrated windows should go flat.
+**Sub-period stability.** Results are reported for three equal-length
+sub-periods (2004–2010, 2011–2017, 2018–2024). A strategy that passes the
+full-sample gate but fails in two of three sub-periods is a regime trade,
+not a persistent edge.
 
----
-
-## 6  Usage
-
-### Prerequisites
-
-```
-conda activate trading_bot_env
-pip install xgboost statsmodels yfinance MetaTrader5
-```
-
-### XGBoost walk-forward
-
-```bash
-# Single ticker
-python src/xgb_walkforward.py --ticker AUDUSD
-
-# Custom parameters
-python src/xgb_walkforward.py --ticker AUDUSD \
-    --forward_bars 4 --threshold 0.65 --min_hold 12
-
-# All majors
-python src/xgb_walkforward.py \
-    --tickers EURUSD,GBPUSD,AUDUSD,NZDUSD,USDCAD,USDJPY,XAUUSD \
-    --forward_bars 4 --threshold 0.65 --min_hold 12
-```
-
-### Pairs scan (FX)
-
-```bash
-python src/pairs_walkforward.py --scan_only   # H1, Phase 1 only
-python src/pairs_walkforward_d1.py            # D1, full run
-```
-
-### Pairs scan (ETF)
-
-```bash
-python src/pairs_walkforward_etf.py --scan_only      # Phase 1 only
-python src/pairs_walkforward_etf.py                  # full run
-python src/pairs_walkforward_etf.py --force_download # refresh yfinance cache
-```
-
-ETF price data is cached to `data/etf/` on first download. Subsequent runs use the cache.
-
-### Live AUDUSD paper trader
-
-```bash
-python src/live_audusd_xgb.py
-```
-
-Requires MT5 terminal open and connected to a demo account. The trader reconnects automatically and skips signal logic on disconnects.
-
-### Feature reconciliation
-
-```bash
-python src/reconcile_features.py
-```
-
-Reads the last N bars from MT5 and from the offline CSV, recomputes all features both ways, and prints a diff table. Any row where relative error exceeds 1 × 10⁻⁵ is flagged FAIL.
+**Short-side P&L decomposition.** For directional strategies, P&L is split by
+position direction. A genuine trend system earns on both sides; a buy-and-hold
+proxy earns only on the long side.
 
 ---
 
-## 7  Repository Layout
+## Repository Layout
 
 ```
-data/              MT5 H1 and D1 CSVs (EURUSD_H1.csv etc.)
-data/etf/          yfinance daily cache (SPY_D1.csv etc.)
-results/           Walk-forward output: equity PNGs, window CSVs
-src/               All source files (see table in §2)
+src/
+  vol_forecast.py              H1 volatility forecasting — XGBoost vs HAR-RV
+  trend_futures.py             Cross-asset ETF trend following (27 instruments)
+  trend_robustness.py          Sub-period / vol-filter / liquid-core checks
+  bond_trend_test.py           Bond trend: skill vs duration exposure
+  crypto_funding_research.py   Delta-neutral funding capture (Binance archive)
+  xgb_walkforward.py           XGBoost directional walk-forward harness
+  pairs_walkforward*.py        FX / ETF cointegration scans
+  drl_training_pro.py          DRL training (PPO / A2C)
+  10_live_trader.py            MT5 live trader — DRL
+  live_audusd_xgb.py           MT5 live trader — XGBoost
+  reconcile_features.py        Live / backtest feature diff (1×10⁻⁶ tolerance)
+
+data/futures/                  yfinance ETF daily OHLCV cache
+data/crypto/                   Binance USDT-perp funding rate archive
+results/                       Walk-forward equity curves and output tables
 ```
 
 ---
 
-*No live capital was risked. All results are from MT5 demo accounts or historical backtests.*
+*All results use historical data or MT5 demo accounts. No live capital was risked.*
