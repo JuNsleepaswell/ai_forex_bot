@@ -157,6 +157,35 @@ FX quote inversion (USD-base pairs correctly inverted); the missing income was t
 concluded "FX carry has failed over 2000-2026 even before costs" — contradicting 40 years
 of empirical carry literature and drawing the wrong conclusion from a coding omission.
 
+### 13 — Cache key omits feature list (execution study)
+
+**What:** `_config_hash` in `execution_study.py` built its cache key from
+`(n_estimators, N_SEEDS, PURGE_BARS, FORWARD_BARS, LONG_THR, SHORT_THR,
+TRAIN_HOURS, TEST_HOURS, device)` — omitting `CANDIDATE_FEATURES`. If the
+feature list changes, the function returns the existing cache file instead
+of re-running the model. Stale OOS predictions from the old feature set are
+silently used without any warning.  
+**Detected:** Stage 0 cache-key audit.  
+**Status:** Not yet fixed. Cache would need to be invalidated and the study
+re-run. `tests/test_cache_keys.py::TestExecutionStudyCacheKey::test_candidate_features_in_hash_key`
+will fail until resolved.  
+**Cost if undetected:** Any feature engineering change would appear to have no
+effect on reported results, because the cached predictions never update.
+
+### 14 — `_backtest_scaled` missing Bug #10 cost assertion
+
+**What:** `_backtest` in `execution_study.py` contains a live assertion that
+`avg_cost_per_unit ≈ cost_per_side` (guard against the Bug #10 pattern of
+charging round-trip cost per leg). `_backtest_scaled`, which handles
+vol-targeted experiments, has no equivalent assertion. Incorrect cost
+accounting in that path would go undetected.  
+**Detected:** Stage 4 cost-accounting audit.  
+**Status:** Not yet fixed. `tests/test_cost_accounting.py::TestExecutionStudyCostAssertions::test_backtest_scaled_has_cost_assertion`
+will fail until resolved.  
+**Cost if undetected:** A future Bug #10-class regression in `_backtest_scaled`
+would not be caught by any live check, potentially producing wrong net Sharpes
+in the vol-targeting experiments (Exp 4, Exp 4b, Exp 5).
+
 ### 11 — Break-even scan returned first crossing instead of last
 
 **What:** The `exp2_cost_sweep` loop scanned `COST_SWEEP` in ascending order
