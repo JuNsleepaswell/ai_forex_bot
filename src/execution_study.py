@@ -99,7 +99,8 @@ def _config_hash(n_estimators: int, device: str = "cpu") -> str:
     caches automatically rather than silently reusing stale data.
     """
     key = (n_estimators, N_SEEDS, PURGE_BARS, FORWARD_BARS,
-           LONG_THR, SHORT_THR, TRAIN_HOURS, TEST_HOURS, device)
+           LONG_THR, SHORT_THR, TRAIN_HOURS, TEST_HOURS, device,
+           tuple(sorted(CANDIDATE_FEATURES)))
     return hashlib.md5(str(key).encode()).hexdigest()[:8]
 
 
