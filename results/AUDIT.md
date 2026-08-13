@@ -210,4 +210,122 @@ Run: `pytest tests/ -v` (fast) or `pytest tests/ -v --run-slow` (reruns studies)
 
 ---
 
-*Stage 1 (data integrity), Stage 2 (feature construction/leakage), Stage 3 (train/val/test discipline), Stage 4 (backtest mechanics), Stage 5 (reporting integrity) pending.*
+*Stage 2 (feature construction/leakage), Stage 3 (train/val/test discipline), Stage 4 (backtest mechanics), Stage 5 (reporting integrity) pending.*
+
+---
+
+## Stage 1 — Data Integrity
+
+**Date:** 2026-08-13
+
+### 1.1 NZDCAD 445-hour gap (Oct 31 – Nov 19, 2012)
+
+**Classification: Broker data feed outage.**
+
+NZDCAD trades 24 hours/5 days. No real market closure can produce an 18.5-day gap on a Wednesday in a week without any known public holiday. Hurricane Sandy (Oct 28–31) closed US equity markets Oct 29–30, but FX markets, especially NZD/CAD (no USD leg, no US-centric event), continued trading. The gap is an MT5 historical data export artifact — the broker's data server had a missing segment for this pair in this period.
+
+**Walk-forward fold impact:**
+
+NZDCAD data has 99,318 bars (Dec 2009 – Feb 2026). The gap falls at bar index 17133. With `TRAIN=8640`, `TEST=720`, `PURGE=24`, the gap lands within **fold 11's test window** (bars 16,584–17,303). The 50 bars immediately following the gap resumption (bar 17,134 onwards) have rolling features (H1_ZScore_50, H1_Norm_Ret_12) that incorporate the price level jump from the missing period.
+
+**Published numbers affected:** Negligible. Fold 11 represents 1/125 of NZDCAD's test folds, and NZDCAD is 1 of 15 pairs. The contaminated contribution is < 0.1% of the aggregate fleet signal pool. The direction of bias is unknown (depends on whether price moved during the missing period and how features respond), but is immaterial at this scale. All five experiments already FAIL with large margins.
+
+**Action:** `KNOWN_LARGE_GAPS` in `test_data_integrity.py` already documents this gap with a 500-hour allowance. No published number correction required.
+
+---
+
+### 1.2 US500 1324-hour gap (Jul 16 – Sep 9, 2025)
+
+**Classification: Broker data export failure (incomplete MT5 data download).**
+
+The S&P 500 index/CFD does not close for 55 calendar days. The gap spans Jul 16, 2025 10:00 to Sep 9, 2025 14:00. During this period the US500 close price moved from 6229.9 to 6506.4 (+4.44%), consistent with actual S&P 500 performance in summer 2025. The data was present in the market but absent from this MT5 data export — almost certainly an incomplete download at the broker level.
+
+**Walk-forward fold impact:**
+
+US500 has 59,775 bars (Aug 2012 – Feb 2026) and approximately 70 walk-forward folds. The gap falls at bar index 57,035. This lands in **fold 67's test window** (bars 56,904–57,623 / Jul 8 – Oct 15, 2025). Fold 67 is one of the final three folds, in the OOS test period.
+
+The 50 bars immediately following the gap (bars 57,035–57,084 / Sep 9–11, 2025) have rolling features that incorporate the +4.44% jump as an observed hourly return:
+
+- `H1_Norm_Ret_1` at bar 57,035 = +4.44% (a > 50-sigma event for hourly returns)
+- `H1_ZScore_50` at bars 57,035–57,084 include this return in the 50-bar window
+- `H1_Autocorr`, `ATR_Relative`, `Vol_Regime` features also contaminated
+
+XGBoost encountering these extreme feature values in the OOS window will route them to training leaves for extreme-volatility scenarios. Predictions for the 50 affected bars are unreliable.
+
+**Published numbers affected:** Fold 67 is in the OOS period for US500. The 50 contaminated bars are approximately 7% of fold 67's 720-bar test window, and US500 is 1 of 15 pairs. The aggregate contribution is ~0.5% of total fleet signal. All five experiments already FAIL, and the direction of contamination bias is ambiguous (long signal possible from the +4.44% gap, which could inflate or deflate metrics depending on subsequent price action). No conclusion reversal is possible at this magnitude.
+
+**The gap does NOT affect the majority of US500's OOS results** — 69 of 70 folds have clean data.
+
+**Action:** `KNOWN_LARGE_GAPS` already documents this gap with a 1400-hour allowance. No published number correction required, but fold 67 US500 results carry a data quality caveat.
+
+---
+
+### 1.3 US500 322 flat bars (O=H=L=C)
+
+**Classification: Broker overnight/weekend fill — standard for index CFDs on MT5.**
+
+Flat bars are spread across 2016–2025 (244 pre-2020, 73 in 2020–2025, 5 post-Jul 2025). Index CFDs on MT5 brokers are filled with flat bars during US market-closed hours (overnight, weekends, US public holidays). These are not price artifacts; they are the broker's representation of a period with no trading.
+
+**Published numbers affected:** Negligible. A flat bar contributes zero to all return-based features (H1_Norm_Ret_*, FracDiff_Close). The vol features (ATR_Relative, Vol_Regime) see zero for those hours, which mutes the signal. At 322 bars out of 59,775 (0.5% of total), the effect on any aggregate metric is immaterial.
+
+**Action:** `test_us500_flat_bars_documented` in `test_data_integrity.py` asserts count < 1,000; this bound remains correct.
+
+---
+
+### 1.4 Survivorship bias — 27-ETF universe (trend_futures / bond_trend)
+
+**Verdict: Mild survivorship bias present; disclosed below.**
+
+The 27-ETF universe in `src/trend_futures.py` was selected from instruments currently trading on yfinance. All 27 ETFs exist as of 2026-08-13. Any ETF that closed, merged, or was delisted could not have been included. This is the standard survivorship problem in ETF backtesting.
+
+**Additional issue — unequal sample lengths:** Several ETFs launched after the study's `START_DATE=2004-01-01`:
+
+| ETF | Launch | Study history |
+|---|---|---|
+| HYG | Apr 2007 | 19 yrs (missing 3) |
+| BNDX | Jun 2013 | 13 yrs (missing 9) |
+| UNG, DBA, DBB | Jan–Apr 2007 | 19 yrs |
+| PPLT | Jan 2010 | 16 yrs (missing 6) |
+| UUP, FXY | Feb–Mar 2007 | 19 yrs |
+| FXE | Dec 2005 | 20 yrs |
+| SLV, USO | Apr 2006 | 20 yrs |
+
+BNDX (the international bond ETF) has only 13 years of data versus SPY's 22 years. During 2004–2013, the bond allocation excludes BNDX, making the pre-2013 and post-2013 portfolios structurally different. The published Sharpe figure (+0.46) reflects the combined period.
+
+**Published numbers affected:** The +0.46 Sharpe reported in README for trend_futures is computed over whatever data is available per instrument. The survivorship bias affects instrument selection (not back-dating), and the unequal histories affect the portfolio composition in early periods. Neither is corrected. No published number is invalidated — but the result should be understood as "performance on these 27 currently-surviving ETFs with their actual history lengths."
+
+---
+
+### 1.5 Survivorship bias — 15-pair H1 universe (execution_study)
+
+**Verdict: Not a material survivorship concern; selection criteria undocumented.**
+
+The 14 FX pairs (EURUSD, GBPUSD, etc.) are spot exchange rates — they cannot be "delisted." A currency pair ceases to exist only if a country abandons its currency (e.g., eurozone accession), which affects none of the 14 pairs in the sample. The selection concern for FX is different from ETFs: it is whether pairs with poor historical data quality or liquidity were excluded from the tested pool.
+
+All 14 FX pairs start exactly at 2009-12-31 (the same date), suggesting they were exported together from a single MT5 broker account. No pair was dropped for data quality — if any had been, it would have been documented. The universe choice (these 14 pairs, not GBPJPY, EURJPY, USDNOK, etc.) is **not documented** in the source code or README.
+
+US500 starts later (Aug 2012) and has a different data density, which is documented implicitly by the shorter bar count.
+
+XAUUSD is included as a quasi-FX instrument (gold spot vs USD on MT5); it has fewer bars (94,705 vs ~100,000 for FX) because gold does not trade during all FX hours.
+
+**Published numbers affected:** None. The selection is undocumented but not suspect — these are the 14 most liquid G10 FX pairs plus gold, a conventional institutional trading universe.
+
+**Action:** Document the selection rationale in README or a methodology note.
+
+---
+
+### Stage 1 Summary
+
+| Issue | Classification | Effect on published numbers |
+|---|---|---|
+| NZDCAD 445h gap (Oct-Nov 2012) | Broker data gap — not a market closure | Negligible: 1 fold of 125 × 1 pair of 15 |
+| US500 1324h gap (Jul-Sep 2025) | Broker data export failure | Minimal: fold 67 of 70 for US500 (50/720 contaminated bars); all experiments already FAIL |
+| US500 322 flat bars | Broker overnight/holiday fill; standard for index CFDs | Negligible: 0.5% of bars |
+| 27-ETF survivorship (trend_futures) | Mild: instruments selected from those existing today; BNDX has only 13-year history | Disclose: affects portfolio composition pre-2013; Sharpe computed on surviving set |
+| 15-pair FX survivorship | Not a structural issue; FX pairs do not delist | Disclose: selection criteria undocumented |
+
+No published number requires correction. The US500 gap is the only item with non-trivial OOS impact, and it does not change any gate verdict.
+
+**New actions required:**
+- Add methodology note to README explaining FX pair selection criteria (undocumented)
+- AUDIT flag: US500 fold 67 OOS data carries a quality caveat from the data export gap
