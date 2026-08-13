@@ -1,0 +1,180 @@
+﻿========================================================================
+VOLATILITY FORECAST WALK-FORWARD  v2
+Instruments: AUDUSD, EURUSD, XAUUSD
+Train: 360d  Test: 30d  Purge: 24h  Horizon: 12h
+
+GATE: XGB log-target must beat GARCH(1,1) R² in >50% of windows
+      on >1 instrument. GARCH is the real benchmark. No post-hoc tuning.
+========================================================================
+
+[AUDUSD]  99379 bars | 24 features | ~125 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 125 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               -0.2209    +0.2832    0.004208
+  XGB log target  [*]          -0.0653    +0.3013    0.004033
+  Unconditional mean           -0.8294        n/a    0.004935
+  Persistence (RV_t)           -0.8424    +0.0735    0.005140
+  HAR-RV (Corsi 2009)          -0.0498    +0.1271    0.003967
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -40.9158    +0.3413
+  XGB log vs Park             -32.9954    +0.3587
+
+  Beat counts (R², 125 windows):
+    XGB raw > uncond           94/125  (75%)
+    XGB raw > persistence     116/125  (93%)
+    XGB raw > HAR-RV           52/125  (42%)
+    XGB log > uncond          109/125  (87%)
+    XGB log > persistence     121/125  (97%)
+    XGB log > HAR-RV           66/125  (53%)
+
+[EURUSD]  99376 bars | 24 features | ~125 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 125 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               +0.0390    +0.5442    0.003332
+  XGB log target  [*]          +0.1480    +0.5635    0.003186
+  Unconditional mean           -0.5936        n/a    0.004221
+  Persistence (RV_t)           -1.3213    -0.2222    0.005135
+  HAR-RV (Corsi 2009)          +0.0049    +0.2562    0.003449
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -23.1059    +0.6200
+  XGB log vs Park             -18.4640    +0.6394
+
+  Beat counts (R², 125 windows):
+    XGB raw > uncond          110/125  (88%)
+    XGB raw > persistence     123/125  (98%)
+    XGB raw > HAR-RV           89/125  (71%)
+    XGB log > uncond          123/125  (98%)
+    XGB log > persistence     123/125  (98%)
+    XGB log > HAR-RV          107/125  (86%)
+
+[XAUUSD]  93807 bars | 24 features | ~118 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 118 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               -0.3335    +0.4212    0.007460
+  XGB log target  [*]          +0.0137    +0.4440    0.006785
+  Unconditional mean           -0.3878        n/a    0.007989
+  Persistence (RV_t)           -0.9361    -0.0195    0.008980
+  HAR-RV (Corsi 2009)          -0.0459    +0.1083    0.006903
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -27.2609    +0.5245
+  XGB log vs Park             -19.4247    +0.5517
+
+  Beat counts (R², 118 windows):
+    XGB raw > uncond           84/118  (71%)
+    XGB raw > persistence     105/118  (89%)
+    XGB raw > HAR-RV           64/118  (54%)
+    XGB log > uncond          102/118  (86%)
+    XGB log > persistence     112/118  (95%)
+    XGB log > HAR-RV           86/118  (73%)
+
+========================================================================
+GATE EVALUATION
+========================================================================
+  AUDUSD    XGB_log_R²=-0.0653  HAR_R²=-0.0498  beat_HAR=53%  -> PASS
+  EURUSD    XGB_log_R²=+0.1480  HAR_R²=+0.0049  beat_HAR=86%  -> PASS
+  XAUUSD    XGB_log_R²=+0.0137  HAR_R²=-0.0459  beat_HAR=73%  -> PASS
+
+  3/3 instruments beat HAR-RV on majority of windows.
+  OVERALL GATE: PASSES
+
+========================================================================
+PHASE 2 + REGIME INVESTIGATION
+========================================================================
+
+  Phase 2 — Vol-Scaled Sizing  [AUDUSD]
+  Target vol (median RV): 0.009809
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                     -0.2865  0.00137200
+  Vol-scaled long (log XGB)                 0.0084  0.00121259
+  Fixed short (-1 unit)                     0.2865  0.00137200
+  Vol-scaled short (log XGB)               -0.0084  0.00121259
+  Demeaned long  (fixed)                    0.0000  0.00137200
+  Demeaned long  (vol-scaled)               0.3297  0.00121261
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=-0.0061  p5=-0.4750  p95=+0.3880
+  Vol-scaled random                   median=-0.0095  p5=-0.4876  p95=+0.3941
+
+  OOS mean log return (drift): -0.00000505/bar = -0.0306 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.010940  RV_std=0.005527  CV=0.505  OOS_Spearman=+0.4930
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=18000  Spearman=+0.1564
+    Q2            n=18000  Spearman=+0.0831
+    Q3            n=18000  Spearman=+0.0894
+    Q4            n=18000  Spearman=+0.1252
+    Q5 (high)     n=18000  Spearman=+0.2914
+
+  Phase 2 — Vol-Scaled Sizing  [EURUSD]
+  Target vol (median RV): 0.006958
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                     -0.1568  0.00104874
+  Vol-scaled long (log XGB)                -0.2952  0.00095314
+  Fixed short (-1 unit)                     0.1568  0.00104874
+  Vol-scaled short (log XGB)                0.2952  0.00095314
+  Demeaned long  (fixed)                    0.0000  0.00104874
+  Demeaned long  (vol-scaled)              -0.1197  0.00095314
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=-0.0146  p5=-0.4031  p95=+0.4096
+  Vol-scaled random                   median=-0.0274  p5=-0.3995  p95=+0.4023
+
+  OOS mean log return (drift): -0.00000211/bar = -0.0128 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.007961  RV_std=0.004479  CV=0.563  OOS_Spearman=+0.1573
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=18000  Spearman=+0.0633
+    Q2            n=18000  Spearman=+0.0065
+    Q3            n=18000  Spearman=-0.0039
+    Q4            n=18000  Spearman=+0.0496
+    Q5 (high)     n=18000  Spearman=+0.2665
+
+  Phase 2 — Vol-Scaled Sizing  [XAUUSD]
+  Target vol (median RV): 0.013140
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                      0.4352  0.00204705
+  Vol-scaled long (log XGB)                 0.9269  0.00169747
+  Fixed short (-1 unit)                    -0.4352  0.00204705
+  Vol-scaled short (log XGB)               -0.9269  0.00169747
+  Demeaned long  (fixed)                    0.0000  0.00204705
+  Demeaned long  (vol-scaled)               0.4139  0.00169744
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=+0.0218  p5=-0.3826  p95=+0.4572
+  Vol-scaled random                   median=+0.0091  p5=-0.4146  p95=+0.4493
+
+  OOS mean log return (drift): 0.00001145/bar = +0.0693 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.015213  RV_std=0.009420  CV=0.619  OOS_Spearman=+0.3014
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=16992  Spearman=+0.0265
+    Q2            n=16992  Spearman=+0.0251
+    Q3            n=16992  Spearman=+0.0282
+    Q4            n=16992  Spearman=+0.0542
+    Q5 (high)     n=16992  Spearman=+0.3996
+
+========================================================================
+CROSS-INSTRUMENT SUMMARY
+  Ticker    XGB_raw R²  XGB_log R²  HAR-RV R²  XGB_log Sp  Beat HAR%
+  ---------------------------------------------------------------
+  AUDUSD       -0.2209     -0.0653    -0.0498     +0.3013         53%
+  EURUSD       +0.0390     +0.1480    +0.0049     +0.5635         86%
+  XAUUSD       -0.3335     +0.0137    -0.0459     +0.4440         73%
