@@ -18,7 +18,7 @@ GATE (pre-committed):
 
 Usage:
   python src/vol_forecast.py
-  python src/vol_forecast.py --tickers AUDUSD,EURUSD,XAUUSD
+  python src/vol_forecast.py --tickers EURUSD,GBPUSD,XAUUSD
 """
 
 import argparse
@@ -36,7 +36,7 @@ warnings.filterwarnings("ignore")
 # Configuration
 # ---------------------------------------------------------------------------
 
-DEFAULT_TICKERS = ["AUDUSD", "EURUSD", "XAUUSD"]
+DEFAULT_TICKERS = ["EURUSD", "GBPUSD", "XAUUSD"]
 TRAIN_HOURS     = 12 * 30 * 24   # ~8 640 bars (12 months)
 TEST_HOURS      =  1 * 30 * 24   # ~  720 bars (1 month)
 PURGE_BARS      = 24

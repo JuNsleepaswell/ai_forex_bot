@@ -1,0 +1,35 @@
+{
+  "_description": "Key study metrics as of last verified run (2026-08-13). Used by scripts/diff_snapshot.py to surface changed numbers for review. This is NOT a pass/fail gate — a changed number should be examined, not automatically treated as a failure.",
+  "_last_verified": "2026-08-13",
+  "_hash_execution_study": "6b97d016",
+  "execution_study": {
+    "exp1_median_pip_h4": 0.4216,
+    "exp1_median_pip_h8": 0.4371,
+    "exp1_pairs_at_h4_over_gate": 1,
+    "exp2_break_even_pips": 0.6,
+    "exp2_sharpe_at_060pips": 0.4665,
+    "exp2_sharpe_at_180pips": -1.187,
+    "exp3_best_decile_sharpe": -0.4485,
+    "exp5_best_tercile_fleet_sharpe": -0.217,
+    "experiments_failing_gate": 5,
+    "experiments_passing_gate": 0
+  },
+  "vol_forecast": {
+    "tickers": ["EURUSD", "GBPUSD", "XAUUSD"],
+    "eurusd_spearman": 0.5635,
+    "gbpusd_spearman": 0.6002,
+    "xauusd_spearman": 0.4440,
+    "xauusd_spearman_near_miss": false,
+    "gate": "PASSES",
+    "note_audusd_near_miss": "AUDUSD (not in published study) scores 0.3013 vs gate 0.30 — near-miss by 0.001"
+  },
+  "study9_lowfreq": {
+    "carry_gross_sharpe": 0.415,
+    "carry_net_sharpe": 0.406,
+    "carry_break_even_bps": 25.0,
+    "momentum_gross_sharpe": -0.111,
+    "momentum_net_sharpe": -0.143,
+    "gate_carry": "FAILS",
+    "gate_momentum": "FAILS"
+  }
+}

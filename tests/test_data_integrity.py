@@ -167,9 +167,16 @@ class TestStudy9DataBoundary:
         )
 
     def test_fred_rates_not_stale(self):
+        """
+        Every stale FRED series must be documented in FINDINGS.md's data-gap section.
+        Fails when a NEW undocumented gap appears — that is the real risk.
+        Documented gaps (SEK stopped Oct 2020, CHF Mar 2024, NZD Dec 2024) pass
+        because their FRED series IDs appear in the data-gap disclosure.
+        """
         rate_dir = os.path.join(REPO, "data", "lowfreq", "rates")
         if not os.path.exists(rate_dir):
             pytest.skip("FRED rate cache not present")
+        findings_path = os.path.join(REPO, "results", "lowfreq", "FINDINGS.md")
         import datetime
         today = datetime.date.today()
         stale = []
@@ -180,19 +187,28 @@ class TestStudy9DataBoundary:
                 os.path.join(rate_dir, fname), index_col=0, parse_dates=True
             ).squeeze()
             last = s.dropna().index[-1].date()
-            # Known stale/deprecated series — skip with documented reasons:
-            # CHF, SEK: stopped updating on FRED (documented in FINDINGS.md)
-            # NZD: stopped Dec 2024 (documented in FINDINGS.md data gap section)
-            # IRSTCB01CAM156N, IRSTCB01JPM156N: deprecated CB-prefix series,
-            #   replaced by IRSTCI01* equivalents; stale cache files, not used
-            skip_patterns = ["CHM156", "SEM156", "NZM156",
-                             "IRSTCB01CAM156N", "IRSTCB01JPM156N"]
-            if any(p in fname for p in skip_patterns):
-                continue
             gap_days = (today - last).days
             if gap_days > 120:
-                stale.append(f"{fname}: last valid {last} ({gap_days} days ago)")
-        assert not stale, "Stale FRED rates:\n" + "\n".join(stale)
+                series_id = fname[:-4]  # strip .csv — matches FRED ID in FINDINGS.md
+                stale.append((fname, series_id, last, gap_days))
+        if not stale:
+            return
+        assert os.path.exists(findings_path), (
+            f"Stale FRED series found but {findings_path} is missing. "
+            f"Cannot verify documentation."
+        )
+        with open(findings_path, encoding="utf-8") as f:
+            findings_content = f.read()
+        undocumented = [
+            f"{fname}: last valid {last} ({gap_days}d ago) — "
+            f"add '{series_id}' to data-gap section of results/lowfreq/FINDINGS.md"
+            for fname, series_id, last, gap_days in stale
+            if series_id not in findings_content
+        ]
+        assert not undocumented, (
+            "Undocumented stale FRED series (add to FINDINGS.md data-gap section):\n"
+            + "\n".join(undocumented)
+        )
 
 
 # ---------------------------------------------------------------------------

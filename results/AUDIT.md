@@ -49,9 +49,10 @@ OVERALL: 3/3 PASSES. Gate unchanged.
 OVERALL: 3/3 PASSES. Gate unchanged.
 
 **Discrepancies:**
-1. **Ticker mismatch:** README cites EURUSD, GBPUSD, XAUUSD. `DEFAULT_TICKERS` in `vol_forecast.py` is AUDUSD, EURUSD, XAUUSD. The published study was run with `--tickers EURUSD,GBPUSD,XAUUSD`, not the defaults. Not documented in the script. README corrected to note this.
+1. **Ticker mismatch (fixed 2026-08-13):** README cites EURUSD, GBPUSD, XAUUSD. `DEFAULT_TICKERS` in `vol_forecast.py` was AUDUSD, EURUSD, XAUUSD. The published study was run with `--tickers EURUSD,GBPUSD,XAUUSD`, not the defaults. `DEFAULT_TICKERS` changed to `["EURUSD", "GBPUSD", "XAUUSD"]` to match the published run.
 2. **Spearman lower bound:** README claimed 0.46–0.60. XAUUSD is 0.444 on re-run, below 0.46. Difference: 0.016. Gate does not change. README corrected to 0.44–0.60.
 3. **Gate verdict unchanged:** PASSES in both runs.
+4. **AUDUSD near-miss (informational):** AUDUSD was in the old `DEFAULT_TICKERS` but is not in the published study. When run with AUDUSD, it scores Spearman = 0.3013 vs gate = 0.30 — passes by a margin of 0.001. Labelled as a near-miss; not a gate failure. No published number affected since AUDUSD is not part of the published study.
 
 **Published numbers affected:** No gate reversal. Spearman lower bound in README was overstated by ~0.016 for XAUUSD.
 
