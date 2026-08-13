@@ -27,6 +27,8 @@ Pre-committed gates stated in `src/lowfreq_carry_momentum.py` before any results
 
 ## Cost Sensitivity
 
+**Structural note on the carry break-even.** Carry income accrues on the held position each month regardless of whether the position changed. Transaction costs in this framework are charged only on weight changes (|w[t] - w[t-1]|), while carry income is earned on the full weight at each month-end. G10 carry portfolios have low turnover: currencies hold their relative yield rankings for extended periods, so most months have minimal rebalancing. This structural mismatch between a stock (persistent income) and a flow (one-time cost) makes the cost curve unusually flat and the break-even unusually high. The 25 bps/leg break-even should not be interpreted as the strategy tolerating 25 bps of friction in the conventional sense -- it means the cumulative per-month cost drag (low turnover × cost rate) equals the carry income at that level.
+
 | Strategy | Cost (per leg) | Net Sharpe |
 |---|---|---|
 | Carry | 0.0 bps/leg | +0.415 |
@@ -57,6 +59,66 @@ Pre-committed gates stated in `src/lowfreq_carry_momentum.py` before any results
 | Momentum | 10.0 bps/leg | -0.271 |
 | Momentum | 15.0 bps/leg | -0.352 |
 | Momentum | 20.0 bps/leg | -0.432 |
+
+---
+
+## Carry Crash Timing
+
+The demeaned gate confirms the carry premium is passive exposure rather than timing skill. The operative risk is therefore the left tail. The following tables document when losses occur and whether they cluster around documented carry-crash episodes.
+
+### Five Worst Months
+
+| Date | Net return (log) | Net return (simple) |
+|---|---|---|
+| 2020-03 | -19.10% | -17.39% |
+| 2015-01 | -12.63% | -11.87% |
+| 2008-10 | -10.55% | -10.01% |
+| 2011-09 | -10.47% | -9.94% |
+| 2010-05 | -9.10% | -8.70% |
+
+All five worst months correspond to documented global risk-off / carry-unwind episodes: March 2020 (COVID liquidity crisis), January 2015 (SNB removal of EUR/CHF floor causing sudden CHF appreciation), October 2008 (peak GFC carry unwind), September 2011 (European sovereign debt crisis), May 2010 (Greek sovereign crisis / euro area contagion). The 1998 LTCM episode -- the archetypal carry crash -- is not in the sample (data starts January 2000). The clustering confirms the strategy loads on the documented carry crash-risk factor rather than something idiosyncratic to this implementation.
+
+### Three Largest Peak-to-Trough Drawdowns
+
+| Rank | Depth | Peak | Trough | Months to trough | Recovery |
+|---|---|---|---|---|---|
+| 1 | -32.7% | 2007-06 | 2020-03 | 153 | 2026-01 |
+| 2 | -14.6% | 2005-11 | 2006-06 | 7 | 2006-12 |
+| 3 | -11.8% | 2003-07 | 2003-12 | 5 | 2004-02 |
+
+The dominant drawdown (>-30%) spans the 2008 GFC through COVID March 2020, a 153-month period during which the strategy never recovered to its 2007 equity high despite earning positive returns in several intervening years. This 'zombie' pattern -- slow bleed interrupted by partial recoveries -- is the hallmark of carry crash risk: losses cluster in high-correlation risk-off regimes separated by long quiet periods of steady income. The Sharpe ratio substantially understates the practical difficulty of holding through such a drawdown profile.
+
+### Annual Net Returns
+
+| Year | Net return (log) |
+|---|---|
+| 2000 | +6.31% |
+| 2001 | +25.28% |
+| 2002 | +17.57% |
+| 2003 | -3.32% |
+| 2004 | +9.48% |
+| 2005 | +27.01% |
+| 2006 | +7.99% |
+| 2007 | +6.19% |
+| 2008 | -22.85% |
+| 2009 | +13.35% |
+| 2010 | -3.75% |
+| 2011 | -2.51% |
+| 2012 | +11.23% |
+| 2013 | -2.95% |
+| 2014 | +3.59% |
+| 2015 | -14.42% |
+| 2016 | +10.72% |
+| 2017 | -1.36% |
+| 2018 | -2.22% |
+| 2019 | +6.83% |
+| 2020 | -15.29% |
+| 2021 | +2.58% |
+| 2022 | -3.36% |
+| 2023 | +8.26% |
+| 2024 | +3.88% |
+| 2025 | +17.16% |
+| 2026 | +19.45% |
 
 ---
 
