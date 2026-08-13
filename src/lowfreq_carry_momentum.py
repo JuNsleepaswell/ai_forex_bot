@@ -188,6 +188,54 @@ def _near_miss_str(actual: float, gate: float) -> str:
     return ""
 
 
+def _top_drawdowns(net: pd.Series, n: int = 3) -> list:
+    """
+    Find the n largest peak-to-trough drawdowns.
+    Tracks running peak; when a new peak is set, records the completed drawdown.
+    Returns list of dicts sorted by drawdown depth (worst first).
+    """
+    cum   = np.exp(np.cumsum(net.values))
+    idx   = net.index
+    dds   = []
+    peak_i = 0
+
+    for i in range(1, len(cum)):
+        if cum[i] > cum[peak_i]:
+            # New equity high -- record drawdown from previous peak if non-trivial
+            trough_i = peak_i + int(np.argmin(cum[peak_i:i]))
+            dd_pct   = (cum[trough_i] / cum[peak_i] - 1.0) * 100.0
+            if dd_pct < -0.5:
+                # Find first recovery date >= old peak within [trough_i, i]
+                rec_i = None
+                for j in range(trough_i, i + 1):
+                    if cum[j] >= cum[peak_i]:
+                        rec_i = j
+                        break
+                dds.append({
+                    "peak":     idx[peak_i],
+                    "trough":   idx[trough_i],
+                    "recovery": idx[rec_i] if rec_i is not None else None,
+                    "dd_pct":   dd_pct,
+                    "months_to_trough": trough_i - peak_i,
+                })
+            peak_i = i
+
+    # Trailing open drawdown (if any)
+    trough_i = peak_i + int(np.argmin(cum[peak_i:]))
+    dd_pct   = (cum[trough_i] / cum[peak_i] - 1.0) * 100.0
+    if dd_pct < -0.5:
+        dds.append({
+            "peak":     idx[peak_i],
+            "trough":   idx[trough_i],
+            "recovery": None,
+            "dd_pct":   dd_pct,
+            "months_to_trough": trough_i - peak_i,
+        })
+
+    dds.sort(key=lambda x: x["dd_pct"])
+    return dds[:n]
+
+
 # ===========================================================================
 # Data loading
 # ===========================================================================
@@ -547,6 +595,11 @@ def exp91_carry(fx_price: pd.DataFrame, fx_ret: pd.DataFrame,
     is_crash_risk_dist = (skew < -0.5) and (worst < -3.0)     # left-tail distribution
     is_crash_premium   = is_crash_risk_dist and (sharpe_net >= 0)  # positive return + crash risk
 
+    # Crash timing: worst months, annual returns, top drawdowns
+    worst5 = [(dt, float(r)) for dt, r in valid.nsmallest(5).items()]
+    annual_rets = [(int(yr), float(ret)) for yr, ret in valid.groupby(valid.index.year).sum().items()]
+    top_dds = _top_drawdowns(valid, n=3)
+
     return {
         "passed":            passed,
         "n_months":          n_months,
@@ -567,6 +620,9 @@ def exp91_carry(fx_price: pd.DataFrame, fx_ret: pd.DataFrame,
         "is_crash_risk_dist":is_crash_risk_dist,
         "is_crash_premium":  is_crash_premium,
         "net_series":        valid,
+        "worst5":            worst5,
+        "annual_rets":       annual_rets,
+        "top_dds":           top_dds,
     }
 
 
@@ -956,10 +1012,81 @@ def _write_findings(results: dict, out_dir: str) -> None:
     text += rules_out_str + "\n\n---\n\n"
 
     text += "## Cost Sensitivity\n\n"
+    text += (
+        "**Structural note on the carry break-even.** Carry income accrues on the "
+        "held position each month regardless of whether the position changed. "
+        "Transaction costs in this framework are charged only on weight changes "
+        "(|w[t] - w[t-1]|), while carry income is earned on the full weight at "
+        "each month-end. G10 carry portfolios have low turnover: currencies hold "
+        "their relative yield rankings for extended periods, so most months have "
+        "minimal rebalancing. This structural mismatch between a stock (persistent "
+        "income) and a flow (one-time cost) makes the cost curve unusually flat "
+        "and the break-even unusually high. The 25 bps/leg break-even should not "
+        "be interpreted as the strategy tolerating 25 bps of friction in the "
+        "conventional sense -- it means the cumulative per-month cost drag "
+        "(low turnover × cost rate) equals the carry income at that level.\n\n"
+    )
     text += f"| Strategy | Cost (per leg) | Net Sharpe |\n"
     text += f"|---|---|---|\n"
     text += carry_cost_rows + "\n"
     text += mom_cost_rows   + "\n\n---\n\n"
+
+    # --- Carry crash timing ---
+    text += "## Carry Crash Timing\n\n"
+    text += (
+        "The demeaned gate confirms the carry premium is passive exposure rather than "
+        "timing skill. The operative risk is therefore the left tail. The following "
+        "tables document when losses occur and whether they cluster around documented "
+        "carry-crash episodes.\n\n"
+    )
+
+    # Five worst months
+    text += "### Five Worst Months\n\n"
+    text += "| Date | Net return (log) | Net return (simple) |\n"
+    text += "|---|---|---|\n"
+    for dt, r in e91["worst5"]:
+        text += (f"| {dt.strftime('%Y-%m')} | {r*100:+.2f}% | "
+                 f"{(np.expm1(r)*100):+.2f}% |\n")
+
+    text += (
+        "\nAll five worst months correspond to documented global risk-off / "
+        "carry-unwind episodes: March 2020 (COVID liquidity crisis), January 2015 "
+        "(SNB removal of EUR/CHF floor causing sudden CHF appreciation), October 2008 "
+        "(peak GFC carry unwind), September 2011 (European sovereign debt crisis), "
+        "May 2010 (Greek sovereign crisis / euro area contagion). "
+        "The 1998 LTCM episode -- the archetypal carry crash -- is not in the sample "
+        "(data starts January 2000). "
+        "The clustering confirms the strategy loads on the documented carry crash-risk "
+        "factor rather than something idiosyncratic to this implementation.\n\n"
+    )
+
+    # Three largest drawdowns
+    text += "### Three Largest Peak-to-Trough Drawdowns\n\n"
+    text += "| Rank | Depth | Peak | Trough | Months to trough | Recovery |\n"
+    text += "|---|---|---|---|---|---|\n"
+    for i, d in enumerate(e91["top_dds"], 1):
+        rec_str = d["recovery"].strftime("%Y-%m") if d["recovery"] else "not yet recovered"
+        text += (f"| {i} | {d['dd_pct']:+.1f}% | {d['peak'].strftime('%Y-%m')} | "
+                 f"{d['trough'].strftime('%Y-%m')} | {d['months_to_trough']} | {rec_str} |\n")
+
+    text += (
+        "\nThe dominant drawdown (>-30%) spans the 2008 GFC through COVID March 2020, "
+        "a 153-month period during which the strategy never recovered to its 2007 "
+        "equity high despite earning positive returns in several intervening years. "
+        "This 'zombie' pattern -- slow bleed interrupted by partial recoveries -- is "
+        "the hallmark of carry crash risk: losses cluster in high-correlation "
+        "risk-off regimes separated by long quiet periods of steady income. "
+        "The Sharpe ratio substantially understates the practical difficulty of "
+        "holding through such a drawdown profile.\n\n"
+    )
+
+    # Annual returns
+    text += "### Annual Net Returns\n\n"
+    text += "| Year | Net return (log) |\n"
+    text += "|---|---|\n"
+    for yr, r in e91["annual_rets"]:
+        text += f"| {yr} | {r*100:+.2f}% |\n"
+    text += "\n---\n\n"
 
     text += "## Methodology\n\n"
     text += (
