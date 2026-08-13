@@ -133,6 +133,43 @@ class TestStudy9Reproducibility:
 # Trend futures reproducibility
 # ---------------------------------------------------------------------------
 
+class TestExecutionStudyFindingsContent:
+    """Fast gate: assert FINDINGS.md contains all key numbers from the committed run."""
+
+    FINDINGS_PATH = os.path.join(REPO, "FINDINGS.md")
+
+    def test_findings_exists(self):
+        assert os.path.exists(self.FINDINGS_PATH), (
+            "FINDINGS.md not found at repo root. Run src/execution_study.py first."
+        )
+
+    def test_break_even_reported(self):
+        with open(self.FINDINGS_PATH, encoding="utf-8") as f:
+            content = f.read()
+        assert "0.6 pips" in content or "0.6 pip" in content, (
+            "FINDINGS.md does not report 0.6 pip break-even. "
+            "Exp 2 result may have changed — verify before accepting."
+        )
+
+    def test_all_experiments_fail(self):
+        with open(self.FINDINGS_PATH, encoding="utf-8") as f:
+            content = f.read()
+        fail_count = content.count("FAILS")
+        assert fail_count >= 5, (
+            f"Expected >= 5 FAILS in FINDINGS.md, found {fail_count}. "
+            f"A previously failing experiment may now pass — check gates."
+        )
+
+    def test_no_spurious_passes(self):
+        with open(self.FINDINGS_PATH, encoding="utf-8") as f:
+            content = f.read()
+        pass_count = content.count("PASSES")
+        assert pass_count == 0, (
+            f"FINDINGS.md contains {pass_count} PASSES. "
+            f"Pre-committed gate: all 5 experiments FAIL. Investigate any change."
+        )
+
+
 class TestTrendFuturesReproducibility:
 
     FINDINGS_PATH = os.path.join(REPO, "results", "trend", "FINDINGS.md")
