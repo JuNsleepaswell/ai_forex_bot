@@ -18,7 +18,7 @@ Studies re-run and compared against README-reported numbers:
 | trend_futures | Yes | +0.46 | +0.4642 | Matches (rounding) |
 | bond_trend | Yes | 1/9 pass | 1/9 pass | Match |
 | crypto_funding | Yes | ETH only | ETH only | Match |
-| execution_study | **IN PROGRESS** (PID 14736, 2026-08-13 13:16 local) | — | — | Re-running with Bug #13 fix (hash 6b97d016); old caches ignored automatically |
+| execution_study | **YES** — byte-identical | All 5 exp FAIL; break-even 0.6 pip | All 5 exp FAIL; break-even 0.6 pip | Byte-identical FINDINGS.md (SHA256 before == after). New hash 6b97d016, predictions rebuilt from raw data. |
 | vol_forecast | Yes (see below) | Spearman 0.46–0.60 (README) | 0.44–0.60 (re-run) | **DISCREPANCY: XAUUSD 0.444 != claimed 0.46; ticker mismatch (see below)** |
 | DRL | NOT REPRODUCIBLE (see below) | Does not pass | — | Cannot re-run |
 
@@ -76,7 +76,7 @@ sb3_contrib installed (2.9.0) and stable_baselines3 (2.9.0) installed 2026-08-13
 | Study 9 | Yes — byte-identical across two runs | Fixed RNG seed, no randomness in carry/momentum |
 | trend_futures | Yes | No random elements |
 | bond_trend | Yes | No random elements |
-| execution_study | Yes, expected (XGBoost CPU, fixed seeds; not yet verified by re-run) | Fixed `random_state` in XGBoost, `np.random.seed` before each fold |
+| execution_study | **Yes — verified** (byte-identical FINDINGS.md on re-run with new hash) | Fixed `random_state` in XGBoost, `np.random.seed` before each fold |
 | vol_forecast | Yes — deterministic (verified: identical numbers on two runs) | XGBoost with fixed seeds, deterministic HAR-RV |
 | DRL | **Non-deterministic by construction** — SubprocVecEnv RL training | N/A |
 
