@@ -18,11 +18,56 @@ Studies re-run and compared against README-reported numbers:
 | trend_futures | Yes | +0.46 | +0.4642 | Matches (rounding) |
 | bond_trend | Yes | 1/9 pass | 1/9 pass | Match |
 | crypto_funding | Yes | ETH only | ETH only | Match |
-| execution_study | Not re-run | — | — | Too slow (~hours) |
-| vol_forecast | Not re-run | — | — | Too slow (~hours) |
-| DRL | Not re-run | — | — | stable_baselines3 missing |
+| execution_study | **IN PROGRESS** (PID 14736, 2026-08-13 13:16 local) | — | — | Re-running with Bug #13 fix (hash 6b97d016); old caches ignored automatically |
+| vol_forecast | Yes (see below) | Spearman 0.46–0.60 (README) | 0.44–0.60 (re-run) | **DISCREPANCY: XAUUSD 0.444 != claimed 0.46; ticker mismatch (see below)** |
+| DRL | NOT REPRODUCIBLE (see below) | Does not pass | — | Cannot re-run |
 
 **Test:** `tests/test_reproducibility.py` — fast mode checks FINDINGS.md content; `--run-slow` re-runs studies and diffs SHA256.
+
+#### vol_forecast re-run findings
+
+Two runs performed (2026-08-13):
+
+**Run 1: default tickers (AUDUSD, EURUSD, XAUUSD)**
+
+| Ticker | XGB_log Sp | HAR-RV R² | Beat HAR% | Gate |
+|---|---|---|---|---|
+| AUDUSD | +0.3013 | −0.0498 | 53% | PASS |
+| EURUSD | +0.5635 | +0.0049 | 86% | PASS |
+| XAUUSD | +0.4440 | −0.0459 | 73% | PASS |
+
+OVERALL: 3/3 PASSES. Gate unchanged.
+
+**Run 2: --tickers EURUSD,GBPUSD,XAUUSD (matching README tickers)**
+
+| Ticker | XGB_log Sp | HAR-RV R² | Beat HAR% | Gate |
+|---|---|---|---|---|
+| EURUSD | +0.5635 | +0.0049 | 86% | PASS |
+| GBPUSD | +0.6002 | +0.0168 | 90% | PASS |
+| XAUUSD | +0.4440 | −0.0459 | 73% | PASS |
+
+OVERALL: 3/3 PASSES. Gate unchanged.
+
+**Discrepancies:**
+1. **Ticker mismatch:** README cites EURUSD, GBPUSD, XAUUSD. `DEFAULT_TICKERS` in `vol_forecast.py` is AUDUSD, EURUSD, XAUUSD. The published study was run with `--tickers EURUSD,GBPUSD,XAUUSD`, not the defaults. Not documented in the script. README corrected to note this.
+2. **Spearman lower bound:** README claimed 0.46–0.60. XAUUSD is 0.444 on re-run, below 0.46. Difference: 0.016. Gate does not change. README corrected to 0.44–0.60.
+3. **Gate verdict unchanged:** PASSES in both runs.
+
+**Published numbers affected:** No gate reversal. Spearman lower bound in README was overstated by ~0.016 for XAUUSD.
+
+#### DRL study — NOT REPRODUCIBLE
+
+`drl_training_pro.py` uses `RecurrentPPO` from `sb3_contrib` with `SubprocVecEnv`. The study is NOT REPRODUCIBLE because:
+- Trained model files use timestamps: `pro_lstm_AUDUSD_20260308_2132_final.zip`
+- Backtester (`06_drl_stress_tester.py`) expects: `pro_lstm_AUDUSD_final.zip` (no timestamp)
+- Paths don't match — backtester would print "model not found" and exit
+- RL training is non-deterministic even with fixed seed under `SubprocVecEnv` (multiprocessing)
+- No formal FINDINGS.md exists; result is a qualitative negative ("value function fails to converge")
+- Re-training would require hours of compute and would not produce byte-identical results
+
+sb3_contrib installed (2.9.0) and stable_baselines3 (2.9.0) installed 2026-08-13. Both were previously missing.
+
+**Action taken:** README updated to label DRL as NOT REPRODUCIBLE with reasons.
 
 ### 0.2 Determinism
 
@@ -31,7 +76,9 @@ Studies re-run and compared against README-reported numbers:
 | Study 9 | Yes — byte-identical across two runs | Fixed RNG seed, no randomness in carry/momentum |
 | trend_futures | Yes | No random elements |
 | bond_trend | Yes | No random elements |
-| execution_study | Assumed yes (not re-run) | Fixed `random_state` in XGBoost, `np.random.seed` before each fold |
+| execution_study | Yes, expected (XGBoost CPU, fixed seeds; not yet verified by re-run) | Fixed `random_state` in XGBoost, `np.random.seed` before each fold |
+| vol_forecast | Yes — deterministic (verified: identical numbers on two runs) | XGBoost with fixed seeds, deterministic HAR-RV |
+| DRL | **Non-deterministic by construction** — SubprocVecEnv RL training | N/A |
 
 **Test:** `tests/test_reproducibility.py::test_study9_byte_identical_on_rerun` (slow).
 
@@ -65,7 +112,9 @@ The following studies use path-based caches (CSV keyed by filename only). Config
 
 These are documented, not necessarily bugs — path-only caching is appropriate when the filename uniquely identifies the data version. The risk arises if parameter changes affect what data should be fetched but not the filename.
 
-**Test:** `tests/test_cache_keys.py` — asserts CANDIDATE_FEATURES in hash (fails until Bug #13 fixed), documents path-only cache files.
+**Fix applied (2026-08-13):** `tuple(sorted(CANDIDATE_FEATURES))` added to `_config_hash` key. Hash changed from `f85896ce` → `6b97d016`. Old caches automatically ignored. Study re-running with new hash. Blast radius confirmed benign: CANDIDATE_FEATURES and all hash-included parameters were identical across all 8 commits.
+
+**Test:** `tests/test_cache_keys.py` — asserts CANDIDATE_FEATURES in hash (now passes after Bug #13 fix), documents path-only cache files.
 
 ### 0.4 Cross-study consistency
 
