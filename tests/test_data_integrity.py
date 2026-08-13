@@ -180,8 +180,14 @@ class TestStudy9DataBoundary:
                 os.path.join(rate_dir, fname), index_col=0, parse_dates=True
             ).squeeze()
             last = s.dropna().index[-1].date()
-            # CHF and SEK stopped updating on FRED — documented data gaps, skip
-            if "CHM156" in fname or "SEM156" in fname:
+            # Known stale/deprecated series — skip with documented reasons:
+            # CHF, SEK: stopped updating on FRED (documented in FINDINGS.md)
+            # NZD: stopped Dec 2024 (documented in FINDINGS.md data gap section)
+            # IRSTCB01CAM156N, IRSTCB01JPM156N: deprecated CB-prefix series,
+            #   replaced by IRSTCI01* equivalents; stale cache files, not used
+            skip_patterns = ["CHM156", "SEM156", "NZM156",
+                             "IRSTCB01CAM156N", "IRSTCB01JPM156N"]
+            if any(p in fname for p in skip_patterns):
                 continue
             gap_days = (today - last).days
             if gap_days > 120:
