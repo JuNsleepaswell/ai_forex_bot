@@ -83,7 +83,7 @@ the package affected (verified by grepping the whole tree for `from numpy import
 |---|---|
 | `pandas_ta-0.3.14b0-py3-none-any.whl` | **Pristine, UNPATCHED** wheel, as built by pip. SHA-256 below. |
 | `pandas_ta_0.3.14b0_patched/` | The **PATCHED** package tree (NaN→nan already applied), copied from a working `venv/Lib/site-packages/pandas_ta/`. |
-| `pandas_ta-0.3.14b0.dist-info/` | Install metadata for the tree above. **Required** — see note. |
+| `pandas_ta-0.3.14b0.dist-info/` | Install metadata for the tree above. **Required** — see notes. `direct_url.json` deliberately removed. |
 
 ```
 pandas_ta-0.3.14b0-py3-none-any.whl
@@ -97,6 +97,17 @@ pandas_ta-0.3.14b0-py3-none-any.whl
 > `try/except DistributionNotFound`. Dropping the package tree into `site-packages`
 > without the matching `dist-info/` directory raises `DistributionNotFound` on import.
 > That is why the metadata is vendored alongside the tree.
+
+> **Note on the removed `direct_url.json`:** pip originally wrote a
+> `dist-info/direct_url.json` recording the absolute local path of the machine the wheel
+> was built on. It has been **deliberately deleted** — this repository is public and the
+> path contained a username. It is pip provenance metadata only; nothing imports or reads
+> it.
+>
+> `RECORD` still lists the file (line 7). That stale entry is harmless and is left as pip
+> wrote it: `pip show`, `pip check` and a full `pip uninstall pandas_ta` were all verified
+> to work cleanly without the file present. **Do not "restore" `direct_url.json`** — the
+> wheel's SHA-256 is recorded in this README, which is now its only in-repo record.
 
 ---
 
