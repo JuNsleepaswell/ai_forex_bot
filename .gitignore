@@ -16,6 +16,12 @@ __pycache__/
 venv/
 .env
 
+# Vendored dependencies - MUST always be committed.
+# Never-reobtainable copies (see vendor/README.md). Negated explicitly so the
+# blanket *.zip / *.csv / *.npz rules above can never silently drop them.
+!vendor/
+!vendor/**
+
 # OS
 .DS_Store
 Thumbs.db
