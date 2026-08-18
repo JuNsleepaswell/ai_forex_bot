@@ -342,6 +342,33 @@ No published number requires correction. The US500 gap is the only item with non
 
 ---
 
+### Stage 1 Correction 3 — Gap masking re-run results (2026-08-18)
+
+**Config hash: `6b97d016` → `c03736ca`** (GAP_MASK_MIN_H=200h added to hash).
+
+Gap masking fired on two pairs:
+
+| Pair | Gaps detected | Bars removed | max_lookback |
+|---|---|---|---|
+| NZDCAD | 3 | 150 | 50 (8 features; no Vol_Regime/ATR_Relative in SUPER dataset) |
+| US500 | 1 | 50 | 50 (8 features; same) |
+
+**Why max_lookback=50 (not 182):** `_max_feature_lookback` is computed from the resolved feature set per ticker, not globally. NZDCAD and US500 SUPER datasets lack `Vol_Regime` and `ATR_Relative` columns. Their max lookback is `H1_ZScore_50` = 50 bars. All pairs with those columns get max_lookback=182.
+
+**Numbers that moved (compared to pre-masking run `6b97d016`):**
+
+| Metric | Before | After | Delta | Gate impact |
+|---|---|---|---|---|
+| Exp 2 break-even cost (pips) | 0.600 | 0.644 | +0.044 | Still below 0.8-pip gate; FAIL unchanged |
+| Exp 5 fleet Sharpe (best tercile) | −0.217 | −0.358 | −0.141 | The contaminated US500 gap-return bars had been inflating T3 (high-vol) Sharpe; removal degrades it. Gate >0.4 still missed by >0.75. FAIL unchanged |
+| All other tracked metrics | — | — | <0.01 | No gate impact |
+
+**Gate verdicts: all unchanged.** Exp 1–3, Exp 4, Exp 5 FAIL. Exp 4b PASSES.
+
+The Exp 5 movement (−0.14) confirms that the +4.44% gap return had been sorted into the high-vol tercile and artificially boosted that tercile's Sharpe. Removing 50 bars from US500 fold 67 degrades the T3 metric by 0.14 — a real effect, not noise. Gate verdict does not change.
+
+---
+
 ## Stage 2 — Feature Construction and Leakage
 
 **Date:** 2026-08-18

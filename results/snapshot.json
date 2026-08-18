@@ -1,18 +1,19 @@
 {
-  "_description": "Key study metrics as of last verified run (2026-08-13). Used by scripts/diff_snapshot.py to surface changed numbers for review. This is NOT a pass/fail gate — a changed number should be examined, not automatically treated as a failure.",
-  "_last_verified": "2026-08-13",
-  "_hash_execution_study": "6b97d016",
+  "_description": "Key study metrics as of last verified run (2026-08-18). Used by scripts/diff_snapshot.py to surface changed numbers for review. This is NOT a pass/fail gate — a changed number should be examined, not automatically treated as a failure.",
+  "_last_verified": "2026-08-18",
+  "_hash_execution_study": "c03736ca",
+  "_note": "Gap masking active (GAP_MASK_MIN_H=200h, max_lookback computed per-pair). NZDCAD: 150 bars removed (3 gaps, max_lb=50). US500: 50 bars removed (1 gap, max_lb=50).",
   "execution_study": {
     "exp1_median_pip_h4": 0.4216,
     "exp1_median_pip_h8": 0.4371,
     "exp1_pairs_at_h4_over_gate": 1,
-    "exp2_break_even_pips": 0.6,
-    "exp2_sharpe_at_060pips": 0.4665,
-    "exp2_sharpe_at_180pips": -1.187,
-    "exp3_best_decile_sharpe": -0.4485,
-    "exp5_best_tercile_fleet_sharpe": -0.217,
+    "exp2_break_even_pips": 0.6444,
+    "exp2_sharpe_at_060pips": 0.4595,
+    "exp2_sharpe_at_180pips": -1.189,
+    "exp3_best_decile_sharpe": -0.4506,
+    "exp5_best_tercile_fleet_sharpe": -0.358,
     "experiments_failing_gate": 5,
-    "experiments_passing_gate": 0
+    "experiments_passing_gate": 1
   },
   "vol_forecast": {
     "tickers": ["EURUSD", "GBPUSD", "XAUUSD"],
