@@ -484,3 +484,80 @@ No `shift(-N)` appears in `02_multiframe_feature_engineering.py`. ✓
 | FEATURE_LOOKBACK["H1_Norm_Ret_12"] accurate? | **No** — documented as 14, correct gap window is 26; does not affect masking (26 < 182) |
 
 **No leakage found.** The PURGE_BARS < max_lookback check fires but is a conceptual mismatch (label protection vs gap masking), not a bug. Gap contamination was addressed in Stage 1 Correction 3.
+
+---
+
+## Stage 3 — Train/Validation/Test Discipline and Multiple Testing
+
+### 3.1 Multiple-testing enumeration
+
+Every distinct strategy configuration that produced a formal gate evaluation was counted. A "gate evaluation" is a pre-committed pass/fail criterion tested against out-of-sample data. Informal explorations that did not produce a formal gate are counted separately.
+
+**Formal gate evaluations — all nine studies:**
+
+| Study | Script | Gated configurations | Gate type |
+|---|---|---|---|
+| execution_study (Exp 1–5, 4b) | `execution_study.py` | 6 | Pre-committed, fleet over 15 pairs each |
+| vol_forecast — main run | `vol_forecast.py` | 1 | Fleet gate ≥2/3 tickers beat HAR >50% windows |
+| vol_forecast — sensitivity run | `vol_forecast.py` | 1 | Same gate, AUDUSD/EURUSD/XAUUSD ticker set |
+| Carry (E91) | `lowfreq_carry_momentum.py` | 1 | Net Sharpe > 0.3, ≥2/3 sub-periods |
+| Momentum (E92) | `lowfreq_carry_momentum.py` | 1 | Same criteria |
+| Cross-asset trend | `trend_futures.py` | 1 | Portfolio net Sharpe > 0.4 at 0.10% cost |
+| Bond trend — 9 instruments | `bond_trend_test.py` | 9 | Gate A (net yield > 8%) + Gate B (no negative year) per bond |
+| Crypto funding — BTC | `crypto_funding_research.py` | 1 | Net yield > 8%, no negative year |
+| Crypto funding — ETH | `crypto_funding_research.py` | 1 | Same criteria |
+| Pairs D1 — 8 graduated pairs | `pairs_walkforward_d1.py` | 8 | Graduation gate: n_trades ≥ 30 AND net return > 0 (soft gate, no Sharpe minimum) |
+| DRL (not binding) | `drl_training_pro.py` | 1 | Not binding — result not reproducible; not included in pass/fail count |
+| **Total formal gates** | | **31** | |
+
+**Informal exploratory configurations (no formal gate):**
+
+`xgb_walkforward.py` was run with 4 distinct parameter sets before the execution_study gates were designed. Results informed the choice of forward horizon (h=4), threshold (0.65), and minimum hold (12 bars) used in execution_study:
+
+| Config | Tickers evaluated |
+|---|---|
+| Default (fwd=1, thr=0.65, hold=0) | 13 (ALL_TICKERS) |
+| fwd=4, thr=0.65, hold=12 | 4 (EURUSD, GBPUSD, USDJPY, AUDUSD) |
+| fwd=4, thr=0.57, hold=0 | 1 (EURUSD) |
+| fwd=24, thr=0.65, hold=12, notime | 1 (EURUSD) |
+| **Total informal (ticker × param)** | **19** |
+
+**Grand total: 31 formal + 19 informal = 50 distinct configurations evaluated.**
+
+### 3.2 Expected false discoveries
+
+Under the null hypothesis (no real edge) with α = 0.05 per test and independent tests:
+
+- 31 formal gates × 0.05 = **1.55 expected false positives**
+- 50 total (including informal) × 0.05 = **2.50 expected false positives**
+
+Two studies passed formal gates: Exp 4b (execution_study) and vol_forecast (main ticker set). Observing 2 passes across 31 formal gate evaluations is entirely consistent with chance. This does not mean the results are false discoveries, but it does mean the passes do not constitute evidence of a real effect without adjustment for multiple comparisons.
+
+**Bonferroni correction within execution_study:** 6 tests → adjusted α = 0.05/6 = 0.0083. Exp 4b cleared its Sharpe-delta gate by 0.007 (4.8% of the 0.150 threshold). Whether this margin survives a Bonferroni-adjusted significance test depends on the distribution of the test statistic, which was not computed. The near-miss margin makes it unlikely.
+
+**vol_forecast ticker-set selection:** Two ticker sets were evaluated against the same fleet gate. The published result uses the EURUSD/GBPUSD/XAUUSD set, which passed. The AUDUSD/EURUSD/XAUUSD set was also run; AUDUSD scored 0.3013 against a 0.30 gate — a 0.001 margin near-miss. The selection of which set to label as "the result" was not pre-committed. With 2 ticker-set evaluations, the Bonferroni-adjusted α = 0.025; the published pass should be treated as suggestive, not definitive.
+
+### 3.3 Implications for passing studies
+
+**Exp 4b (execution_study):**
+- 1 pass out of 6 execution_study gate evaluations, which themselves followed 19 informal xgb_walkforward explorations.
+- The pass margin is 4.8% of threshold, which flipped from a pre-masking FAIL by a data-cleaning step (gap masking, 200 contaminated bars removed).
+- Exp 4b is explicitly labelled a diagnostic experiment (exposure-normalisation method, not a tradeable rule).
+- Conclusion: the pass does not constitute a replicable finding. The verdict is sensitive to a small data change and the margin is below any reasonable significance threshold after multiple-testing adjustment.
+
+**vol_forecast (main run):**
+- Passes convincingly on 3 tickers (Spearman 0.56, 0.60, 0.44 vs implicit baseline). The AUDUSD near-miss is the main multiple-testing concern.
+- The EURUSD/GBPUSD/XAUUSD set was the first committed run. The AUDUSD run was a subsequent sensitivity check that happened to reveal the near-miss. If the ticker set had been pre-committed before any results were seen, the near-miss concern would be less acute.
+- Conclusion: the vol_forecast result is the strongest pass in the pipeline. The near-miss on the sensitivity ticker is a caution, not a disqualification, provided the three-ticker set was fixed before running.
+
+### Stage 3 Summary
+
+| Item | Count / Result |
+|---|---|
+| Total formal gate evaluations | **31** |
+| Informal pre-gate explorations (xgb_walkforward) | **19** |
+| Grand total configurations evaluated | **50** |
+| Expected false positives (formal, α=0.05) | **1.55** |
+| Observed formal passes | **2** (Exp 4b near-miss; vol_forecast) |
+| Studies where pass survives Bonferroni (execution_study: α=0.008) | **0** (Exp 4b margin = 4.8% of gate) |
+| Studies where pass is meaningful despite multiple testing | **1** (vol_forecast — large Spearman margins on 3/3 tickers) |
