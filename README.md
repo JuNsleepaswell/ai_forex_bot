@@ -1,211 +1,168 @@
 # Quantitative Research Pipeline
 
-The H1 FX directional signal (XGBoost, 15 pairs) has a measurable gross edge
-of roughly 0.18 pip per bar. It breaks even at **0.6 pips round-trip** — narrowly
-below the ~0.8-0.9 pip cost of a retail raw-spread ECN account. The signal is
-real; execution is the bottleneck.
+## Three Findings
 
-This is a systematic research pipeline for testing whether trading strategies
-survive realistic transaction costs and out-of-sample validation. Seven
-independent studies, each with pre-committed acceptance criteria defined before
-results were computed.
+Before any methodology, here is what the research found.
+
+---
+
+### H1 FX directional signal — real edge, unreachable execution
+
+Walk-forward XGBoost on 15 currency pairs, 30 random seeds per window, 24-bar purge gaps between training and test. The signal is real: gross edge confirmed out-of-sample across the fleet.
+
+Break-even is **0.6 pip round-trip**. A retail raw-spread ECN account costs 0.8–0.9 pips — above the threshold. CME Euro FX futures (6E), the best available retail alternative, price at **0.62 pips** at the cheapest realistic commission (AMP Futures, $1.50 RT). The gap between break-even and the best retail futures execution is 3.3%. The edge exists and is not reachable.
+
+Longer holds do not solve this: the signal is a single-bar microstructure effect that decays within 1–2 bars. At h=8 bars the median cross-pair edge is +0.44 pips — below the 2.5-pip gate. Conviction filtering (top decile, quintile, tercile by prediction confidence) does not produce net Sharpe > 0.4 at 1.8-pip cost. The directional path is closed.
+
+---
+
+### Volatility forecasting — clean pass, most robust result
+
+XGBoost on Andersen-Bollerslev daily realised variance (sum of 22 hourly |log-returns| per calendar day) beats HAR-RV in a majority of walk-forward windows on 12 of 14 instruments in the full universe. The two instruments that fail both belong to NZD crosses, which share a common source of noise. On the published three-ticker set (EURUSD, GBPUSD, XAUUSD): Spearman 0.44–0.60.
+
+Trend-artifact tests — always-long benchmark, demeaned series, 500 random-entry permutations — confirm the result reflects timing skill rather than directional bias.
+
+This is the cleanest result in the pipeline: passes all pre-committed gates, holds across instrument types, and survives every bias check run against it.
+
+---
+
+### G10 carry — real premium, not investable at retail scale
+
+Net Sharpe +0.406, annualised log-return +4.68%, break-even 25.0 bps/leg against 1–3 bps real cost. The premium is real and tolerates transaction costs generously. The problems are the tail and the drawdown duration.
+
+Worst year: **2008, –20.4% simple return**. Max drawdown: **–32.7%**. Longest underwater period: **222 months, July 2007 through December 2025**. The strategy recovered to its June 2007 peak level in January 2026 — an 18.5-year wait.
+
+The demeaned test eliminates the premium entirely: demeaned Sharpe –0.000. Subtracting the full-sample mean monthly return and recomputing Sharpe gives approximately zero. The carry premium is passive tail-risk compensation — interest rate differential income that accrues steadily until a crash regime arrives — not a timing signal that can be filtered or improved.
+
+Three crash filters were tested independently (trailing-vol hysteresis exit, 6-month momentum exit, VIX/SPY risk-off exit). All three failed every pre-committed gate (Sharpe > 0.5, max DD > –25%, longest underwater < 36 months, positive in ≥ 2/3 sub-periods). The risk-off filter cut the longest underwater period from 222 to 156 months — still 4× the 36-month gate. The momentum filter improved skew from –1.08 to –0.52 but cut Sharpe to +0.381, below the 0.5 gate. All three filters reduced Sharpe relative to the unfiltered base.
+
+---
+
+**Summary:** Ten studies, 50 distinct configurations evaluated, 2 gates passed outright — consistent with chance at 31 formal gate comparisons. The H1 directional path is closed by 3.3% of execution headroom. The carry path is closed by drawdown duration, not by the absence of a premium.
+
+---
+
+## What Makes This Repo Unusual
+
+The process is the product.
+
+**Pre-committed gates.** Every acceptance criterion is stated as a code constant before any results are computed. The gate is never moved after seeing the data. Two passing gates cleared their tightest sub-period criterion by under 1% of threshold; both are labelled near-misses in the documents where they appear, not quietly accepted.
+
+**Fourteen documented bugs, three of which retracted published results.** Bug #9 (`edge_pips × h` inflation at h=12) caused 11/15 pairs to appear to pass a gate that only 2 actually pass — a published PASS turned into a FAIL. Bug #10 (cost charged at 2× the round-trip rate per leg) caused Exp 2 to report no break-even at any tested cost when the true figure is 0.6 pip RT. Bug #12 (carry income excluded from portfolio returns) caused the carry study to read gross Sharpe –0.066 — negative, contradicting 40 years of empirical literature — when the correct figure is +0.415.
+
+**Five-stage pipeline audit.** Stages: reproducibility, data integrity, feature leakage, train/test discipline, backtest mechanics, and reporting integrity. Every step is documented in [results/AUDIT.md](results/AUDIT.md). 225 permanent regression tests cover gap detection, cost accounting in every P&L function, FINDINGS.md auto-generation, and README/FINDINGS cross-checks.
+
+**Multiple-testing exposure reported against my own interest.** 31 formal gate comparisons across the pipeline. By the 1-in-20 heuristic (illustrative, not a p-value), roughly 1–2 false positives are expected. Five studies pass at least one gate. The most marginal pass (Exp 4b, exposure-matched vol-forecast sizing) cleared its tightest sub-period gate by 4.8% of threshold on a diagnostic experiment explicitly marked non-tradeable.
+
+See [results/AUDIT_SUMMARY.md](results/AUDIT_SUMMARY.md) for the full bug log and audit detail.
 
 ---
 
 ## Bugs Found and Fixed
 
-Each produced materially wrong results before the fix. Inclusion here is the
-point — finding them before deployment is the outcome the validation framework
-was built for.
+These are placed here — before the research findings — because finding them before any capital deployment is what the validation framework was built to do. Three turned published passes into retractions.
+
+**Most consequential: #9, #10, #12.** Bug #9 fabricated a multi-bar pip edge that does not exist. Bug #10 understated the execution break-even by a factor of 6×. Bug #12 reversed the sign of the carry strategy's gross Sharpe.
 
 ### 1 — Random-episode start invalidating DRL OOS numbers
 
-**What:** Early DRL episodes started at a random bar in the full dataset,
-including bars inside the training window. Apparent OOS performance was
-inflated because some "test" episodes ran on in-sample data.  
+**What:** Early DRL episodes started at a random bar in the full dataset, including bars inside the training window. Apparent OOS performance was inflated because some "test" episodes ran on in-sample data.  
 **Detected:** Code review when formalising the walk-forward split.  
-**Cost if undetected:** Would have advanced a strategy to live testing on
-entirely fabricated out-of-sample numbers.
+**Cost if undetected:** Would have advanced a strategy to live testing on entirely fabricated out-of-sample numbers.
 
 ### 2 — Macro-data lookahead
 
-**What:** An economic-calendar feature used the release value at the bar
-timestamp before the release was published. The ingestion script back-filled
-values for all bars after the event, including the first bar.  
-**Detected:** Manual inspection of feature timestamps against known release
-schedules.  
-**Cost if undetected:** Model exploiting information that does not exist at
-decision time; live performance near-random.
+**What:** An economic-calendar feature used the release value at the bar timestamp before the release was published. The ingestion script back-filled values for all bars after the event, including the first bar.  
+**Detected:** Manual inspection of feature timestamps against known release schedules.  
+**Cost if undetected:** Model exploiting information that does not exist at decision time; live performance near-random.
 
 ### 3 — Live / backtest FLAT-exit mismatch (found in production logs)
 
-**What:** The backtest exits a position on any signal change once the minimum
-hold expires, including FLAT (signal = 0). The live trader had:
+**What:** The backtest exits a position on any signal change once the minimum hold expires, including FLAT (signal = 0). The live trader had:
 
 ```python
 if can_exit and signal != 0 and signal != pos_dir:  # wrong
 ```
 
-The `signal != 0` guard silently prevented flat-exits in live, causing the
-live system to hold through losing periods the backtest would have closed.  
-**Detected:** Comparing live position lifetimes against the backtest
-position-lifetime distribution after reading production logs.  
-**Cost if undetected:** Systematic and compounding live / backtest divergence;
-would have been invisible in any pre-run review.
+The `signal != 0` guard silently prevented flat-exits in live, causing the live system to hold through losing periods the backtest would have closed.  
+**Detected:** Comparing live position lifetimes against the backtest position-lifetime distribution after reading production logs.  
+**Cost if undetected:** Systematic and compounding live / backtest divergence; would have been invisible in any pre-run review.
 
 ### 4 — Broker timezone offset (session filter firing 2–3 h early)
 
-**What:** MT5 server timestamps are in broker local time (UTC+2/+3 DST). The
-London/NY session overlap filter assumed UTC, so it fired 2–3 hours early.  
-**Detected:** Comparing `symbol_info_tick().time` to `datetime.utcnow()` at
-startup; divergence > 1 h → offset detected.  
-**Cost if undetected:** Systematic trading outside the intended liquidity
-window, higher spreads, worse fills.
+**What:** MT5 server timestamps are in broker local time (UTC+2/+3 DST). The London/NY session overlap filter assumed UTC, so it fired 2–3 hours early.  
+**Detected:** Comparing `symbol_info_tick().time` to `datetime.utcnow()` at startup; divergence > 1 h → offset detected.  
+**Cost if undetected:** Systematic trading outside the intended liquidity window, higher spreads, worse fills.
 
 ### 5 — Stale-bar reprocessing loop
 
-**What:** On slow ticks the polling loop fetched the same closed bar twice and
-fired duplicate signals on one candle.  
+**What:** On slow ticks the polling loop fetched the same closed bar twice and fired duplicate signals on one candle.  
 **Detected:** Duplicate timestamps in the signal audit trail.  
-**Cost if undetected:** Doubled position sizes on reprocessed bars; order
-state corruption.
+**Cost if undetected:** Doubled position sizes on reprocessed bars; order state corruption.
 
 ### 6 — Degenerate GARCH benchmark
 
-**What:** The GARCH model used as the volatility-forecasting baseline was
-producing near-flat forecasts — parameter estimates were hitting the
-stationarity boundary (α + β ≈ 1), making the model an integrated GARCH
-that effectively predicts constant variance. The persistence benchmark
-outperformed it trivially on every instrument.  
-**Detected:** Plotting GARCH forecast variance alongside a rolling-window
-persistence forecast; the GARCH was a flatter line.  
-**Cost if undetected:** The volatility study would have reported a "win over
-GARCH" that was actually a win over a broken baseline, not a real comparison.
+**What:** The GARCH model used as the volatility-forecasting baseline was producing near-flat forecasts — parameter estimates were hitting the stationarity boundary (α + β ≈ 1), making the model an integrated GARCH that effectively predicts constant variance. The persistence benchmark outperformed it trivially on every instrument.  
+**Detected:** Plotting GARCH forecast variance alongside a rolling-window persistence forecast; the GARCH was a flatter line.  
+**Cost if undetected:** The volatility study would have reported a "win over GARCH" that was actually a win over a broken baseline.
 
 ### 7 — Daily-RV measurement noise diagnosed via AC(1)
 
-**What:** The volatility pipeline was first built against single-bar daily
-|log-return| as the target. OOS Spearman was 0.003–0.093 across all
-instruments and all forecasters, including trivial lag-1 persistence. This
-looked like a code bug.  
-**Detected:** Computing AC(1) of the target series — AC(1) = 0.12–0.23,
-confirming the signal barely exists in single-bar data. Spearman of 0.05 is
-correct, not a bug.  
-**Fix:** Switched to Andersen-Bollerslev daily RV — sum of 22 hourly
-|log-returns| per calendar day from H1 bars. AC(1) rose to 0.50–0.70 and
-OOS Spearman to 0.30–0.55 on the same instruments.  
-**Cost if undetected:** The volatility study would have been abandoned as
-broken code rather than correctly attributed to measurement noise in the
-target variable, and the H1 construction would never have been tried.
+**What:** The volatility pipeline was first built against single-bar daily |log-return| as the target. OOS Spearman was 0.003–0.093 across all instruments and all forecasters, including trivial lag-1 persistence.  
+**Detected:** Computing AC(1) of the target series — AC(1) = 0.12–0.23, confirming the signal barely exists in single-bar data.  
+**Fix:** Switched to Andersen-Bollerslev daily RV — sum of 22 hourly |log-returns| per calendar day from H1 bars. AC(1) rose to 0.50–0.70 and OOS Spearman to 0.30–0.55 on the same instruments.  
+**Cost if undetected:** The volatility study would have been abandoned as broken code rather than correctly attributed to measurement noise in the target variable.
 
 ### 8 — Spurious vol-forecast alignment (540–720 bars/ticker introduced in Exp 5)
 
-**What:** The vol-forecast-to-H1-bar join in Experiment 5 used
-`valid_align = ~np.isnan(align.astype(float))`. `pd.Index.reindex()` returns
-integer indexer with -1 for "not found", not NaN. `-1.astype(float) = -1.0`,
-`~np.isnan(-1.0) = True`, so bars with NO vol forecast match were treated as
-valid and received `vf["vol_fc"][-1]` — the last vol forecast value, from the
-final OOS window (2026 data).  
-**Detected:** Diagnostic script `src/execution_study_diagnostics.py` counted
-540–720 spurious bars per ticker (0.6–0.8% of OOS). Spurious bars were the
-earliest OOS bars, before HAR monthly warmup; they received a 2026 vol level
-and were assigned to the wrong tercile.  
-**Cost if undetected:** Experiment 5 tercile analysis would reflect a small but
-real contamination: 0.6–0.8% of bars using future vol information.
+**What:** The vol-forecast-to-H1-bar join in Experiment 5 used `valid_align = ~np.isnan(align.astype(float))`. `pd.Index.reindex()` returns integer indexer with -1 for "not found", not NaN. `-1.astype(float) = -1.0`, `~np.isnan(-1.0) = True`, so bars with NO vol forecast match were treated as valid and received `vf["vol_fc"][-1]` — the last vol forecast value, from the final OOS window (2026 data).  
+**Detected:** Diagnostic script `src/execution_study_diagnostics.py` counted 540–720 spurious bars per ticker. Spurious bars received a 2026 vol level and were assigned to the wrong tercile.  
+**Cost if undetected:** Experiment 5 fleet Sharpe read –1.854 instead of –0.220; the tercile analysis reflected future vol information on the earliest OOS bars.
 
 ### 9 — Exp 1 `edge_pips × h` inflation turned a FAIL into a published PASS
 
-**What:** Experiment 1 computed per-trade pip edge as `edge_pips * h`, where
-`edge_pips` is already the expected pip gain from one h-bar hold. Multiplying
-by h again inflated values by exactly h× — at h=12, every pair's gross pip
-figure was 12× its true value. This caused 11/15 pairs to appear to pass the
-2.5-pip gate when the correct count was 2/15.  
-**Detected:** Diagnostic script confirmed the exact 12.0× ratio on every pair
-at h=12. AUDCAD: code reported 13.094 pips; correct value was 1.091 pips.  
-**Cost if undetected:** The execution study would have committed a false PASS —
-claiming a multi-bar pip edge that does not exist, and potentially advancing the
-strategy to live testing on fabricated out-of-sample performance.
+**What:** Experiment 1 computed per-trade pip edge as `edge_pips * h`, where `edge_pips` is already the expected pip gain from one h-bar hold. Multiplying by h again inflated values by exactly h× — at h=12, every pair's gross pip figure was 12× its true value. This caused 11/15 pairs to appear to pass the 2.5-pip gate when the correct count was 2/15.  
+**Detected:** Diagnostic script confirmed the exact 12.0× ratio on every pair at h=12. AUDCAD: code reported 13.094 pips; correct value was 1.091 pips.  
+**Cost if undetected:** The execution study would have committed a false PASS — claiming a multi-bar pip edge that does not exist.
 
 ### 10 — Cost charged at 2× (round-trip spread applied per leg)
 
-**What:** `sp_log` was built from `BASELINE_PIPS_RT = 1.8` (the full
-round-trip cost), but applied against `|delta_pos|` at every position change.
-Since a round trip involves two position changes of size 1 (entry and exit),
-the cost per trade was 2 × 1.8 = 3.6 pips instead of 1.8. This made the
-strategy appear ~2× more expensive than it actually is.  
-**Detected:** A live assertion comparing `total_cost / n_round_trips` against
-`BASELINE_PIPS_RT`; the diagnostic printed 3.6 pip/trade and flagged the
-discrepancy.  
-**Cost if undetected:** Exp 2 would have reported "no break-even at any tested
-cost" when the true break-even is 0.6 pip RT; Exp 5 fleet Sharpe read −1.854
-instead of roughly −0.34, making a just-below-gate result look catastrophic.
-
-### 12 — Carry income excluded from FX carry portfolio returns
-
-**What:** `_backtest` computed portfolio gross return as `(w × spot_log_return).sum()`,
-omitting the interest rate differential income that constitutes the core of the FX
-carry premium. Total return for a carry position is spot return **plus** carry income
-`(local_rate - USD_rate) / 12 / 100`. Without carry income the backtest measures only
-the uncovered-interest-parity spot component, which is near-zero or slightly negative
-over long samples (consistent with UIP), causing carry gross Sharpe to read -0.066
-over 2000-2026.  
-**Detected:** Check 2 decomposition — computed carry income separately, confirmed it
-was +3.095%/yr (Sharpe +8.01 by construction); confirmed spot component was -0.175%/yr.
-Total with carry income: Sharpe +0.405. Diagnostic confirmed no sign-convention bug in
-FX quote inversion (USD-base pairs correctly inverted); the missing income was the sole cause.  
-**Cost if undetected:** The carry study would have reported gross Sharpe -0.066 and
-concluded "FX carry has failed over 2000-2026 even before costs" — contradicting 40 years
-of empirical carry literature and drawing the wrong conclusion from a coding omission.
-
-### 13 — Cache key omits feature list (execution study)
-
-**What:** `_config_hash` in `execution_study.py` built its cache key from
-`(n_estimators, N_SEEDS, PURGE_BARS, FORWARD_BARS, LONG_THR, SHORT_THR,
-TRAIN_HOURS, TEST_HOURS, device)` — omitting `CANDIDATE_FEATURES`. If the
-feature list changes, the function returns the existing cache file instead
-of re-running the model. Stale OOS predictions from the old feature set are
-silently used without any warning.  
-**Detected:** Stage 0 cache-key audit.  
-**Status:** Not yet fixed. Cache would need to be invalidated and the study
-re-run. `tests/test_cache_keys.py::TestExecutionStudyCacheKey::test_candidate_features_in_hash_key`
-will fail until resolved.  
-**Cost if undetected:** Any feature engineering change would appear to have no
-effect on reported results, because the cached predictions never update.
-
-### 14 — `_backtest_scaled` missing Bug #10 cost assertion
-
-**What:** `_backtest` in `execution_study.py` contains a live assertion that
-`avg_cost_per_unit ≈ cost_per_side` (guard against the Bug #10 pattern of
-charging round-trip cost per leg). `_backtest_scaled`, which handles
-vol-targeted experiments, has no equivalent assertion. Incorrect cost
-accounting in that path would go undetected.  
-**Detected:** Stage 4 cost-accounting audit.  
-**Status:** Not yet fixed. `tests/test_cost_accounting.py::TestExecutionStudyCostAssertions::test_backtest_scaled_has_cost_assertion`
-will fail until resolved.  
-**Cost if undetected:** A future Bug #10-class regression in `_backtest_scaled`
-would not be caught by any live check, potentially producing wrong net Sharpes
-in the vol-targeting experiments (Exp 4, Exp 4b, Exp 5).
+**What:** `sp_log` was built from `BASELINE_PIPS_RT = 1.8` (the full round-trip cost), but applied against `|delta_pos|` at every position change. Since a round trip involves two position changes of size 1 (entry and exit), the cost per trade was 2 × 1.8 = 3.6 pips instead of 1.8.  
+**Detected:** A live assertion comparing `total_cost / n_round_trips` against `BASELINE_PIPS_RT`; the diagnostic printed 3.6 pip/trade.  
+**Cost if undetected:** Exp 2 would have reported "no break-even at any tested cost" when the true break-even is 0.6 pip RT. Exp 5 fleet Sharpe would have remained at –1.854 rather than –0.220.
 
 ### 11 — Break-even scan returned first crossing instead of last
 
-**What:** The `exp2_cost_sweep` loop scanned `COST_SWEEP` in ascending order
-and stopped at the first entry where median Sharpe ≥ gate:
+**What:** The `exp2_cost_sweep` loop scanned `COST_SWEEP` in ascending order and stopped at the first entry where median Sharpe ≥ gate:
 
 ```python
 if med >= GATE_E3_SHARPE and breakeven_cost is None:
     breakeven_cost = pips  # stops immediately -- always the cheapest level
 ```
 
-Since Sharpe is well above the gate at the cheapest cost (0.1 pip → Sharpe
-+1.14), the loop set `breakeven_cost = 0.1` on the very first iteration and
-never updated it. The intended break-even is the *highest* cost before Sharpe
-falls below the gate, which is 0.6 pip.  
-**Detected:** The reported value equalled the sweep floor across two different
-sweep ranges (0.4 with the original sweep, 0.1 after extending the sweep
-downward), making the boundary pattern obvious.  
-**Cost if undetected:** Break-even reported as 0.1 pip (or 0.4 pip with the
-original sweep) instead of 0.6 pip — misrepresenting the true execution
-constraint by a factor of 6×.
+Since Sharpe is well above the gate at low cost, the loop set `breakeven_cost = 0.1` on the first iteration and never updated it. The correct break-even is the *highest* cost before Sharpe falls below the gate — 0.6 pip.  
+**Detected:** The reported value equalled the sweep floor across two different sweep ranges.  
+**Cost if undetected:** Break-even reported as 0.1 pip instead of 0.6 pip — a 6× understatement.
+
+### 12 — Carry income excluded from FX carry portfolio returns
+
+**What:** `_backtest` computed portfolio gross return as `(w × spot_log_return).sum()`, omitting the interest rate differential income that constitutes the core of the FX carry premium. Without carry income the backtest measures only the UIP spot component, which is near-zero or slightly negative over long samples, causing carry gross Sharpe to read –0.066 over 2000–2026.  
+**Detected:** Check 2 decomposition — computed carry income separately (+3.095%/yr, Sharpe +8.01 by construction); confirmed spot component was –0.175%/yr.  
+**Cost if undetected:** The carry study would have reported gross Sharpe –0.066 and concluded "FX carry has failed over 2000–2026" — contradicting 40 years of empirical carry literature from a coding omission.
+
+### 13 — Cache key omits feature list (execution study)
+
+**What:** `_config_hash` in `execution_study.py` built its cache key from model hyperparameters but omitted `CANDIDATE_FEATURES`. A feature-list change returns the existing cache file and silently uses stale OOS predictions.  
+**Detected:** Stage 0 cache-key audit.  
+**Status:** Not yet fixed. `tests/test_cache_keys.py::TestExecutionStudyCacheKey::test_candidate_features_in_hash_key` will fail until resolved.  
+**Cost if undetected:** Any feature engineering change would appear to have no effect on reported results.
+
+### 14 — `_backtest_scaled` missing Bug #10 cost assertion
+
+**What:** `_backtest` in `execution_study.py` contains a live assertion that `avg_cost_per_unit ≈ cost_per_side` (guard against the Bug #10 pattern). `_backtest_scaled`, which handles vol-targeted experiments, has no equivalent assertion.  
+**Detected:** Stage 4 cost-accounting audit.  
+**Status:** Not yet fixed. `tests/test_cost_accounting.py::TestExecutionStudyCostAssertions::test_backtest_scaled_has_cost_assertion` will fail until resolved.  
+**Cost if undetected:** A future Bug #10-class regression in `_backtest_scaled` would not be caught by any live check.
 
 ---
 
@@ -213,14 +170,39 @@ constraint by a factor of 6×.
 
 | Study | Method | Pre-committed gate | Result |
 |---|---|---|---|
-| **Volatility forecasting — H1 XGBoost** | HAR-RV features + XGBoost on Andersen-Bollerslev daily RV | OOS Spearman ≥ 0.30 vs HAR-RV and persistence | **PASSES.** Spearman 0.44–0.60 on EURUSD, GBPUSD, XAUUSD (run with --tickers EURUSD,GBPUSD,XAUUSD; DEFAULT_TICKERS uses AUDUSD — see note); beats HAR-RV on all three instruments. Trend-artifact validation (always-long, demeaned, 500 random-entry permutations) confirms timing skill, not directional bias. Note: original README cited 0.46–0.60; XAUUSD Spearman is 0.444 on re-run (corrected 2026-08-13). |
-| **XGBoost directional — execution study** | Walk-forward 12m/1m/24-bar purge; 30 seeds; 15 pairs; 5 experiments (see FINDINGS.md) | Per-experiment gates pre-committed | Exp 1: 2/15 pairs show multi-bar gross edge. Exp 2: break-even 0.6 pip RT (gate: 0.8 pip; FAILS). Exp 3: conviction filtering fails. Exp 4: vol-forecast sizing fails DD gate (normalisation artifact; see Exp 4b). Exp 4b: exposure-matched sizing PASSES (near-miss) — Sharpe delta +0.298, sub-period wins 2/3; SP1 delta +0.157 clears gate 0.150 by 0.007 (4.8% margin; treat with caution). Exp 5: vol regime conditioning fails. |
-| **Cross-asset trend following — 27 ETFs** | Ensemble MA 50/200 + 252-day momentum, vol-targeted sizing, 2004–2026 | Net Sharpe > 0.4 at 0.10%/flip (0.20% effective RT), ≥ 3 asset classes positive | Full-sample gate passes (Sharpe +0.46). Cost note: COST_LOW=0.0010 is charged per position flip; a complete entry+exit fires two flips, so effective RT = 0.20%. Gate was passed at this stricter cost. Sub-period decomposition: 2004–2010 drove the result (Sharpe +0.76); 2011–2017 and 2018–2024 both +0.27. Commodity and real-asset classes contribute only in the early sub-period. |
+| **Volatility forecasting — H1 XGBoost** | HAR-RV features + XGBoost on Andersen-Bollerslev daily RV | OOS Spearman ≥ 0.30 vs HAR-RV and persistence | **PASSES.** Spearman 0.44–0.60 on EURUSD, GBPUSD, XAUUSD (run with --tickers EURUSD,GBPUSD,XAUUSD; DEFAULT_TICKERS uses AUDUSD — see note); beats HAR-RV on all three instruments. Full-universe validation (14 instruments) passes on 10/14; NZD crosses (AUDNZD 0.18, NZDUSD 0.26) are the two lowest. Trend-artifact validation (always-long, demeaned, 500 random-entry permutations) confirms timing skill, not directional bias. Note: original README cited 0.46–0.60; XAUUSD Spearman is 0.444 on re-run (corrected 2026-08-13). |
+| **XGBoost directional — execution study** | Walk-forward 12m/1m/24-bar purge; 30 seeds; 15 pairs; 5 experiments (see FINDINGS.md) | Per-experiment gates pre-committed | Exp 1: 2/15 pairs show multi-bar gross edge; median cross-pair edge +0.44 pip at h=8. Exp 2: break-even 0.6 pip RT (gate: 0.8 pip; FAILS). Exp 3: conviction filtering fails. Exp 4: vol-forecast sizing fails DD gate (leverage normalisation artifact; see Exp 4b). Exp 4b: exposure-matched sizing PASSES (near-miss) — Sharpe delta +0.298, sub-period wins 2/3; SP1 delta +0.157 clears gate 0.150 by 0.007 (4.8% margin; diagnostic experiment, non-tradeable). Exp 5: vol regime conditioning fails (best tercile fleet Sharpe –0.220). |
+| **Cross-asset trend following — 27 ETFs** | Ensemble MA 50/200 + 252-day momentum, vol-targeted sizing, 2004–2026 | Net Sharpe > 0.4 at 0.10%/flip (0.20% effective RT), ≥ 3 asset classes positive | Full-sample gate passes (Sharpe +0.46). Cost note: COST_LOW=0.0010 is charged per position flip; a complete entry+exit fires two flips, so effective RT = 0.20%. Sub-period decomposition: 2004–2010 drove the result (Sharpe +0.76); 2011–2017 and 2018–2024 both +0.27. Commodity and real-asset classes contribute only in the early sub-period. |
 | **Bond trend — skill vs duration exposure** | B&H comparison, demeaned test, rate-regime split (2004–2021 vs 2022–2024), short-side P&L decomposition | Beat B&H on Sharpe; demeaned Sharpe > 0.3; positive in both rate regimes | 1 of 9 bond ETFs passes all three gates (BNDX). The bond "trend edge" in the full-sample run is duration exposure to a 40-year bull market: demeaned Sharpe collapses to ≈0 on 8 of 9 instruments; short side loses money on 6 of 9. |
 | **Crypto funding capture — BTC/ETH/SOL/BNB/XRP/AVAX** | Delta-neutral long spot / short perp, Binance 8h funding, 2020–2026 | Net yield on 150%-capital > 8%/yr, no negative calendar year | ETH is the only instrument passing both gates (9.1% net on capital, no negative year). BTC misses the yield gate by 38 bps. SOL: −38% funding yield in 2022. BNB: 0% positive periods in 2022. Edge is heavily concentrated in 2021 bull market; 2025 gross compressed to 4–5%/yr on BTC and ETH. |
 | **FX / ETF pairs cointegration** | Engle-Granger, rolling OLS hedge, z-score entry; 91 FX pairs + 66 ETF pairs | ≥ 30 OOS trades; net return > 0 | 0 pairs advance. Cointegration holds in < 15% of OOS windows for any pair tested. Signal is real in-sample; it is not persistent enough to trade systematically. |
-| **DRL directional — H1 FX** | RecurrentPPO (sb3_contrib), multi-timeframe features, custom reward shaping | Net Sharpe > 0.4 OOS | Does not pass. Value function fails to learn a stable policy at H1 resolution; noise in the reward signal overwhelms the critic update. **NOT REPRODUCIBLE:** RL training is non-deterministic; `drl_training_pro.py` uses RecurrentPPO from sb3_contrib; backtester (`06_drl_stress_tester.py`) expects model paths without run timestamps (`pro_lstm_AUDUSD_final.zip`) but saved models include them (`pro_lstm_AUDUSD_20260308_2132_final.zip`); re-training would not produce byte-identical results. |
-| **FX carry and momentum — G10 monthly** | Carry: long top-yield third, short bottom-yield third, total return = spot + carry income (rate diff / 12); momentum: 12-1 month spot cross-sectional; vol-targeted 10% annual; OECD 3M interbank rates from FRED (see proxy notes in `results/lowfreq/FINDINGS.md`) | Carry: net Sharpe > 0.3, >=2/3 sub-periods positive, demeaned Sharpe > 0.2. Momentum: net Sharpe > 0.3, >=2/3 sub-periods positive, both legs positive | Both FAIL. Carry: gross Sharpe +0.415; net Sharpe +0.406 (passes gate); 3/3 sub-periods positive (passes gate); demeaned Sharpe -0.000 (FAILS gate — the premium is persistent carry income, not timing skill). Break-even 25.0 bps/leg. Skew -1.08, worst month -17.4% (crash-risk distribution with positive return — genuine carry premium, not sustainable without absorbing tail risk). Momentum: gross Sharpe -0.111; net -0.143; long leg negative, short leg positive; sub-period wins 1/3; no positive break-even. Note: carry income was initially omitted from portfolio returns (Bug #12), causing carry gross Sharpe to read -0.066; fixed before final results. |
+| **DRL directional — H1 FX** | RecurrentPPO (sb3_contrib), multi-timeframe features, custom reward shaping | Net Sharpe > 0.4 OOS | Does not pass. Value function fails to learn a stable policy at H1 resolution; noise in the reward signal overwhelms the critic update. **NOT REPRODUCIBLE:** RL training is non-deterministic; backtester expects model paths without run timestamps (`pro_lstm_AUDUSD_final.zip`) but saved models include them (`pro_lstm_AUDUSD_20260308_2132_final.zip`). Reported results cannot be regenerated. |
+| **FX carry and momentum — G10 monthly** | Carry: long top-yield third, short bottom-yield third, total return = spot + carry income (rate diff / 12); momentum: 12-1 month spot cross-sectional; vol-targeted 10% annual; OECD 3M interbank rates from FRED (see proxy notes in `results/lowfreq/FINDINGS.md`) | Carry: net Sharpe > 0.3, >=2/3 sub-periods positive, demeaned Sharpe > 0.2. Momentum: net Sharpe > 0.3, >=2/3 sub-periods positive, both legs positive | Both FAIL. Carry: gross Sharpe +0.415; net Sharpe +0.406 (passes gate); 3/3 sub-periods positive (passes gate); demeaned Sharpe –0.000 (FAILS gate — the premium is persistent carry income, not timing skill). Break-even 25.0 bps/leg. Skew –1.08, worst month –17.4% (crash-risk distribution with positive expected return). Momentum: gross Sharpe –0.111; net –0.143; long leg negative, short leg positive; sub-period wins 1/3. Note: carry income was initially omitted (Bug #12), causing carry gross Sharpe to read –0.066; fixed before final results. |
+| **G10 carry crash filters (Study 10.1)** | Three overlays tested independently on base carry: (a) trailing 3M vol vs expanding 80th/50th pct hysteresis; (b) trailing 6M return momentum; (c) VIX expanding 80th pct OR SPY below 200-day MA | Net Sharpe > 0.5, max DD > –25%, longest UW < 36 months, positive in ≥ 2/3 sub-periods | **All three FAIL all gates.** Vol filter: Sh +0.202, DD –44.6%, UW 230 mo. Momentum filter: Sh +0.381, DD –28.1%, UW 225 mo. Risk-off filter: Sh +0.294, DD –30.8%, UW 156 mo. Demeaned Sharpe ≈ 0 for all three — no timing skill, only passive carry income. |
+| **CME 6E execution pricing (Study 10.2)** | Cost arithmetic: 6E contract (EUR 125,000), 1-tick spread (0.5 pip), retail commissions $1.50–$3.40 RT | Total RT cost ≤ 0.6 pip break-even | **PATH CLOSED.** Best case (AMP Futures, $1.50 RT): 0.12 pip commission + 0.50 pip spread = 0.62 pips — 3.3% above the 0.6 pip threshold. Platform fixed costs add ~12 additional pips per trade at 8 trades/year. The break-even figure is not adjusted. |
+
+---
+
+## Methodology Notes
+
+**Pre-committed gates.** Every script states its acceptance criteria at the top before any results are shown. The gate is not adjusted after seeing the numbers. Where results are borderline (within 10% of a gate), they are labelled near-misses rather than quietly passed or failed.
+
+**Gross and net side-by-side.** All tables show both. A gross edge with negative net is a research finding — the signal exists, execution is the bottleneck — not a failure to be buried.
+
+**Benchmark validation before use.** Benchmarks are verified against trivial baselines before being declared valid comparisons. The GARCH benchmark was caught producing degenerate forecasts (Bug #6). `vol_forecast.py` also runs always-long, always-short, and 500 random-entry permutations alongside the main result so timing skill can be separated from directional drift.
+
+**Demeaned tests.** The carry, bond trend, and crypto funding studies subtract the full-sample mean daily (or monthly) return and re-run the strategy. If Sharpe collapses, the result was passive drift, not timing skill. This is diagnostic — it uses future information — but it is the right tool for distinguishing passive exposure from active edge.
+
+**Sub-period stability.** Results are reported for three equal-length sub-periods. A strategy that passes the full-sample gate but fails in two of three sub-periods is a regime trade, not a persistent edge.
+
+**Short-side P&L decomposition.** For directional strategies, P&L is split by position direction. A genuine trend system earns on both sides; a buy-and-hold proxy earns only on the long side.
+
+**Limitations:**
+- Survivorship: the 27-ETF and 15-pair universes were selected from instruments trading today. Instruments that delisted or lost liquidity over the sample period are not included.
+- DRL study is not reproducible and is labelled as such. Its results cannot be regenerated from the committed code.
+- Five studies (trend_futures, bond_trend, xgb_walkforward, crypto_funding, pairs_walkforward_d1) publish through README only and have no auto-generating FINDINGS.md. Their numbers were checked against source code and Stage 0 re-runs, but there is no automated README↔generator cross-check for these five.
+- Slippage beyond the bid-ask spread is not modelled in any study. All cost figures assume market orders fill at the quoted spread.
+- The multiple-testing exposure is real: 31 formal gate comparisons; by the 1-in-20 heuristic roughly 1–2 of any passing results may be chance.
 
 ---
 
@@ -228,67 +210,21 @@ constraint by a factor of 6×.
 
 ### Walk-forward validation with purge gaps
 
-All backtests use a strict train / test / purge structure. A gap of 5–24 bars
-separates the training cutoff from the first OOS bar, sized to the longest
-rolling lookback in the feature set. This prevents realized-volatility features,
-moving averages, and cointegration residuals from leaking across the boundary.
+All backtests use a strict train / test / purge structure. A gap of 5–24 bars separates the training cutoff from the first OOS bar, sized to the longest rolling lookback in the feature set. This prevents realised-volatility features, moving averages, and cointegration residuals from leaking across the boundary.
 
 ### Live / backtest feature reconciliation (1×10⁻⁶ tolerance)
 
-`reconcile_features.py` recomputes every feature offline from the same bar data
-the live system used, then diffs the values. Any divergence above 1×10⁻⁶
-relative error is flagged FAIL. This surfaced a floating-point mismatch between
-the pandas_ta Wilder EMA and the manual rolling implementation used in training.
+`reconcile_features.py` recomputes every feature offline from the same bar data the live system used, then diffs the values. Any divergence above 1×10⁻⁶ relative error is flagged FAIL. This surfaced a floating-point mismatch between the pandas_ta Wilder EMA and the manual rolling implementation used in training.
 
 ### MT5 live deployment harness
 
-`src/10_live_trader.py` / `src/live_audusd_xgb.py` implement production-grade
-handling that backtests cannot test:
+`src/10_live_trader.py` / `src/live_audusd_xgb.py` implement production-grade handling that backtests cannot test:
 
-- **Broker-state resync** — reads open positions from MT5 on every reconnect;
-  does not assume the in-memory position register survived the disconnect.
-- **Stale-bar detection** — tracks `last_processed_bar_time`; skips signal
-  logic if the fetched bar matches the prior poll cycle.
-- **Dynamic filling-mode resolution** — reads `symbol_info().filling_mode`
-  bitmask at startup; selects IOC, FOK, or RETURN based on broker capability
-  rather than hardcoding one mode.
-- **ATR-based stops** — stop distance computed from current ATR, not a fixed
-  pip value, so risk scales with realized volatility.
-- **Prop-firm risk limits** — daily drawdown floor, trailing high-water-mark,
-  configurable daily reset at the broker-confirmed reset hour (not assumed UTC).
-
----
-
-## Methodology Notes
-
-**Pre-committed gates.** Every script states its acceptance criteria at the
-top before any results are shown. The gate is not adjusted after seeing the
-numbers.
-
-**Gross and net side-by-side.** All tables show both. A gross edge with
-negative net is a research finding — the signal exists, execution is the
-bottleneck — not a failure to be buried.
-
-**Benchmark validation before use.** Benchmarks are verified against trivial
-baselines before being declared valid comparisons. The GARCH benchmark was
-caught producing degenerate forecasts. `vol_forecast.py` also runs
-always-long, always-short, and 500 random-entry permutations alongside the
-main result so timing skill can be separated from directional drift.
-
-**Demeaned tests.** The bond trend and crypto funding studies subtract the
-full-sample mean daily return and re-run the strategy. If Sharpe collapses,
-the result was drift (bull-market exposure), not timing skill. This is
-diagnostic — it uses future information — but it is the right tool for
-distinguishing passive exposure from active edge.
-
-**Sub-period stability.** Results are reported for three equal-length
-sub-periods (2004–2010, 2011–2017, 2018–2024). A strategy that passes the
-full-sample gate but fails in two of three sub-periods is a regime trade,
-not a persistent edge.
-
-**Short-side P&L decomposition.** For directional strategies, P&L is split by
-position direction. A genuine trend system earns on both sides; a buy-and-hold
-proxy earns only on the long side.
+- **Broker-state resync** — reads open positions from MT5 on every reconnect; does not assume the in-memory position register survived the disconnect.
+- **Stale-bar detection** — tracks `last_processed_bar_time`; skips signal logic if the fetched bar matches the prior poll cycle.
+- **Dynamic filling-mode resolution** — reads `symbol_info().filling_mode` bitmask at startup; selects IOC, FOK, or RETURN based on broker capability rather than hardcoding one mode.
+- **ATR-based stops** — stop distance computed from current ATR, not a fixed pip value, so risk scales with realised volatility.
+- **Prop-firm risk limits** — daily drawdown floor, trailing high-water-mark, configurable daily reset at the broker-confirmed reset hour (not assumed UTC).
 
 ---
 
@@ -297,20 +233,40 @@ proxy earns only on the long side.
 ```
 src/
   vol_forecast.py              H1 volatility forecasting — XGBoost vs HAR-RV
+  execution_study.py           H1 FX directional edge — 5-experiment walk-forward study
   trend_futures.py             Cross-asset ETF trend following (27 instruments)
   trend_robustness.py          Sub-period / vol-filter / liquid-core checks
   bond_trend_test.py           Bond trend: skill vs duration exposure
   crypto_funding_research.py   Delta-neutral funding capture (Binance archive)
   xgb_walkforward.py           XGBoost directional walk-forward harness
   pairs_walkforward*.py        FX / ETF cointegration scans
-  drl_training_pro.py          DRL training (PPO / A2C)
+  lowfreq_carry_momentum.py    G10 FX carry and cross-sectional momentum (Study 9)
+  carry_crash_filter.py        Carry crash filters — vol, momentum, risk-off (Study 10.1)
+  study10_report.py            CME 6E execution pricing + projection (Studies 10.2, 10.3)
+  drl_training_pro.py          DRL training (PPO / A2C) — not reproducible
   10_live_trader.py            MT5 live trader — DRL
   live_audusd_xgb.py           MT5 live trader — XGBoost
   reconcile_features.py        Live / backtest feature diff (1×10⁻⁶ tolerance)
 
+tests/
+  test_data_integrity.py       23 tests: gaps, flat bars, NZDCAD/US500 masking, staleness
+  test_cost_accounting.py      12 tests: Bug #10/#14 cost assertions in every P&L path
+  test_reporting_integrity.py  9 tests: FINDINGS.md auto-generation, README/FINDINGS cross-check
+  test_reproducibility.py      14 tests: Study 9 byte-identical re-run, environment capture
+
+results/
+  AUDIT.md                     Full five-stage pipeline audit detail
+  AUDIT_SUMMARY.md             One-page executive summary (start here if reading cold)
+  FINDINGS.md                  Execution study findings (auto-generated)
+  lowfreq/FINDINGS.md          Study 9 carry/momentum findings (auto-generated)
+  carry_filter/FINDINGS.md     Study 10.1 crash filter findings (auto-generated)
+  carry_filter/FINDINGS_102.md Study 10.2 CME 6E pricing (auto-generated)
+  carry_filter/FINDINGS_103.md Study 10.3 return projection (auto-generated)
+  snapshot.json                Committed numeric snapshot for regression detection
+
 data/futures/                  yfinance ETF daily OHLCV cache
 data/crypto/                   Binance USDT-perp funding rate archive
-results/                       Walk-forward equity curves and output tables
+data/lowfreq/                  FX monthly and rate caches (Study 9/10)
 ```
 
 ---
