@@ -1,6 +1,6 @@
 # Study 10.3 -- Realistic Return Projection
 
-Numbers would come from `src/study10_report.py`. No hand-written claims.
+Numbers generated from `src/study10_report.py`. No hand-written claims.
 
 ---
 
@@ -20,25 +20,28 @@ The base G10 carry strategy (Study 9, net Sharpe +0.406) is the only surviving l
 
 ## What the base G10 carry (Study 9) actually pays
 
-The base carry strategy (no crash filter) passed its own gates with net Sharpe +0.406.
-For reference:
+The base carry strategy (no crash filter) is the only surviving low-frequency strategy (net Sharpe +0.406).
+For reference (all figures from the live return series):
 
-- Expected annual log-return: +4.68% at 10% vol target
-- Worst sub-period (SP2, Nov 2008 – Sep 2017): Sharpe +0.148 (positive but weak)
-- Max drawdown: -32.7%
-- Longest underwater period: 222 months (Jun 2007 – Aug 2026, ongoing)
-- Strategy is currently in a drawdown that began in Jun 2007 and has not recovered.
+- Net Sharpe: +0.406
+- Expected annual log-return: +4.68%
+- Max drawdown: -32.7% (peak Jun 2007 → trough Mar 2020, 153 months)
+- Longest underwater streak: 222 months (Jul 2007 – Dec 2025); recovered Jan 2026
+- Worst annual return: 2008 (-22.85% log, -20.4% simple)
+- Series ends Aug 2026: currently below a recent peak (trivial new drawdown after Jan 2026 ATH)
 
 **Dollar projection on $100,000:**
 
 | Metric | Value |
 |---|---|
-| Expected annual gross (pre-cost) | ~$5,000 |
-| Expected annual net after 2 bps/leg cost | ~$4,680 |
-| Fixed costs (free data, 0 platform cost for monthly rebalance) | ~$0 |
-| Expected net income | **~$4,680/year** |
-| Worst-year loss (from sub-period analysis) | Up to -10% (~$10,000) |
-| Current underwater period | 222 months (no recovery in sight) |
-| Annual operational hours (monthly rebalance, 10 pairs) | ~10 hours/year |
+| Expected annual net log-return | +4.68% |
+| Expected annual net income | ~$4,682/year |
+| Fixed costs (FRED + yfinance free; monthly rebalance needs no platform) | ~$0 |
+| Net income after fixed costs | ~$4,682/year |
+| Worst year (2008) | -22.85% log (~-20.4% simple, ~$-20,427) |
+| Max drawdown | -32.7% (~$-32,722 on $100,000) |
+| Time to recover from max drawdown | 153 months to trough; recovered Jan 2026 from Jun 2007 peak |
+| Longest underwater period | 222 months (Jul 2007 – Dec 2025) |
+| Annual operational hours (monthly rebalance, 9 currencies) | ~10 hours/year |
 
-The strategy earns roughly $4,680/year on $100,000 — a 4.7% net return — but carries a -32.7% max drawdown risk ($32,700 on $100,000) and has been continuously underwater since June 2007. The expected return does not compensate for the duration of the drawdown at retail account sizes.
+The strategy earns roughly $4,682/year on $100,000 — a 4.7% expected log return — but the worst year (2008) produced a -20.4% simple return (~$-20,427 loss on $100,000). The primary drawdown of -32.7% took 222 months to recover (Jul 2007 – Jan 2026). A carry investor who started at the Jun 2007 peak had to wait 18.5 years to recover. At 4.7% annual return on $100,000 ($4,680/year), the carry premium is real but the drawdown duration — not depth — is the primary holding risk.

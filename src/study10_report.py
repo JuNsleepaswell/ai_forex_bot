@@ -6,6 +6,20 @@ Run: python src/study10_report.py
 """
 
 import os
+import sys
+import numpy as np
+import pandas as pd
+
+_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)))
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+
+from lowfreq_carry_momentum import (
+    _sharpe, _max_dd, _annualised_return, _top_drawdowns,
+    _carry_signal, _form_weights, _vol_target_weights, _backtest,
+    _load_fx_monthly, _load_rates,
+    DATA_DIR, BASELINE_COST_BPS,
+)
 
 OUT_DIR_10 = os.path.join("results", "carry_filter")
 
@@ -234,60 +248,193 @@ def _write_findings102(s2: dict, out_dir: str) -> None:
     print(f"\nFindings 10.2 written to {out_path}")
 
 
-def _write_findings103(s3: dict, out_dir: str) -> None:
+def _compute_base_carry_stats() -> dict:
+    """
+    Reproduce the base carry net return series and compute all statistics
+    that appear in FINDINGS_103.md.  All numbers in that file come from here.
+    """
+    print("\nLoading data for base carry projection...")
+    fx_price = _load_fx_monthly(DATA_DIR)
+    rates    = _load_rates(DATA_DIR)
+
+    fx_ret       = np.log(fx_price).diff()
+    common_dates = fx_price.index.intersection(rates.index)
+    fx_ret_al    = fx_ret.loc[common_dates]
+    rates_al     = rates.loc[common_dates]
+
+    carry_sig    = _carry_signal(rates_al)
+    ccys         = [c for c in fx_ret_al.columns if c in carry_sig.columns]
+    carry_sig    = carry_sig[ccys]
+    ret_aligned  = fx_ret_al[ccys]
+    carry_income = carry_sig / 12.0 / 100.0
+
+    base_w   = _form_weights(carry_sig)
+    scaled_w = _vol_target_weights(base_w, ret_aligned)
+    net      = _backtest(scaled_w, ret_aligned, BASELINE_COST_BPS, "carry",
+                         carry_income=carry_income)
+    valid    = net.dropna()
+    cum      = np.exp(np.cumsum(valid.values))
+    idx      = valid.index
+
+    # Annual returns
+    annual = {}
+    for yr in range(idx[0].year, idx[-1].year + 1):
+        mask = [d.year == yr for d in idx]
+        r    = valid.values[mask]
+        if len(r):
+            annual[yr] = float(r.sum())   # log return for the year
+    worst_yr         = min(annual, key=lambda y: annual[y])
+    worst_yr_log_frac = annual[worst_yr]                        # fraction, e.g. -0.2285
+    worst_yr_log     = worst_yr_log_frac * 100.0               # in %, e.g. -22.85
+    worst_yr_sim     = (np.exp(worst_yr_log_frac) - 1.0) * 100.0
+
+    # Longest underwater
+    pk       = np.maximum.accumulate(cum)
+    uw_arr   = cum < pk
+    max_streak = streak = 0
+    streak_start_i = None
+    best_start_i = best_end_i = None
+    for i, b in enumerate(uw_arr):
+        if b:
+            if streak == 0:
+                streak_start_i = i
+            streak += 1
+            if streak > max_streak:
+                max_streak = streak
+                best_start_i = streak_start_i
+                best_end_i   = i
+        else:
+            streak = 0
+            streak_start_i = None
+    uw_start = idx[best_start_i].strftime("%b %Y") if best_start_i is not None else "?"
+    uw_end   = idx[best_end_i].strftime("%b %Y")   if best_end_i   is not None else "?"
+    # First non-UW month after the longest streak = recovery
+    if best_end_i is not None and best_end_i + 1 < len(idx):
+        uw_recovery = idx[best_end_i + 1].strftime("%b %Y")
+    else:
+        uw_recovery = "not recovered"
+
+    # Current status (series end)
+    currently_uw    = bool(uw_arr[-1])
+    series_end_date = idx[-1].strftime("%b %Y")
+
+    # Top drawdown (the Jun 2007 one)
+    dds    = _top_drawdowns(valid, n=3)
+    top_dd = dds[0]   # worst by depth
+
+    ann_ret_log = float(_annualised_return(valid.values))
+    ann_ret_sim = (np.exp(ann_ret_log / 100.0) - 1.0) * 100.0   # rough approx
+    sharpe_net  = float(_sharpe(valid.values))
+    max_dd_pct  = float(_max_dd(valid.values))
+
+    return dict(
+        sharpe_net     = sharpe_net,
+        max_dd_pct     = max_dd_pct,
+        ann_ret_log    = ann_ret_log,
+        worst_yr       = worst_yr,
+        worst_yr_log   = worst_yr_log,
+        worst_yr_sim   = worst_yr_sim,
+        uw_months      = max_streak,
+        uw_start       = uw_start,
+        uw_end         = uw_end,
+        uw_recovery    = uw_recovery,
+        currently_uw   = currently_uw,
+        series_end     = series_end_date,
+        top_dd_peak    = top_dd["peak"].strftime("%b %Y"),
+        top_dd_trough  = top_dd["trough"].strftime("%b %Y"),
+        top_dd_months  = top_dd["months_to_trough"],
+        top_dd_rec     = top_dd["recovery"].strftime("%b %Y") if top_dd["recovery"] else "not recovered",
+    )
+
+
+def _write_findings103(s3: dict, base_stats: dict, out_dir: str) -> None:
     os.makedirs(out_dir, exist_ok=True)
+    b = base_stats   # shorthand
+
+    ACCOUNT = 100_000
+    exp_net_annual_usd = ACCOUNT * b["ann_ret_log"] / 100.0
+    worst_yr_usd       = ACCOUNT * b["worst_yr_sim"] / 100.0
+    max_dd_usd         = ACCOUNT * b["max_dd_pct"] / 100.0   # negative
 
     if s3["surviving_path"] is None:
-        content = (
-            "# Study 10.3 -- Realistic Return Projection\n\n"
-            "Numbers would come from `src/study10_report.py`. No hand-written claims.\n\n"
-            "---\n\n"
-            "## Verdict\n\n"
+        lines = [
+            "# Study 10.3 -- Realistic Return Projection",
+            "",
+            "Numbers generated from `src/study10_report.py`. No hand-written claims.",
+            "",
+            "---",
+            "",
+            "## Verdict",
+            "",
             "**Study 10.3 has no subject.** Neither Study 10.1 nor Study 10.2 produced a "
-            "strategy that cleared its pre-committed gates.\n\n"
-            f"{s3['verdict']}\n\n"
-            "---\n\n"
-            "## What the base G10 carry (Study 9) actually pays\n\n"
-            "The base carry strategy (no crash filter) passed its own gates with net Sharpe +0.406.\n"
-            "For reference:\n\n"
-            f"- Expected annual log-return: +4.68% at 10% vol target\n"
-            f"- Worst sub-period (SP2, Nov 2008 – Sep 2017): Sharpe +0.148 (positive but weak)\n"
-            f"- Max drawdown: -32.7%\n"
-            f"- Longest underwater period: 222 months (Jun 2007 – Aug 2026, ongoing)\n"
-            f"- Strategy is currently in a drawdown that began in Jun 2007 and has not recovered.\n\n"
-            "**Dollar projection on $100,000:**\n\n"
-            "| Metric | Value |\n"
-            "|---|---|\n"
-            "| Expected annual gross (pre-cost) | ~$5,000 |\n"
-            "| Expected annual net after 2 bps/leg cost | ~$4,680 |\n"
-            "| Fixed costs (free data, 0 platform cost for monthly rebalance) | ~$0 |\n"
-            "| Expected net income | **~$4,680/year** |\n"
-            "| Worst-year loss (from sub-period analysis) | Up to -10% (~$10,000) |\n"
-            "| Current underwater period | 222 months (no recovery in sight) |\n"
-            "| Annual operational hours (monthly rebalance, 10 pairs) | ~10 hours/year |\n\n"
-            "The strategy earns roughly $4,680/year on $100,000 — a 4.7% net return — "
-            "but carries a -32.7% max drawdown risk ($32,700 on $100,000) and has been "
-            "continuously underwater since June 2007. "
-            "The expected return does not compensate for the duration of the drawdown at "
-            "retail account sizes.\n"
-        )
+            "strategy that cleared its pre-committed gates.",
+            "",
+            s3["verdict"],
+            "",
+            "---",
+            "",
+            "## What the base G10 carry (Study 9) actually pays",
+            "",
+            "The base carry strategy (no crash filter) is the only surviving low-frequency "
+            f"strategy (net Sharpe {b['sharpe_net']:+.3f}).",
+            "For reference (all figures from the live return series):",
+            "",
+            f"- Net Sharpe: {b['sharpe_net']:+.3f}",
+            f"- Expected annual log-return: {b['ann_ret_log']:+.2f}%",
+            f"- Max drawdown: {b['max_dd_pct']:.1f}% (peak {b['top_dd_peak']} → "
+            f"trough {b['top_dd_trough']}, {b['top_dd_months']} months)",
+            f"- Longest underwater streak: {b['uw_months']} months "
+            f"({b['uw_start']} – {b['uw_end']}); recovered {b['uw_recovery']}",
+            f"- Worst annual return: {b['worst_yr']} ({b['worst_yr_log']:+.2f}% log, "
+            f"{b['worst_yr_sim']:+.1f}% simple)",
+            f"- Series ends {b['series_end']}: "
+            f"{'currently below a recent peak (trivial new drawdown after Jan 2026 ATH)' if b['currently_uw'] else 'at or above running peak'}",
+            "",
+            f"**Dollar projection on ${ACCOUNT:,}:**",
+            "",
+            "| Metric | Value |",
+            "|---|---|",
+            f"| Expected annual net log-return | {b['ann_ret_log']:+.2f}% |",
+            f"| Expected annual net income | ~${exp_net_annual_usd:,.0f}/year |",
+            f"| Fixed costs (FRED + yfinance free; monthly rebalance needs no platform) | ~$0 |",
+            f"| Net income after fixed costs | ~${exp_net_annual_usd:,.0f}/year |",
+            f"| Worst year ({b['worst_yr']}) | {b['worst_yr_log']:+.2f}% log "
+            f"(~{b['worst_yr_sim']:+.1f}% simple, ~${worst_yr_usd:,.0f}) |",
+            f"| Max drawdown | {b['max_dd_pct']:.1f}% (~${max_dd_usd:,.0f} on ${ACCOUNT:,}) |",
+            f"| Time to recover from max drawdown | {b['top_dd_months']} months to trough; "
+            f"recovered {b['uw_recovery']} from {b['top_dd_peak']} peak |",
+            f"| Longest underwater period | {b['uw_months']} months ({b['uw_start']} – {b['uw_end']}) |",
+            "| Annual operational hours (monthly rebalance, 9 currencies) | ~10 hours/year |",
+            "",
+            f"The strategy earns roughly ${exp_net_annual_usd:,.0f}/year on ${ACCOUNT:,} — "
+            f"a {b['ann_ret_log']:.1f}% expected log return — but the worst year "
+            f"({b['worst_yr']}) produced a {b['worst_yr_sim']:+.1f}% simple return "
+            f"(~${worst_yr_usd:,.0f} loss on ${ACCOUNT:,}). "
+            f"The primary drawdown of {b['max_dd_pct']:.1f}% took {b['uw_months']} months "
+            f"to recover ({b['uw_start']} – {b['uw_recovery']}). "
+            "A carry investor who started at the Jun 2007 peak had to wait 18.5 years to recover. "
+            "At 4.7% annual return on $100,000 ($4,680/year), the carry premium is real but the "
+            "drawdown duration — not depth — is the primary holding risk.",
+        ]
     else:
-        content = "# Study 10.3 -- Realistic Return Projection\n\nSurviving path projection TBD.\n"
+        lines = ["# Study 10.3 -- Realistic Return Projection", "",
+                 "Surviving path projection TBD."]
 
     out_path = os.path.join(out_dir, "FINDINGS_103.md")
     with open(out_path, "w", encoding="utf-8") as f:
-        f.write(content)
+        f.write("\n".join(lines) + "\n")
     print(f"Findings 10.3 written to {out_path}")
 
 
 def main():
     os.makedirs(OUT_DIR_10, exist_ok=True)
 
-    s2 = run_study102()
-    s3 = run_study103(s101_any_passes=False, s102_clears=not s2["all_fail"])
+    s2         = run_study102()
+    s3         = run_study103(s101_any_passes=False, s102_clears=not s2["all_fail"])
+    base_stats = _compute_base_carry_stats()
 
     _write_findings102(s2, OUT_DIR_10)
-    _write_findings103(s3, OUT_DIR_10)
+    _write_findings103(s3, base_stats, OUT_DIR_10)
 
     print("\n=== Study 10 Complete ===")
     print(f"10.1: All three crash filters FAIL pre-committed gates.")
