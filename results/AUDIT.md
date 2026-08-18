@@ -783,8 +783,8 @@ if avg_close is not None:
 | execution_study | `_backtest_scaled` | H1 same-bar close | 1.8 pips | ✓ | Bug #14 fixed ✓ (dead code) |
 | vol_forecast | None (Phase 1/2 diagnostic) | N/A | N/A | N/A | N/A |
 | xgb_walkforward | `_backtest_window` | H1 same-bar close | ~3.6 pips (double label) | ✗ conservative | None |
-| trend_futures | `backtest_one` | Next-bar | 0.20% RT (double label) | ✗ conservative | None |
-| bond_trend | `backtest_one` | Next-bar | 0.20% RT (double label) | ✗ conservative | None |
+| trend_futures | `backtest_one` | Next-bar | 0.20% RT (double label) | ✗ conservative (see Phase 2) | None |
+| bond_trend | `backtest_one` | Next-bar | 0.20% RT (double label) | ✗ conservative (see Phase 2) | None |
 | crypto_funding | Buy-and-hold flow | Single entry | 0.44% amortised | ✓ | None (N/A) |
 | lowfreq_carry | `_backtest` | Monthly close | Per-event stock | ✓ | Bug #10 assertion ✓ |
 | pairs_walkforward_d1 | `simulate_window` | D1 same-bar close | Pips per leg | ✓ | None |
@@ -793,3 +793,130 @@ if avg_close is not None:
 **All cost errors are conservative** (effective RT exceeds the stated cost). No study overstates its net performance. Gate verdicts for trend_futures and bond_trend were achieved at a higher effective cost than their labels imply — both remain valid.
 
 **Bug #14 fixed.** Dead-code function `_backtest_scaled` now has a cost assertion guarding against future misuse. No published number affected.
+
+---
+
+### Stage 4 Phase 2 — Inline P&L loop assertions and cost label corrections (2026-08-18)
+
+**Inline loop cost assertions (commit 4a1b56e):**
+
+Exps 4, 4b, and 5 each contain an inline P&L loop that was unguarded — the same Bug #10 shape as `_backtest_scaled` before Bug #14. Substituting `_backtest_scaled` was unsafe (loops pre-compute log returns from aligned bar pairs; `_backtest_scaled` re-derives them from consecutive closes). Instead, the identical cost assertion was added to each function:
+
+```python
+_pip_sz  = _pip_size(ood["avg_close"])
+_implied = ood["spread_log"] * ood["avg_close"] / _pip_sz
+assert abs(_implied - PIPS_PER_SIDE) / PIPS_PER_SIDE < 0.05, ...
+```
+
+Re-run confirmed: no numbers moved. Exp 4b SP1 delta = +0.157 (unchanged). Test: `tests/test_cost_accounting.py::TestInlineLoopCostAssertions` (3 tests, 12 total — all pass).
+
+**Cost label corrections (commit 4a1b56e):**
+
+Labels corrected without changing logic (all errors were conservative):
+
+| Study | Comment/label before | Comment/label after |
+|---|---|---|
+| trend_futures `COST_LOW` | "0.10% round-trip" | "0.10% per flip = 0.20% effective RT" |
+| trend_futures `COST_HIGH` | "0.20% round-trip" | "0.20% per flip = 0.40% effective RT" |
+| bond_trend `COST_RT` | "0.10% round-trip" | "0.10% per flip = 0.20% effective RT" |
+| xgb_walkforward `SPREAD_COST` | "1.8 pips baseline" | "~3.6 pip effective RT (charged per flip)" |
+| README trend_futures gate | "0.10% cost" | "0.10%/flip (0.20% effective RT)" |
+
+No gate conclusion changed.
+
+---
+
+## Stage 5 — Reporting Integrity
+
+**Date:** 2026-08-18
+
+**Scope:** Assert no number in any FINDINGS.md is hand-written; every figure must trace to the results dict. Cross-check README against every FINDINGS.md — any number appearing in both must match.
+
+### 5.1 FINDINGS.md auto-generation status
+
+Two FINDINGS.md files exist in the repo:
+
+| File | Generator | Auto-generation status |
+|---|---|---|
+| `FINDINGS.md` (root) | `src/execution_study.py` (FINDINGS.md writer, line ~1728) | Auto-generated. All key metrics (Sharpe deltas, DD gaps, sub-period win counts) produced via f-strings from the `results` dict. |
+| `results/lowfreq/FINDINGS.md` | `src/lowfreq_carry_momentum.py::_write_findings` | Auto-generated. Function docstring states "all numbers from results dict -- no hand-written numeric claims." |
+
+No other FINDINGS.md files exist. trend_futures, bond_trend, xgb_walkforward, crypto_funding, pairs_walkforward_d1, and DRL do not produce a FINDINGS.md — README is the primary published record for those studies.
+
+### 5.2 Findings
+
+**S5-1 — Exp 4b near-miss caveats were hand-written in FINDINGS.md (CRITICAL)**
+
+The committed FINDINGS.md (before Phase 2 re-run) contained this text:
+
+> `**PASSES (near-miss)**. Sharpe delta = +0.298; DD gap (fc-back) = +1.70 pp; sub-period wins 2/3. Sub-period 1 delta = +0.157, clearing the 0.150 gate by 0.007 (4.8% of threshold). Verdict is sensitive to small data changes: pre-gap-masking SP1 delta was +0.145...`
+
+The execution_study.py FINDINGS.md writer at the time only generated:
+
+> `**PASSES**. Sharpe delta = +0.298; DD gap (fc-back) = +1.70 pp; sub-period wins 2/3.`
+
+The near-miss detail was hand-written directly into FINDINGS.md and not present in the generating code. The Phase 2 re-run silently erased it.
+
+**Fix:** Added `sp_winning_deltas` (list of Sharpe deltas for passing sub-periods) to the `exp4b_exposure_matched` return dict. The FINDINGS.md writer now computes the minimum winning delta, determines whether it is within 10% of the gate (near-miss threshold), and auto-generates the near-miss margin text including the historical pre-gap-masking context (which is a fixed research note, not a current computation). Near-miss text now appears in both the summary table row and the rule-out bullet if `_e4b_near_miss` is True. No gate verdict changed.
+
+**Published numbers affected:** None. The SP1 delta = +0.157 and margin 4.8% are now auto-generated from the results dict.
+
+---
+
+**S5-2 — Exp 4b README verdict was stale (CRITICAL)**
+
+README line 217 stated:
+
+> `Exp 4b: exposure-matched sizing fails sub-period gate (1/3 periods)`
+
+FINDINGS.md (auto-generated) stated:
+
+> `**PASSES** (near-miss). ... sub-period wins 2/3.`
+
+The README contained the pre-gap-masking result. The Stage 1 data cleaning (removing 200 contaminated bars from NZDCAD + US500) shifted SP1 delta from +0.145 to +0.157, flipping the verdict from FAIL to PASS. The README was never updated.
+
+**Fix:** Updated README line 217 to match the current FINDINGS.md verdict:
+
+> `Exp 4b: exposure-matched sizing PASSES (near-miss) — Sharpe delta +0.298, sub-period wins 2/3; SP1 delta +0.157 clears gate 0.150 by 0.007 (4.8% margin; treat with caution).`
+
+**Published numbers affected:** The gate verdict in the public-facing summary table was wrong (FAIL → PASS). This is the strongest finding of Stage 5 — a verdict flip that survived from before the Stage 1 data cleaning.
+
+---
+
+### 5.3 Cross-check: README vs FINDINGS.md
+
+All numbers that appear in both README and a FINDINGS.md:
+
+| Number | README | FINDINGS.md | Match |
+|---|---|---|---|
+| Exec study break-even | 0.6 pip | 0.6 pips | ✓ |
+| Exec study Exp 1 pairs | 2/15 | 2/15 | ✓ |
+| Exp 4b Sharpe delta | +0.298 | +0.298 | ✓ |
+| Exp 4b SP1 delta | +0.157 | +0.157 | ✓ (after fix) |
+| Carry gross Sharpe | +0.415 | +0.415 | ✓ |
+| Carry net Sharpe | +0.406 | +0.406 | ✓ |
+| Carry break-even | 25.0 bps/leg | 25.0 bps | ✓ |
+| Carry skew | −1.08 | −1.077 | ✓ (2 dp rounding) |
+| Carry worst month | −17.4% | −17.4% | ✓ |
+| Momentum gross Sharpe | −0.111 | −0.111 | ✓ |
+| Momentum net Sharpe | −0.143 | −0.143 | ✓ |
+| Exp 4b verdict (before fix) | FAILS | PASSES | **✗ FIXED (S5-2)** |
+
+One mismatch found and corrected (S5-2). All other numbers consistent.
+
+### 5.4 Permanent tests
+
+`tests/test_reporting_integrity.py` (9 tests, all pass):
+
+- `TestWriterUsesResultsDict` (3 tests): assert execution_study FINDINGS.md writer references `e4b_delta_s`, `sp_winning_deltas` variables; assert lowfreq `_write_findings` documents all-from-results-dict.
+- `TestReadmeFindingsConsistency` (4 tests): parse and compare carry gross/net Sharpe, carry break-even, and exec break-even between README and FINDINGS.md — fails loudly if they diverge.
+- `TestVerdictConsistency` (2 tests): assert README Exp 4b verdict matches FINDINGS.md verdict; assert near-miss margin text is present when FINDINGS.md reports a near-miss pass.
+
+### Stage 5 Summary
+
+| Item | Finding | Fixed |
+|---|---|---|
+| FINDINGS.md auto-generation | Both files auto-generated by code — no hand-written metrics at time of audit | ✓ |
+| Near-miss caveats in FINDINGS.md | Were hand-written; erased by re-run | ✓ — now auto-generated from `sp_winning_deltas` |
+| README Exp 4b verdict | Stale FAIL from pre-gap-masking era | ✓ — updated to PASSES (near-miss) |
+| All other README/FINDINGS cross-checks | No mismatches | — |

@@ -1513,6 +1513,8 @@ def exp4b_exposure_matched(all_data: list, vol_forecasts: dict) -> dict:
 
     # Sub-period gate: Sharpe delta >= GATE_E4B_DELTA AND DD within tolerance
     sp_wins = 0
+    sp_sh_deltas: dict[str, float] = {}
+    sp_winning_deltas: list[float] = []
     for sp_name, _, _ in sub_periods:
         fc_sh  = next((r["sharpe"] for r in sub_results
                        if r["sub_period"] == sp_name and r["regime"] == "vol_forecast"),
@@ -1526,12 +1528,14 @@ def exp4b_exposure_matched(all_data: list, vol_forecasts: dict) -> dict:
         bk_mdd = next((r["max_dd"] for r in sub_results
                        if r["sub_period"] == sp_name and r["regime"] == "backward_rv21"),
                       np.nan)
-        sp_sh_ok = (np.isfinite(fc_sh) and np.isfinite(bk_sh)
-                    and (fc_sh - bk_sh) >= GATE_E4B_DELTA)
+        sp_delta = fc_sh - bk_sh if (np.isfinite(fc_sh) and np.isfinite(bk_sh)) else np.nan
+        sp_sh_deltas[sp_name] = sp_delta
+        sp_sh_ok = np.isfinite(sp_delta) and sp_delta >= GATE_E4B_DELTA
         sp_dd_ok = (np.isfinite(fc_mdd) and np.isfinite(bk_mdd)
                     and (fc_mdd - bk_mdd) >= -GATE_E4B_DD_TOL)
         if sp_sh_ok and sp_dd_ok:
             sp_wins += 1
+            sp_winning_deltas.append(sp_delta)
 
     print(f"\n  Sub-periods passing both gate criteria: {sp_wins}/3")
 
@@ -1542,13 +1546,15 @@ def exp4b_exposure_matched(all_data: list, vol_forecasts: dict) -> dict:
     pd.DataFrame(sub_results).to_csv(
         os.path.join(OUT_DIR, "exp4b_matched.csv"), index=False)
     return {
-        "passed":       passed,
-        "sh_delta":     sh_delta,
-        "dd_within_tol": dd_within_tol,
-        "mdd_fc":       mdd_fc,
-        "mdd_back":     mdd_back,
-        "sp_wins":      sp_wins,
-        "full_results": full_results,
+        "passed":            passed,
+        "sh_delta":          sh_delta,
+        "dd_within_tol":     dd_within_tol,
+        "mdd_fc":            mdd_fc,
+        "mdd_back":          mdd_back,
+        "sp_wins":           sp_wins,
+        "sp_sh_deltas":      sp_sh_deltas,
+        "sp_winning_deltas": sp_winning_deltas,
+        "full_results":      full_results,
     }
 
 
@@ -1761,6 +1767,23 @@ def _write_findings(results: dict) -> None:
                        and np.isfinite(e4b.get("mdd_back", float("nan")))
                     else "n/a")
     e4b_sp_s     = str(e4b.get("sp_wins", 0))
+    _e4b_sp_deltas = e4b.get("sp_sh_deltas", {})
+    _e4b_winning = e4b.get("sp_winning_deltas", [])
+    _e4b_min_sp_delta = min(_e4b_winning) if _e4b_winning else float("nan")
+    _e4b_near_miss = (
+        np.isfinite(_e4b_min_sp_delta)
+        and (_e4b_min_sp_delta - GATE_E4B_DELTA) / GATE_E4B_DELTA < 0.10
+    )
+    _e4b_min_sp_name = (
+        min(
+            (k for k, v in _e4b_sp_deltas.items() if np.isclose(v, _e4b_min_sp_delta, atol=1e-6)),
+            default="SP?"
+        ) if np.isfinite(_e4b_min_sp_delta) else "SP?"
+    )
+    _e4b_margin_pct = (
+        f"{(_e4b_min_sp_delta - GATE_E4B_DELTA) / GATE_E4B_DELTA * 100:.1f}"
+        if np.isfinite(_e4b_min_sp_delta) else "?"
+    )
     if e4.get("ctrl_ruins"):
         e4_dd_s = "INCONCLUSIVE (control arm ruins)"
     elif e4.get("dd_inconclusive"):
@@ -1814,8 +1837,14 @@ def _write_findings(results: dict) -> None:
          f"mean exposure = 1.0 before MAX_SCALE clip; sub-periods: full OOS thirds "
          f"| Sharpe delta >= {GATE_E4B_DELTA}, DD no worse by > {GATE_E4B_DD_TOL} pp, "
          f"full sample + >=2/3 sub-periods "
-         f"| {yn(e4b['passed'])}. Sharpe delta = {e4b_delta_s}; "
-         f"DD gap (fc-back) = {e4b_dd_gap_s}; sub-period wins {e4b_sp_s}/3. |"),
+         f"| {yn(e4b['passed'])}{' (near-miss)' if _e4b_near_miss else ''}. "
+         f"Sharpe delta = {e4b_delta_s}; "
+         f"DD gap (fc-back) = {e4b_dd_gap_s}; sub-period wins {e4b_sp_s}/3."
+         + (f" {_e4b_min_sp_name} delta = {_e4b_min_sp_delta:+.3f}, clearing "
+            f"the {GATE_E4B_DELTA} gate by {_e4b_min_sp_delta - GATE_E4B_DELTA:+.3f} "
+            f"({_e4b_margin_pct}% of threshold). Verdict is sensitive to small data "
+            f"changes." if _e4b_near_miss else "")
+         + " |"),
         (f"| **Exp 5 -- Vol regime conditioning** | Directional signal split by "
          f"XGB RV forecast tercile; fleet + per-pair Sharpe "
          f"| Net Sharpe > {GATE_E5_SHARPE} in >=1 tercile, >={GATE_E3_MIN_TRADES} trades, "
@@ -1947,8 +1976,11 @@ def _write_findings(results: dict) -> None:
 
     # Exp 4b
     if e4b.get("passed"):
-        rule_outs.append(
-            f"**Exposure-matched forecast sizing passes all gate criteria (Exp 4b).**"
+        _e4b_pass_intro = (
+            f"**Exposure-matched forecast sizing passes gate criteria (Exp 4b) "
+            f"{'-- near-miss, treat with caution' if _e4b_near_miss else '(all criteria)'}.**"
+        )
+        _e4b_pass_body = (
             f" When both sizing arms are normalised to mean exposure 1.0 per instrument "
             f"before the MAX_SCALE clip, vol-forecast sizing beats backward-RV21 on "
             f"Sharpe (delta = {e4b_delta_s}) and DD gap is within tolerance "
@@ -1956,6 +1988,17 @@ def _write_findings(results: dict) -> None:
             f"failure was a leverage normalisation artifact. Note: this normalisation "
             f"uses full-sample OOS means and is diagnostic -- not a tradeable rule."
         )
+        _e4b_near_miss_note = (
+            f" **The pass is fragile:** {_e4b_min_sp_name} cleared the "
+            f"{GATE_E4B_DELTA} Sharpe-delta gate by {_e4b_min_sp_delta - GATE_E4B_DELTA:+.3f} "
+            f"({_e4b_margin_pct}% of threshold). In the Stage 1 audit, removing "
+            f"200 contaminated bars (NZDCAD + US500 gap masking) shifted "
+            f"{_e4b_min_sp_name} by +0.012 across the threshold -- the pre-gap-masking "
+            f"value was +0.145, which missed the gate by 0.005. A gate cleared by "
+            f"{_e4b_min_sp_delta - GATE_E4B_DELTA:+.3f} on a diagnostic experiment "
+            f"is not a robust finding."
+        ) if _e4b_near_miss else ""
+        rule_outs.append(_e4b_pass_intro + _e4b_pass_body + _e4b_near_miss_note)
     else:
         e4b_sh_ok = (np.isfinite(e4b.get("sh_delta", float("nan")))
                      and e4b.get("sh_delta", float("nan")) >= GATE_E4B_DELTA)
