@@ -287,8 +287,22 @@ def _backtest_scaled(
     sigs:   np.ndarray,
     scale:  np.ndarray,
     spread_log: float,
+    avg_close: float | None = None,
 ) -> tuple:
-    """Vol-scaled backtest. Position = clip(sig x scale, -MAX_SCALE, MAX_SCALE)."""
+    """Vol-scaled backtest. Position = clip(sig x scale, -MAX_SCALE, MAX_SCALE).
+
+    spread_log must be built from PIPS_PER_SIDE (half the round-trip pip cost).
+    Pass avg_close to activate the Bug #14 guard: asserts spread_log implies
+    PIPS_PER_SIDE pips/side, not BASELINE_PIPS_RT (which would double-count cost).
+    """
+    if avg_close is not None:
+        pip_sz = _pip_size(avg_close)
+        implied_pips_side = spread_log * avg_close / pip_sz
+        assert abs(implied_pips_side - PIPS_PER_SIDE) / PIPS_PER_SIDE < 0.05, (
+            f"Bug #14 guard: _backtest_scaled spread_log implies "
+            f"{implied_pips_side:.4f} pips/side, expected PIPS_PER_SIDE={PIPS_PER_SIDE}. "
+            f"spread_log must be built from PIPS_PER_SIDE, not BASELINE_PIPS_RT."
+        )
     lr = np.log(closes[1:] / (closes[:-1] + 1e-12))
     n = min(len(lr), len(sigs), len(scale))
     gross, net = np.empty(n), np.empty(n)
