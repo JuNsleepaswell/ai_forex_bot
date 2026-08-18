@@ -1159,6 +1159,16 @@ def exp4_vol_sizing(all_data: list, vol_forecasts: dict) -> dict:
             "timestamps -- an off-by-one shift would introduce lookahead"
         )
 
+        # Cost assertion: spread_log must be built from PIPS_PER_SIDE (not BASELINE_PIPS_RT).
+        # Same guard as _backtest Bug #10 and _backtest_scaled Bug #14.
+        _e4_pip_sz  = _pip_size(ood["avg_close"])
+        _e4_implied = ood["spread_log"] * ood["avg_close"] / _e4_pip_sz
+        assert abs(_e4_implied - PIPS_PER_SIDE) / PIPS_PER_SIDE < 0.05, (
+            f"[{ticker}] Exp 4 cost: spread_log implies {_e4_implied:.4f} pips/side, "
+            f"expected PIPS_PER_SIDE={PIPS_PER_SIDE}. "
+            f"spread_log must be built from PIPS_PER_SIDE, not BASELINE_PIPS_RT."
+        )
+
         mean_proba      = probas.mean(axis=1)
         sigs            = _proba_to_sigs(mean_proba)
         ts_aligned      = timestamps[valid_align]
@@ -1392,6 +1402,15 @@ def exp4b_exposure_matched(all_data: list, vol_forecasts: dict) -> dict:
             f"[{ticker}] E4b: timestamp mismatch -- lookahead risk"
         )
 
+        # Cost assertion: same guard as Exp 4, _backtest Bug #10, _backtest_scaled Bug #14.
+        _e4b_pip_sz  = _pip_size(ood["avg_close"])
+        _e4b_implied = ood["spread_log"] * ood["avg_close"] / _e4b_pip_sz
+        assert abs(_e4b_implied - PIPS_PER_SIDE) / PIPS_PER_SIDE < 0.05, (
+            f"[{ticker}] Exp 4b cost: spread_log implies {_e4b_implied:.4f} pips/side, "
+            f"expected PIPS_PER_SIDE={PIPS_PER_SIDE}. "
+            f"spread_log must be built from PIPS_PER_SIDE, not BASELINE_PIPS_RT."
+        )
+
         mean_proba      = probas.mean(axis=1)
         sigs            = _proba_to_sigs(mean_proba)
         ts_aligned      = timestamps[valid_align]
@@ -1580,6 +1599,15 @@ def exp5_vol_regime(all_data: list, vol_forecasts: dict) -> dict:
         assert np.all(_fc_ts5 == _bar_ts5), (
             f"[{ticker}] E5: vol forecast timestamps do not exactly match bar "
             "timestamps -- an off-by-one shift would introduce lookahead"
+        )
+
+        # Cost assertion: same guard as Exp 4, _backtest Bug #10, _backtest_scaled Bug #14.
+        _e5_pip_sz  = _pip_size(ood["avg_close"])
+        _e5_implied = ood["spread_log"] * ood["avg_close"] / _e5_pip_sz
+        assert abs(_e5_implied - PIPS_PER_SIDE) / PIPS_PER_SIDE < 0.05, (
+            f"[{ticker}] Exp 5 cost: spread_log implies {_e5_implied:.4f} pips/side, "
+            f"expected PIPS_PER_SIDE={PIPS_PER_SIDE}. "
+            f"spread_log must be built from PIPS_PER_SIDE, not BASELINE_PIPS_RT."
         )
 
         vol_fc_aligned = vf["vol_fc"][align[valid_align]]

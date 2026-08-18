@@ -40,7 +40,7 @@ TNX_TICKER   = "^TNX"
 START_DATE   = "2004-01-01"
 CACHE_DIR    = os.path.join("data", "futures")
 
-COST_RT      = 0.0010   # 0.10% round-trip, same as trend_futures
+COST_RT      = 0.0010   # 0.10% per flip = 0.20% effective RT (entry + exit = 2 flips)
 FALLING      = ("2004-01-01", "2021-12-31")   # 18 years of falling/low rates
 RISING       = ("2022-01-01", "2024-12-31")   # hiking cycle
 
@@ -171,7 +171,7 @@ def _pct(v, w=6):
 def main() -> None:
     print("=" * 76)
     print("BOND TREND TEST — SKILL vs DURATION EXPOSURE")
-    print(f"Ensemble signal, {COST_RT*100:.2f}% round-trip cost")
+    print(f"Ensemble signal, {COST_RT*100:.2f}% per flip ({COST_RT*2*100:.2f}% effective RT)")
     print(f"Falling rates: {FALLING[0]} to {FALLING[1]}")
     print(f"Rising rates:  {RISING[0]} to {RISING[1]}")
     print("=" * 76)
@@ -230,7 +230,7 @@ def main() -> None:
     print("\n" + "=" * 76)
     print("TEST 1 — TREND vs BUY-AND-HOLD")
     print("  B&H: always long, vol-targeted (same sizing), no trading cost.")
-    print("  Trend: ensemble signal, 0.10% round-trip.")
+    print("  Trend: ensemble signal, 0.10%/flip (0.20% effective RT).")
     print("  If trend ≈ B&H, the system adds no timing value over passive exposure.")
     print("=" * 76)
     print(f"\n  {'Ticker':<6}  {'Start':>7}  {'Trend Net':>10}  {'B&H Net':>8}  {'Δ':>8}  {'Beats?':>7}")

@@ -6,7 +6,8 @@ Cross-asset trend following on ETF proxies, tested on free yfinance data.
 Signals:  MA 50/200 crossover | 252-day TS momentum | ensemble (sign of average)
 Sizing:   rolling-21d vol-targeted, 15% annual per instrument, capped at 3×
           (v2 finding: sophisticated vol forecasts add ~nothing over rolling vol)
-Costs:    0.10% and 0.20% round-trip per signal flip (ETF spread + commission)
+Costs:    0.10% and 0.20% per flip (each flip = entry or exit; a complete round-trip
+          entry+exit fires two flips, so effective RT cost = 0.20% and 0.40%)
 Universe: ~26 ETFs across 5 asset classes, ~20 years (yfinance, START_DATE=2004-01-01)
 Cache:    data/futures/<TICKER>.csv — reruns skip download
 
@@ -57,8 +58,8 @@ MOM_PERIOD  = 252
 VOL_WINDOW  = 21
 TARGET_VOL  = 0.15      # 15% annual vol target per instrument
 MAX_SCALE   = 3.0       # cap on leverage multiplier
-COST_LOW    = 0.0010    # 0.10% round-trip
-COST_HIGH   = 0.0020    # 0.20% round-trip
+COST_LOW    = 0.0010    # 0.10% per flip = 0.20% effective RT (entry + exit = 2 flips)
+COST_HIGH   = 0.0020    # 0.20% per flip = 0.40% effective RT
 START_DATE  = "2004-01-01"
 CACHE_DIR   = os.path.join("data", "futures")
 RESULTS_DIR = "results"

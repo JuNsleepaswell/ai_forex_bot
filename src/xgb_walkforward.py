@@ -45,7 +45,7 @@ FORWARD_BARS    = 4
 LONG_THRESHOLD  = 0.58
 SHORT_THRESHOLD = 0.58
 MIN_HOLD        = 0
-SPREAD_COST     = 0.00018         # 1.8 pips baseline
+SPREAD_COST     = 0.00018         # ~3.6 pip effective RT (charged per flip; 2 flips per round trip)
 N_RANDOM_RUNS   = 30
 
 HOLD_HORIZONS  = [1, 2, 4, 8, 12, 24]   # bars for decay analysis

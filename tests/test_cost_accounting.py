@@ -7,7 +7,8 @@ live (not gated on a flag).
 
 Bug #10 pattern: cost charged at RT rate instead of per-side rate.
   _backtest in execution_study.py has a live assertion.
-  _backtest_scaled in execution_study.py does NOT (Bug #14).
+  _backtest_scaled in execution_study.py has assertion (Bug #14 fixed).
+  exp4_vol_sizing, exp4b_exposure_matched, exp5_vol_regime each have the assertion.
   _backtest in lowfreq_carry_momentum.py has the assertion.
 
 Also verifies the carry income path added for Bug #12 fix:
@@ -103,6 +104,34 @@ class TestExecutionStudyCostAssertions:
         assert "spread_log" in body, (
             "spread_log absent from _backtest. "
             "Cost accounting structure has changed unexpectedly."
+        )
+
+
+class TestInlineLoopCostAssertions:
+    """
+    Exp 4, 4b, and 5 each contain inline P&L loops with no named backtest function.
+    Stage 4 found these were unguarded — the same Bug #10 shape as the original
+    _backtest_scaled gap.  Each function must now contain a cost assertion verifying
+    spread_log implies PIPS_PER_SIDE pips/side.
+    """
+
+    def test_exp4_has_cost_assertion(self):
+        body = _get_function_body(EXEC_PATH, "exp4_vol_sizing")
+        assert "assert" in body and "PIPS_PER_SIDE" in body, (
+            "exp4_vol_sizing inline P&L loop missing cost assertion. "
+            "spread_log must be verified to imply PIPS_PER_SIDE pips/side."
+        )
+
+    def test_exp4b_has_cost_assertion(self):
+        body = _get_function_body(EXEC_PATH, "exp4b_exposure_matched")
+        assert "assert" in body and "PIPS_PER_SIDE" in body, (
+            "exp4b_exposure_matched inline P&L loop missing cost assertion."
+        )
+
+    def test_exp5_has_cost_assertion(self):
+        body = _get_function_body(EXEC_PATH, "exp5_vol_regime")
+        assert "assert" in body and "PIPS_PER_SIDE" in body, (
+            "exp5_vol_regime inline P&L loop missing cost assertion."
         )
 
 
