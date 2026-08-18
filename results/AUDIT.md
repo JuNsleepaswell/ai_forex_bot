@@ -363,7 +363,20 @@ Gap masking fired on two pairs:
 | Exp 5 fleet Sharpe (best tercile) | −0.217 | −0.358 | −0.141 | The contaminated US500 gap-return bars had been inflating T3 (high-vol) Sharpe; removal degrades it. Gate >0.4 still missed by >0.75. FAIL unchanged |
 | All other tracked metrics | — | — | <0.01 | No gate impact |
 
-**Gate verdicts: all unchanged.** Exp 1–3, Exp 4, Exp 5 FAIL. Exp 4b PASSES.
+**Gate verdicts: Exp 4b changed from FAIL to PASS. All others unchanged.**
+
+| Experiment | Pre-masking | Post-masking |
+|---|---|---|
+| Exp 1 | FAIL | FAIL |
+| Exp 2 | FAIL | FAIL |
+| Exp 3 | FAIL | FAIL |
+| Exp 4 | FAIL | FAIL |
+| **Exp 4b** | **FAIL** (SP1 delta=+0.145, gate=0.150, miss=0.005) | **PASS** (SP1 delta=+0.157, gate=0.150, margin=0.007) |
+| Exp 5 | FAIL | FAIL |
+
+**Exp 4b verdict change — near-miss pass, not a finding.**
+
+Sub-period 1's Sharpe delta moved from +0.145 (−0.005 below gate, FAIL) to +0.157 (+0.007 above gate, PASS) after removing 200 contaminated bars. The margin is 0.007 on a 0.150 threshold (4.8%). A gate cleared by 4.8% of its value, triggered by a data cleaning step rather than a stronger signal, is not a robust finding. FINDINGS.md and this section label it a near-miss pass. The diagnostic label on Exp 4b (explicitly not tradeable) stands.
 
 The Exp 5 movement (−0.14) confirms that the +4.44% gap return had been sorted into the high-vol tercile and artificially boosted that tercile's Sharpe. Removing 50 bars from US500 fold 67 degrades the T3 metric by 0.14 — a real effect, not noise. Gate verdict does not change.
 

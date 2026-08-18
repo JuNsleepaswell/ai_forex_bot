@@ -7,10 +7,11 @@ Usage:
 
 Reads results/snapshot.json (committed values from last verified run) and
 re-extracts the same metrics from current output files. Prints any changed
-values. Does NOT assert — a changed number is surfaced for review, not treated
-as a build failure.
+values.
 
-Exit code 0 always. The output is informational.
+Exit code 1 if ANY key in the snapshot is MISSING from current output.
+Exit code 0 if all keys resolve (some may have changed values — those are
+printed for review, not treated as failures).
 """
 
 import json
@@ -50,12 +51,12 @@ def _extract_execution_study():
     exp2_path = os.path.join(base, "exp2_cost_sweep.csv")
     if os.path.exists(exp2_path):
         df = pd.read_csv(exp2_path)
-        # Break-even = cost where med_sharpe crosses gate of 0.4
         above = df[df["med_sharpe"] >= 0.4]
         below = df[df["med_sharpe"] < 0.4]
         if not above.empty and not below.empty:
             a, b = above.iloc[-1], below.iloc[0]
-            be = a["cost_pips"] + (b["cost_pips"] - a["cost_pips"]) * (0.4 - a["med_sharpe"]) / (b["med_sharpe"] - a["med_sharpe"])
+            be = a["cost_pips"] + (b["cost_pips"] - a["cost_pips"]) * (
+                0.4 - a["med_sharpe"]) / (b["med_sharpe"] - a["med_sharpe"])
             out["exp2_break_even_pips"] = round(be, 4)
         at_06 = df[df["cost_pips"] == 0.6]["med_sharpe"].values
         at_18 = df[df["cost_pips"] == 1.8]["med_sharpe"].values
@@ -76,24 +77,57 @@ def _extract_execution_study():
         fleet_sharpes = df[sharpe_cols].mean()
         out["exp5_best_tercile_fleet_sharpe"] = round(fleet_sharpes.max(), 3)
 
+    # Gate counts — extracted from FINDINGS.md table
+    findings_path = os.path.join(REPO, "FINDINGS.md")
+    if os.path.exists(findings_path):
+        with open(findings_path, encoding="utf-8") as f:
+            text = f.read()
+        # Count PASSES and FAILS in the markdown table rows (| ... | **PASSES** | or **FAILS**)
+        table_rows = [ln for ln in text.splitlines()
+                      if ln.startswith("|") and "**Exp" in ln]
+        n_pass = sum(1 for ln in table_rows if "**PASSES" in ln)
+        n_fail = sum(1 for ln in table_rows if "**FAILS" in ln)
+        if table_rows:
+            out["experiments_passing_gate"] = n_pass
+            out["experiments_failing_gate"] = n_fail
+
     return out
 
 
 def _extract_vol_forecast():
-    out_path = os.path.join(REPO, "results", "vol_v3_output_EURUSD_GBPUSD_XAUUSD.txt")
+    out_path = os.path.join(REPO, "results",
+                            "vol_v3_output_EURUSD_GBPUSD_XAUUSD.txt")
     if not os.path.exists(out_path):
         return {}
     with open(out_path, encoding="utf-8") as f:
-        text = f.read()
+        lines = f.readlines()
+
     out = {}
-    for ticker in ["EURUSD", "GBPUSD", "XAUUSD"]:
-        m = re.search(rf"{ticker}\s+XGB_raw.*?XGB_log Sp\s+([+-]?\d+\.\d+)", text)
+    current_ticker = None
+    for line in lines:
+        # Detect ticker section header e.g. "[EURUSD]  99376 bars"
+        m = re.match(r"\[([A-Z0-9]+)\]\s+\d+", line)
         if m:
-            out[f"{ticker.lower()}_spearman"] = float(m.group(1))
-    if "OVERALL GATE: PASSES" in text:
+            current_ticker = m.group(1)
+        # Detect "XGB log target  [*]  +R²  +Spearman  RMSE"
+        m2 = re.match(
+            r"\s+XGB log target\s+\[\*\]\s+([+-]?\d+\.\d+)\s+([+-]?\d+\.\d+)",
+            line)
+        if m2 and current_ticker:
+            sp = float(m2.group(2))
+            out[f"{current_ticker.lower()}_spearman"] = sp
+
+    joined = "".join(lines)
+    if "OVERALL GATE: PASSES" in joined:
         out["gate"] = "PASSES"
-    elif "OVERALL GATE: FAILS" in text:
+    elif "OVERALL GATE: FAILS" in joined:
         out["gate"] = "FAILS"
+
+    # Near-miss flag: is XAUUSD Spearman within 0.01 of the 0.30 gate?
+    # (XAUUSD scored 0.444 in the committed run → False)
+    if "xauusd_spearman" in out:
+        out["xauusd_spearman_near_miss"] = bool(out["xauusd_spearman"] < 0.31)
+
     return out
 
 
@@ -111,7 +145,9 @@ def _extract_study9():
     m = re.search(r"Carry break-even: ([\d.]+) bps", text)
     if m:
         out["carry_break_even_bps"] = float(m.group(1))
-    m = re.search(r"Gross Sharpe ([+-]?[\d.]+); net Sharpe ([+-]?[\d.]+); sub-period wins 1/3", text)
+    m = re.search(
+        r"Gross Sharpe ([+-]?[\d.]+); net Sharpe ([+-]?[\d.]+); sub-period wins 1/3",
+        text)
     if m:
         out["momentum_gross_sharpe"] = float(m.group(1))
         out["momentum_net_sharpe"] = float(m.group(2))
@@ -123,36 +159,61 @@ def _extract_study9():
 # ---------------------------------------------------------------------------
 
 def _diff(label, snap_vals, current_vals, tol=0.001):
+    missing = []
     changed = []
     for key, snap_v in snap_vals.items():
-        if key.startswith("_") or key == "tickers" or not isinstance(snap_v, (int, float)):
+        if key.startswith("_") or key == "tickers":
+            continue
+        if not isinstance(snap_v, (int, float)):
             continue
         cur_v = current_vals.get(key)
         if cur_v is None:
-            changed.append(f"  {key}: snapshot={snap_v!r}  current=MISSING")
-        elif abs(cur_v - snap_v) > tol:
-            changed.append(f"  {key}: snapshot={snap_v!r}  current={cur_v!r}  delta={cur_v - snap_v:+.4f}")
-    if changed:
-        print(f"\n[CHANGED] {label}")
-        for line in changed:
+            missing.append(f"  {key}: snapshot={snap_v!r}  current=MISSING")
+        elif abs(float(cur_v) - float(snap_v)) > tol:
+            changed.append(
+                f"  {key}: snapshot={snap_v!r}  current={cur_v!r}"
+                f"  delta={float(cur_v) - float(snap_v):+.4f}"
+            )
+    if missing or changed:
+        print(f"\n[{'MISSING' if missing else 'CHANGED'}] {label}")
+        for line in missing + changed:
             print(line)
     else:
         print(f"[OK]      {label}")
+    return missing
 
 
 def main():
     if not os.path.exists(SNAPSHOT_PATH):
-        print(f"ERROR: {SNAPSHOT_PATH} not found. Cannot diff.", file=sys.stderr)
-        sys.exit(0)
+        print(f"ERROR: {SNAPSHOT_PATH} not found.", file=sys.stderr)
+        sys.exit(1)
 
     snap = _load_snapshot()
-    print(f"Snapshot dated {snap.get('_last_verified', 'unknown')}. Comparing against current output files.\n")
+    print(f"Snapshot dated {snap.get('_last_verified', 'unknown')}."
+          f" Comparing against current output files.\n")
 
-    _diff("execution_study", snap.get("execution_study", {}), _extract_execution_study())
-    _diff("vol_forecast",    snap.get("vol_forecast", {}),    _extract_vol_forecast())
-    _diff("study9_lowfreq", snap.get("study9_lowfreq", {}),  _extract_study9())
+    all_missing = []
+    all_missing += _diff("execution_study",
+                         snap.get("execution_study", {}),
+                         _extract_execution_study())
+    all_missing += _diff("vol_forecast",
+                         snap.get("vol_forecast", {}),
+                         _extract_vol_forecast())
+    all_missing += _diff("study9_lowfreq",
+                         snap.get("study9_lowfreq", {}),
+                         _extract_study9())
 
-    print("\nDone. Changed values above require review — they are not automatic failures.")
+    print("\nDone.")
+    if all_missing:
+        print("\nERROR: the following snapshot keys could not be resolved from"
+              " current outputs.\nA missing extractor makes a genuinely"
+              " vanished metric indistinguishable from one never implemented.")
+        for line in all_missing:
+            print(line)
+        sys.exit(1)
+    else:
+        print("All snapshot keys resolved. Changed values above require review"
+              " — they are not automatic failures.")
 
 
 if __name__ == "__main__":
