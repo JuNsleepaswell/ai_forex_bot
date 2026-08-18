@@ -1988,6 +1988,11 @@ def _write_findings(results: dict) -> None:
             f"failure was a leverage normalisation artifact. Note: this normalisation "
             f"uses full-sample OOS means and is diagnostic -- not a tradeable rule."
         )
+        # HISTORICAL NOTE (fixed string, not live computation): the "+0.012 shift"
+        # and "+0.145 pre-masking" figures describe the specific gap-masking run
+        # from Stage 1 audit (config hash c03736ca, 2026-08-18).  If sp_winning_deltas
+        # changes in a future run (e.g. new data or config change), update these
+        # literals to match the new before/after values.
         _e4b_near_miss_note = (
             f" **The pass is fragile:** {_e4b_min_sp_name} cleared the "
             f"{GATE_E4B_DELTA} Sharpe-delta gate by {_e4b_min_sp_delta - GATE_E4B_DELTA:+.3f} "
