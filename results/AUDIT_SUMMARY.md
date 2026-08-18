@@ -22,7 +22,7 @@ Five audit stages, covering the full pipeline from raw data to published numbers
 
 ## Bugs Found and Fixed
 
-14 bugs discovered. All produced materially wrong results before the fix.
+15 bugs discovered. All produced materially wrong results before the fix.
 
 | Bug | Severity | Published number affected | Direction of error |
 |---|---|---|---|
@@ -40,6 +40,7 @@ Five audit stages, covering the full pipeline from raw data to published numbers
 | #12 — Carry income omitted from portfolio returns | High | Study 9 carry gross Sharpe: −0.066 → +0.415 | Severely deflated |
 | #13 — vol_forecast DEFAULT_TICKERS mismatch | Low | README Spearman range: 0.46–0.60 → 0.44–0.60 | Overstated (XAUUSD was 0.444 not 0.46) |
 | #14 — `_backtest_scaled` lacked cost assertion | Low | None (dead code) | Forward guard |
+| #15 — Study 9 data-gap disclosure and saturated universe undisclosed | Medium | January 2026 recovery claim qualified; drop-out dates corrected | Recovery is specific to degenerate-universe tail |
 
 ---
 

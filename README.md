@@ -30,7 +30,7 @@ This is the cleanest result in the pipeline: passes all pre-committed gates, hol
 
 Net Sharpe +0.406, annualised log-return +4.68%, break-even 25.0 bps/leg against 1–3 bps real cost. The premium is real and tolerates transaction costs generously. The problems are the tail and the drawdown duration.
 
-Worst year: **2008, –20.4% simple return**. Max drawdown: **–32.7%**. Longest underwater period: **222 months, July 2007 through December 2025**. The strategy recovered to its June 2007 peak level in January 2026 — an 18.5-year wait.
+Worst year: **2008, –20.4% simple return**. Max drawdown: **–32.7%**. Longest underwater period: **222 months, July 2007 through December 2025**. The strategy recovered to its June 2007 peak level in January 2026 — an 18.5-year wait. **Qualification (Bug #15):** the recovery falls within the period when the portfolio operated at the minimum viable universe of 6 currencies (no flat middle tier; April 2025 onward). Truncating to March 2025 — the last month with a non-degenerate universe — removes the recovery; carry had not reached the June 2007 peak by that date. Net Sharpe in the truncated run is +0.318, above the 0.3 gate. See `results/lowfreq/FINDINGS.md` (Truncation Sensitivity section).
 
 The demeaned test eliminates the premium entirely: demeaned Sharpe –0.000. Subtracting the full-sample mean monthly return and recomputing Sharpe gives approximately zero. The carry premium is passive tail-risk compensation — interest rate differential income that accrues steadily until a crash regime arrives — not a timing signal that can be filtered or improved.
 
@@ -163,6 +163,16 @@ Since Sharpe is well above the gate at low cost, the loop set `breakeven_cost = 
 **Detected:** Stage 4 cost-accounting audit.  
 **Status:** Not yet fixed. `tests/test_cost_accounting.py::TestExecutionStudyCostAssertions::test_backtest_scaled_has_cost_assertion` will fail until resolved.  
 **Cost if undetected:** A future Bug #10-class regression in `_backtest_scaled` would not be caught by any live check.
+
+### 15 — FINDINGS data-gap disclosure stated wrong drop-out dates; saturated portfolio universe undisclosed
+
+**What:** Three issues in one finding.  
+(a) The Data Gap Disclosure in `results/lowfreq/FINDINGS.md` stated CHF was "absent from April 2024 onwards" and NZD "absent from January 2025 onwards." The actual drop-out dates are July 2024 and April 2025 respectively, because `_load_rates` applies `ffill(limit=3)` which forward-fills each series for three months after its last observation. The disclosure described the code's intended behaviour while the code did something different — the same error class as Bug #3.  
+(b) The disclosure did not state that from April 2025 the portfolio operates at the minimum viable universe of 6 currencies (N_LONG=3, N_SHORT=3), with no flat middle tier. At that point the ranking no longer selects a subset — it assigns every remaining currency to a long or short position.  
+(c) The "222 months underwater, recovered January 2026" claim sits entirely within this saturated period. Truncating to March 2025 (the last non-degenerate month) removes the recovery: carry had not reached its June 2007 peak by that date. Net Sharpe in the truncated run is +0.318.  
+**Detected:** Universe-attrition diagnostic (`src/rate_source_diagnostics.py`, `src/carry_universe_sensitivity.py`). Prompted by investigation of CPI series discontinuation for Study 11 planning.  
+**Numbers affected:** The January 2026 recovery claim is qualified, not retracted: it is accurate for the full-sample run but is contingent on the 17 months of saturated-universe trading. Net Sharpe remains above the 0.3 gate in truncated runs (+0.318 at 2025-03, +0.345 at 2024-06). Gate verdict (FAILS due to demeaned Sharpe) is unchanged.  
+**Fix:** Data Gap Disclosure corrected. Truncation sensitivity table added to FINDINGS. Recovery claim in README and FINDINGS qualified. Staleness guard and minimum-universe assertion added to code (see Commit 4 of this finding).
 
 ---
 
