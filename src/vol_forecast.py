@@ -18,7 +18,11 @@ GATE (pre-committed):
 
 Usage:
   python src/vol_forecast.py
-  python src/vol_forecast.py --tickers EURUSD,GBPUSD,XAUUSD
+  python src/vol_forecast.py --tickers AUDUSD,EURUSD,XAUUSD
+
+Published result used --tickers EURUSD,GBPUSD,XAUUSD (non-default).
+Running with defaults gives a different instrument set; AUDUSD scores
+Spearman 0.3013 against a 0.30 gate — a near-miss by 0.001.
 """
 
 import argparse
@@ -36,7 +40,7 @@ warnings.filterwarnings("ignore")
 # Configuration
 # ---------------------------------------------------------------------------
 
-DEFAULT_TICKERS = ["EURUSD", "GBPUSD", "XAUUSD"]
+DEFAULT_TICKERS = ["AUDUSD", "EURUSD", "XAUUSD"]
 TRAIN_HOURS     = 12 * 30 * 24   # ~8 640 bars (12 months)
 TEST_HOURS      =  1 * 30 * 24   # ~  720 bars (1 month)
 PURGE_BARS      = 24

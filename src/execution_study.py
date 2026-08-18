@@ -89,6 +89,37 @@ CANDIDATE_FEATURES = [
 ]
 TIME_FEATS = frozenset(["Hour_Sin", "Hour_Cos", "Day_Sin", "Day_Cos"])
 
+# Bars to mask after a large timestamp gap, per feature.
+# Derived from 02_multiframe_feature_engineering.py:
+#   FracDiff: 4-tap weights → window=4 rows
+#   H1_Norm_Ret_*: normalized by ATR(14); ATR contaminated for 14 bars after gap
+#   H1_Autocorr: rolling(10) autocorr on pct_change(1) → 10+1=11 bars
+#   H1_ZScore_50: rolling(50) mean/std → 50 bars
+#   Vol_Regime / ATR_Relative: ATR(14) + ATR.rolling(168).mean() → 14+168=182 bars
+#   RSI_Velocity: RSI(14) + diff(1) → 14+1=15 bars
+#   Time features: no lookback
+FEATURE_LOOKBACK: dict[str, int] = {
+    "FracDiff_Z":       4,
+    "FracDiff_Close":   4,
+    "H1_Norm_Ret_1":    14,
+    "H1_Norm_Ret_4":    14,
+    "H1_Norm_Ret_12":   14,
+    "Vol_Regime":       182,
+    "H1_Autocorr":      11,
+    "H1_ZScore_50":     50,
+    "Hour_Sin":         0,
+    "Hour_Cos":         0,
+    "Day_Sin":          0,
+    "Day_Cos":          0,
+    "RSI_Velocity":     15,
+    "ATR_Relative":     182,
+}
+
+# Timestamp gap (hours) that triggers post-gap feature masking.
+# Set well below the smallest known large gap (NZDCAD 445h) and above any
+# legitimate weekend/holiday gap (~79h including Christmas weekend).
+GAP_MASK_MIN_H: float = 200.0
+
 OUT_DIR = os.path.join("results", "execution_study")
 
 
@@ -100,7 +131,7 @@ def _config_hash(n_estimators: int, device: str = "cpu") -> str:
     """
     key = (n_estimators, N_SEEDS, PURGE_BARS, FORWARD_BARS,
            LONG_THR, SHORT_THR, TRAIN_HOURS, TEST_HOURS, device,
-           tuple(sorted(CANDIDATE_FEATURES)))
+           tuple(sorted(CANDIDATE_FEATURES)), GAP_MASK_MIN_H)
     return hashlib.md5(str(key).encode()).hexdigest()[:8]
 
 
@@ -137,6 +168,66 @@ def _resolve_features(df: pd.DataFrame) -> list:
         elif f in cols:
             result.append(f)
     return result
+
+
+def _max_feature_lookback(features: list[str]) -> int:
+    """Maximum contamination window (in bars) across the resolved feature set.
+
+    A bar within this many rows of a large timestamp gap has at least one
+    feature whose rolling window spans the gap.  Derived from FEATURE_LOOKBACK.
+    """
+    return max((FEATURE_LOOKBACK.get(f, 0) for f in features), default=0)
+
+
+def _mask_gap_bars(df: pd.DataFrame, min_gap_h: float,
+                   max_lb: int, ticker: str) -> tuple[pd.DataFrame, int]:
+    """Remove rows whose feature windows span a large timestamp gap.
+
+    For every gap > min_gap_h hours in df's DatetimeIndex, drops the
+    max_lb rows immediately following gap resumption.  These rows have
+    rolling features that incorporate pre-gap prices — e.g. H1_ZScore_50
+    looks back 50 bars; if fewer than 50 post-gap bars have accumulated,
+    the mean/std are biased by the pre-gap price regime.
+
+    After dropping, asserts that no resumption row survived.
+
+    Returns (masked_df, n_rows_removed).
+    """
+    if max_lb == 0:
+        return df, 0
+
+    dt_h = df.index.to_series().diff().dt.total_seconds() / 3600
+    gap_positions: list[int] = [
+        i for i, h in enumerate(dt_h.values)
+        if not np.isnan(h) and h > min_gap_h
+    ]
+
+    if not gap_positions:
+        return df, 0
+
+    mask_set: set[int] = set()
+    for pos in gap_positions:
+        for k in range(max_lb):
+            if pos + k < len(df):
+                mask_set.add(pos + k)
+
+    mask_labels = df.index[sorted(mask_set)]
+    masked_df = df.drop(index=mask_labels)
+
+    # Assert: no gap-resumption row survived masking.
+    for pos in gap_positions:
+        end = min(pos + max_lb, len(df))
+        contaminated = set(df.index[pos:end])
+        surviving = contaminated & set(masked_df.index)
+        assert not surviving, (
+            f"[{ticker}] Gap masking incomplete: {len(surviving)} contaminated "
+            f"bars remain after gap at {df.index[pos]}"
+        )
+
+    n = len(mask_set)
+    print(f"  [{ticker}] gap masking: {n} bars removed across "
+          f"{len(gap_positions)} gap(s) (max_lookback={max_lb})")
+    return masked_df, n
 
 
 def _apply_min_hold(raw_sigs: np.ndarray, min_hold: int) -> np.ndarray:
@@ -329,6 +420,9 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool,
     df["_fwd_ret"] = df["Close"].pct_change(FORWARD_BARS).shift(-FORWARD_BARS)
     df = df.dropna(subset=features + ["_fwd_ret", "Close"]).copy()
     df["_label"] = (df["_fwd_ret"] > 0).astype(int)
+
+    max_lb = _max_feature_lookback(features)
+    df, _ = _mask_gap_bars(df, GAP_MASK_MIN_H, max_lb, ticker)
 
     n = len(df)
     if n < TRAIN_HOURS + PURGE_BARS + TEST_HOURS:

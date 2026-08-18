@@ -262,13 +262,23 @@ XGBoost encountering these extreme feature values in the OOS window will route t
 
 ### 1.3 US500 322 flat bars (O=H=L=C)
 
-**Classification: Broker overnight/weekend fill — standard for index CFDs on MT5.**
+**Classification: Systematic overnight fill — broker repeats the previous close for every US market-closed hour.**
 
-Flat bars are spread across 2016–2025 (244 pre-2020, 73 in 2020–2025, 5 post-Jul 2025). Index CFDs on MT5 brokers are filled with flat bars during US market-closed hours (overnight, weekends, US public holidays). These are not price artifacts; they are the broker's representation of a period with no trading.
+Flat bars are spread across 2016–2025 (244 pre-2020, 73 in 2020–2025, 5 post-Jul 2025). Hour distribution (verified 2026-08-13): **294 of 322 bars fall at exactly hour=0 UTC** (midnight). Only 4 bars fall during US market hours (14:00–21:00 UTC). This is not scattered artifact noise — it is a systematic, recurring zero-fill at the same overnight window each trading day.
 
-**Published numbers affected:** Negligible. A flat bar contributes zero to all return-based features (H1_Norm_Ret_*, FracDiff_Close). The vol features (ATR_Relative, Vol_Regime) see zero for those hours, which mutes the signal. At 322 bars out of 59,775 (0.5% of total), the effect on any aggregate metric is immaterial.
+**Direction of bias — the original AUDIT stated "mutes the signal"; that was wrong.** The correct mechanism:
 
-**Action:** `test_us500_flat_bars_documented` in `test_data_integrity.py` asserts count < 1,000; this bound remains correct.
+A flat bar is an observation asserting zero price movement. It enters every rolling window as real data with specific directional effects:
+
+- **Realised vol biased downward.** True_Range at a flat bar = 0 (H=L=O=C). ATR(14) averaging over a 14-period window that includes flat bars produces a depressed estimate of volatility — not zero signal, but a signal that real price action is "low volatility."
+- **Vol_Regime and ATR_Relative read systematically low.** Both features = ATR / ATR.rolling(168).mean(). With 294 systematic midnight flat bars per ~11,000 US500 calendar hours, roughly 2.7% of the ATR values used in the 168-period rolling denominator are near zero. The denominator is structurally lower than it would be on a complete-trading-day dataset. Bars immediately after midnight appear as elevated vol-regime scores because current ATR > depressed rolling mean.
+- **H1_ZScore_50 variance underestimated.** The rolling 50-bar window includes flat bars; their zero-range reduces the estimated standard deviation.
+
+**Exp 5 impact — systematic tercile contamination for US500.** Exp 5 partitions bars by XGB vol-forecast tercile. US500 midnight bars consistently produce depressed Vol_Regime estimates (denominator inflated by accumulated midnight flat-bar ATR values). These bars sort disproportionately into the low-vol tercile based on the artifact, not genuine volatility. Exp 5's US500 row (T1 Sharpe=+1.054, T2=+0.593, T3=+0.017) is materially confounded by time-of-day structure, not purely vol regime.
+
+**Published numbers affected:** Exp 5 US500 tercile Sharpes are partially confounded. No gate reversal — all 5 experiments already FAIL by large margins.
+
+**Action:** `test_us500_flat_bars_documented` asserts count < 1,000; bound remains correct. Midnight-hour systematic bias noted for Stage 2.
 
 ---
 
@@ -320,7 +330,7 @@ XAUUSD is included as a quasi-FX instrument (gold spot vs USD on MT5); it has fe
 |---|---|---|
 | NZDCAD 445h gap (Oct-Nov 2012) | Broker data gap — not a market closure | Negligible: 1 fold of 125 × 1 pair of 15 |
 | US500 1324h gap (Jul-Sep 2025) | Broker data export failure | Minimal: fold 67 of 70 for US500 (50/720 contaminated bars); all experiments already FAIL |
-| US500 322 flat bars | Broker overnight/holiday fill; standard for index CFDs | Negligible: 0.5% of bars |
+| US500 322 flat bars | Systematic midnight fill (294/322 at hour=0 UTC); vol suppressed by artifact | Exp 5 US500 tercile Sharpes confounded; no gate change |
 | 27-ETF survivorship (trend_futures) | Mild: instruments selected from those existing today; BNDX has only 13-year history | Disclose: affects portfolio composition pre-2013; Sharpe computed on surviving set |
 | 15-pair FX survivorship | Not a structural issue; FX pairs do not delist | Disclose: selection criteria undocumented |
 
@@ -329,3 +339,108 @@ No published number requires correction. The US500 gap is the only item with non
 **New actions required:**
 - Add methodology note to README explaining FX pair selection criteria (undocumented)
 - AUDIT flag: US500 fold 67 OOS data carries a quality caveat from the data export gap
+
+---
+
+## Stage 2 — Feature Construction and Leakage
+
+**Date:** 2026-08-18
+
+Source audited: `src/02_multiframe_feature_engineering.py` (feature production), `src/execution_study.py` (model training/evaluation).
+
+### 2.1 PURGE_BARS vs longest feature lookback
+
+**Finding: PURGE_BARS (24) < max feature lookback (182). Not a bug — the two quantities serve different purposes.**
+
+As requested, the check `PURGE_BARS >= max(FEATURE_LOOKBACK.values())` was computed:
+
+- `PURGE_BARS = 24`
+- `max(FEATURE_LOOKBACK.values()) = 182` (Vol_Regime and ATR_Relative: ATR(14) + rolling(168))
+- Result: **FAILS** (24 < 182)
+
+This fires as a false positive. PURGE_BARS prevents **label contamination**: the forward label `_fwd_ret` at training bar t uses Close(t+FORWARD_BARS=4). A test window that starts PURGE_BARS=24 bars after training end means the earliest test label uses Close(t_end + 24 + 4 = t_end + 28), which is never in the training window. The check PURGE_BARS >= FORWARD_BARS (24 >= 4) passes and is what matters.
+
+Feature window contamination across the train/test boundary is a different (and non-applicable) concern. In standard rolling walk-forward, test bar t's features are computed from prices at [t-181, t] — data that predates t. This does overlap the training period, but XGBoost does not use test-period data during training. Pre-bar historical data entering a test bar's feature window is not leakage.
+
+**Gap contamination** — where features span a timestamp discontinuity — is the real concern. This is addressed separately via `_mask_gap_bars()` (added in Stage 1 Correction 3), which drops `max_lookback=182` bars after each detected gap. The assertion `PURGE_BARS >= max_lookback` would be appropriate only if PURGE_BARS were being used for gap masking, which it is not.
+
+**Permanent assertion added:** `PURGE_BARS >= FORWARD_BARS` in `tests/test_feature_leakage.py` (label contamination protection). The `max_lookback` assertion is documented as a false positive and not added as a permanent test.
+
+---
+
+### 2.2 Fractional differentiation — parameter estimation
+
+**Finding: No look-ahead. d is fixed, not estimated from data.**
+
+`apply_frac_diff(series, d=0.4)` uses fixed `d=0.4` hard-coded at the call site (line 56). No ADF test or d-estimation is run against the full dataset to select d. Fixed weights `[1.0, -0.4, -0.12, -0.064]` are applied via a 4-tap causal rolling window. The feature at bar t uses only prices at [t-3, t]. ✓ No look-ahead.
+
+**Minor code issue (not leakage):** The function signature has a `window=10` parameter that is unused — `len(weights)` (= 4) is always the effective window. The `window` parameter is dead code. Lookback = 4, consistent with `FEATURE_LOOKBACK["FracDiff_Close"] = 4`.
+
+---
+
+### 2.3 Rolling features — causal windows
+
+All rolling features in `process_h1()` use causal (backward-looking) windows:
+
+| Feature | Computation | Lookback | Look-ahead? |
+|---|---|---|---|
+| H1_Norm_Ret_1 | `Close.diff(1) / ATR(14)` | 14 | No |
+| H1_Norm_Ret_4 | `Close.diff(4) / ATR(14)` | 14 | No |
+| H1_Norm_Ret_12 | `H1_Norm_Ret_1.shift(12)` | 26* | No |
+| Vol_Regime | `ATR(14) / ATR(14).rolling(168).mean()` | 182 | No |
+| ATR_Relative | same as Vol_Regime | 182 | No |
+| H1_ZScore_50 | `rolling(50).mean() / rolling(50).std()` | 50 | No |
+| H1_Autocorr | `H1_Ret_1.rolling(10).apply(autocorr)` | 11† | No |
+| RSI_Velocity | `RSI(14).diff(1)` | 15 | No |
+| FracDiff_Close | 4-tap causal filter, d=0.4 | 4 | No |
+| Hour_Sin/Cos, Day_Sin/Cos | Timestamp trigonometric encoding | 0 | No |
+
+*`H1_Norm_Ret_12 = H1_Norm_Ret_1.shift(12)` — `FEATURE_LOOKBACK` documents 14, but the correct gap-contamination window is 26 (12-bar lag + 14-bar ATR window). This underestimate does not affect masking — 26 < 182 (max_lookback); all contaminated bars are already removed. Document corrected.
+
+†autocorr at lag 1 over a 10-observation window needs 11 Close prices; FEATURE_LOOKBACK = 11 is correct.
+
+**No global standardization is applied anywhere in the feature pipeline or in XGBoost.** XGBoost operates on raw feature values — no normalization leakage. ✓
+
+---
+
+### 2.4 Cross-timeframe merge — look-ahead check
+
+`pd.merge_asof(direction='backward')` is used twice:
+
+1. **H4 → H1**: H4 bar timestamps are shifted +4h before merging (`h4.index += Timedelta(hours=4)`). An H4 bar closing at 08:00 is stamped 12:00 and first merged into H1 bars at 12:00+. H1 bars before 12:00 do not see this H4 bar. ✓ No look-ahead.
+
+2. **D1 → H1**: D1 bars shifted +1 day (`d1.index += Timedelta(days=1)`). Same logic. ✓ No look-ahead.
+
+3. **Macro (DXY/SPY)**: Daily closes shifted +1 day. ✓ No look-ahead.
+
+4. **ffill** (`merged.fillna(method='ffill')`): Forward-fill propagates the most recent valid value forward. Causal. ✓ No look-ahead.
+
+---
+
+### 2.5 Label construction — shift(-N) audit
+
+The only `shift(-N)` in `execution_study.py` is:
+
+```python
+df["_fwd_ret"] = df["Close"].pct_change(FORWARD_BARS).shift(-FORWARD_BARS)
+```
+
+This is the label, not a feature. It is intentionally forward-looking by FORWARD_BARS=4 bars. The label is excluded from the model's feature set and is separated from the test window by PURGE_BARS=24 > FORWARD_BARS=4. ✓ No unintended look-ahead in features.
+
+No `shift(-N)` appears in `02_multiframe_feature_engineering.py`. ✓
+
+---
+
+### Stage 2 Summary
+
+| Check | Result |
+|---|---|
+| PURGE_BARS ≥ FORWARD_BARS (label contamination) | **PASS** (24 ≥ 4) |
+| PURGE_BARS ≥ max feature lookback | **FIRES** (24 < 182) — false positive; gap masking handles contamination separately via max_lookback=182 |
+| FracDiff d estimated from data? | **No** — d=0.4 fixed; no look-ahead |
+| Any global normalization (fit on full dataset)? | **No** ✓ |
+| Any shift(-N) in features? | **No** ✓ |
+| Cross-timeframe merges look-ahead free? | **Yes** — H4 +4h, D1 +1d, Macro +1d shifts ✓ |
+| FEATURE_LOOKBACK["H1_Norm_Ret_12"] accurate? | **No** — documented as 14, correct gap window is 26; does not affect masking (26 < 182) |
+
+**No leakage found.** The PURGE_BARS < max_lookback check fires but is a conceptual mismatch (label protection vs gap masking), not a bug. Gap contamination was addressed in Stage 1 Correction 3.
