@@ -61,6 +61,13 @@ N_MOM_MONTHS       = 12     # momentum lookback (12-1 convention)
 N_LONG             = 3      # long top N currencies
 N_SHORT            = 3      # short bottom N currencies
 START_DATE         = "2000-01-01"
+# Minimum non-USD currencies for a month to produce active weights.
+# N_LONG+N_SHORT+1 ensures at least one flat currency so the ranking
+# selects a subset rather than assigning every currency to long or short.
+MIN_PORTFOLIO_CURRENCIES = N_LONG + N_SHORT + 1   # 7
+# Data-freshness guard: raise on FRED series whose last observation is
+# more than this many months before the fetch date (Bug #15 class).
+MAX_SERIES_STALENESS_MONTHS = 4
 
 OUT_DIR  = os.path.join("results", "lowfreq")
 DATA_DIR = os.path.join("data",    "lowfreq")
@@ -253,16 +260,33 @@ def _fetch_fred(series_id: str, cache_dir: str) -> pd.Series:
         return s.rename(series_id)
 
     import requests
+    from datetime import date, timedelta
+    from io import StringIO
     url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
     resp = requests.get(url, timeout=30)
     resp.raise_for_status()
-    from io import StringIO
     df = pd.read_csv(StringIO(resp.text), index_col=0, parse_dates=True)
     df.columns = [series_id]
     df.replace(".", np.nan, inplace=True)
     df[series_id] = pd.to_numeric(df[series_id], errors="coerce")
+    s = df[series_id].dropna()
+    # Staleness guard (Bug #15 class): raise if last observation is too old.
+    # Catches dead feeds that return a frozen last value and look identical
+    # to live ones -- exactly the failure mode that allowed SEK's 2020
+    # discontinuation to go undetected for five years.
+    if len(s) > 0:
+        cutoff = pd.Timestamp(date.today() - timedelta(days=MAX_SERIES_STALENESS_MONTHS * 31))
+        last_obs = s.index[-1]
+        if last_obs < cutoff:
+            raise ValueError(
+                f"FRED series {series_id!r} is stale: last observation "
+                f"{last_obs.strftime('%Y-%m')}, more than "
+                f"{MAX_SERIES_STALENESS_MONTHS} months ago. "
+                f"Series may be discontinued. Delete the cache to bypass, "
+                f"or find a replacement series and update RATE_SOURCES."
+            )
     df.to_csv(cache)
-    return df.squeeze().rename(series_id)
+    return df[series_id].rename(series_id)
 
 
 def _load_rates(cache_dir: str) -> pd.DataFrame:
@@ -383,7 +407,7 @@ def _form_weights(signal: pd.DataFrame, n_long: int = N_LONG,
     weights = pd.DataFrame(0.0, index=signal.index, columns=signal.columns)
     for t, row in signal.iterrows():
         valid = row.dropna()
-        if len(valid) < n_long + n_short:
+        if len(valid) < MIN_PORTFOLIO_CURRENCIES:
             continue
         ranked = valid.rank(ascending=True)   # rank 1 = lowest (best for short)
         n      = len(valid)

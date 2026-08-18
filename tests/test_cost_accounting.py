@@ -19,6 +19,14 @@ Run with:  pytest tests/test_cost_accounting.py -v
 
 import ast
 import os
+import sys
+import tempfile
+from datetime import date, timedelta
+from io import StringIO
+from unittest.mock import patch, MagicMock
+
+import numpy as np
+import pandas as pd
 import pytest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -192,3 +200,119 @@ class TestLowfreqCostAssertions:
                 )
                 return
         pytest.skip("exp93_cost_sweep not found in lowfreq_carry_momentum.py")
+
+
+class TestStalenessGuard:
+    """
+    Bug #15 class: FRED series that stop updating look identical to live
+    ones unless explicitly checked. _fetch_fred must raise on stale fetches.
+    """
+
+    def test_staleness_constants_exist(self):
+        """MAX_SERIES_STALENESS_MONTHS must be defined as a module constant."""
+        with open(LF_PATH, encoding="utf-8") as f:
+            src = f.read()
+        assert "MAX_SERIES_STALENESS_MONTHS" in src, (
+            "MAX_SERIES_STALENESS_MONTHS constant is absent from "
+            "lowfreq_carry_momentum.py. "
+            "Staleness guard cannot function without this constant."
+        )
+
+    def test_staleness_guard_in_fetch_fred(self):
+        """_fetch_fred must reference MAX_SERIES_STALENESS_MONTHS in its body."""
+        body = _get_function_body(LF_PATH, "_fetch_fred")
+        assert "MAX_SERIES_STALENESS_MONTHS" in body, (
+            "_fetch_fred does not reference MAX_SERIES_STALENESS_MONTHS. "
+            "Stale FRED series (e.g. SEK discontinued 2020) will be fetched "
+            "silently and look identical to live ones — Bug #15 class failure."
+        )
+
+    def test_fetch_fred_raises_on_stale_live_response(self):
+        """_fetch_fred must raise ValueError when the live response has a stale last date."""
+        sys.path.insert(0, os.path.join(REPO, "src"))
+        from lowfreq_carry_momentum import _fetch_fred, MAX_SERIES_STALENESS_MONTHS
+
+        stale_date = (date.today() - timedelta(days=(MAX_SERIES_STALENESS_MONTHS + 1) * 31))
+        stale_csv = f"DATE,TEST_SERIES\n{stale_date.strftime('%Y-%m-01')},1.5\n"
+
+        mock_resp = MagicMock()
+        mock_resp.raise_for_status = MagicMock()
+        mock_resp.text = stale_csv
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch("requests.get", return_value=mock_resp):
+                with pytest.raises(ValueError, match="stale"):
+                    _fetch_fred("TEST_SERIES", tmpdir)
+
+    def test_fetch_fred_accepts_live_response(self):
+        """_fetch_fred must NOT raise when the live response has a current last date."""
+        sys.path.insert(0, os.path.join(REPO, "src"))
+        from lowfreq_carry_momentum import _fetch_fred
+
+        fresh_date = date.today() - timedelta(days=30)
+        fresh_csv = f"DATE,TEST_SERIES\n{fresh_date.strftime('%Y-%m-01')},1.5\n"
+
+        mock_resp = MagicMock()
+        mock_resp.raise_for_status = MagicMock()
+        mock_resp.text = fresh_csv
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch("requests.get", return_value=mock_resp):
+                s = _fetch_fred("TEST_SERIES", tmpdir)
+        assert len(s) == 1
+
+
+class TestMinimumUniverseAssertion:
+    """
+    Bug #15 class: with N_LONG+N_SHORT currencies (no flat tier), cross-sectional
+    selection assigns every currency to long or short and ceases to select a subset.
+    _form_weights must require MIN_PORTFOLIO_CURRENCIES (N_LONG+N_SHORT+1).
+    """
+
+    def test_min_portfolio_currencies_constant_is_correct(self):
+        """MIN_PORTFOLIO_CURRENCIES must equal N_LONG + N_SHORT + 1."""
+        sys.path.insert(0, os.path.join(REPO, "src"))
+        from lowfreq_carry_momentum import (
+            MIN_PORTFOLIO_CURRENCIES, N_LONG, N_SHORT,
+        )
+        assert MIN_PORTFOLIO_CURRENCIES == N_LONG + N_SHORT + 1, (
+            f"MIN_PORTFOLIO_CURRENCIES={MIN_PORTFOLIO_CURRENCIES} but "
+            f"N_LONG+N_SHORT+1={N_LONG+N_SHORT+1}. The constant must equal "
+            "N_LONG+N_SHORT+1 so at least one currency is always flat."
+        )
+
+    def test_form_weights_degenerate_universe_is_flat(self):
+        """With exactly N_LONG+N_SHORT currencies, _form_weights must produce all zeros."""
+        sys.path.insert(0, os.path.join(REPO, "src"))
+        from lowfreq_carry_momentum import _form_weights, N_LONG, N_SHORT
+
+        # Exactly N_LONG+N_SHORT currencies — degenerate universe
+        n = N_LONG + N_SHORT
+        idx = pd.date_range("2025-01-31", periods=3, freq="ME")
+        data = {f"CCY{i}": [float(i)] * 3 for i in range(n)}
+        signal = pd.DataFrame(data, index=idx)
+
+        weights = _form_weights(signal)
+        assert (weights == 0.0).all().all(), (
+            f"_form_weights produced non-zero weights with exactly {n} currencies "
+            f"(N_LONG={N_LONG}, N_SHORT={N_SHORT}). "
+            "With no flat tier, cross-sectional selection assigns every currency "
+            "to a position. This is the Bug #15 degenerate case; _form_weights "
+            "must require MIN_PORTFOLIO_CURRENCIES (N_LONG+N_SHORT+1) to produce weights."
+        )
+
+    def test_form_weights_minimum_plus_one_is_active(self):
+        """With MIN_PORTFOLIO_CURRENCIES currencies, _form_weights must produce non-zero weights."""
+        sys.path.insert(0, os.path.join(REPO, "src"))
+        from lowfreq_carry_momentum import _form_weights, MIN_PORTFOLIO_CURRENCIES
+
+        n = MIN_PORTFOLIO_CURRENCIES
+        idx = pd.date_range("2025-01-31", periods=1, freq="ME")
+        data = {f"CCY{i}": [float(i + 1)] for i in range(n)}
+        signal = pd.DataFrame(data, index=idx)
+
+        weights = _form_weights(signal)
+        assert not (weights == 0.0).all().all(), (
+            f"_form_weights produced all-zero weights with {n} currencies "
+            f"(MIN_PORTFOLIO_CURRENCIES={n}). Expected active long/short positions."
+        )
