@@ -18,7 +18,7 @@ Longer holds do not solve this: the signal is a single-bar microstructure effect
 
 ### Volatility forecasting — clean pass, most robust result
 
-XGBoost on Andersen-Bollerslev daily realised variance (sum of 22 hourly |log-returns| per calendar day) beats HAR-RV in a majority of walk-forward windows on 12 of 14 instruments in the full universe. The two instruments that fail both belong to NZD crosses, which share a common source of noise. On the published three-ticker set (EURUSD, GBPUSD, XAUUSD): Spearman 0.44–0.60.
+XGBoost on Andersen-Bollerslev daily realised variance (sum of 22 hourly |log-returns| per calendar day) beats HAR-RV in a majority of walk-forward windows on 12 of 14 instruments in the full universe (formal gate: XGB wins >50% of walk-forward windows on HAR-RV R²; AUDNZD fails at 37% of windows, NZDUSD at 48%). Of those 12, 10 also clear OOS Spearman ≥ 0.30 as a secondary check; AUDCAD (Spearman 0.281) and NZDCAD (0.280) pass the window-count gate but fall below the Spearman floor. On the published three-ticker set (EURUSD, GBPUSD, XAUUSD): Spearman 0.44–0.60.
 
 Trend-artifact tests — always-long benchmark, demeaned series, 500 random-entry permutations — confirm the result reflects timing skill rather than directional bias.
 
@@ -38,7 +38,7 @@ Three crash filters were tested independently (trailing-vol hysteresis exit, 6-m
 
 ---
 
-**Summary:** Ten studies, 50 distinct configurations evaluated, 2 gates passed outright — consistent with chance at 31 formal gate comparisons. The H1 directional path is closed by 3.3% of execution headroom. The carry path is closed by drawdown duration, not by the absence of a premium.
+**Summary:** Ten studies, 50 distinct configurations evaluated, 2 study-level passes (vol forecast and ETF trend, both clearing all pre-committed gates) — consistent with chance at 31 formal gate comparisons. The H1 directional path is closed by 3.3% of execution headroom. The carry path is closed by drawdown duration, not by the absence of a premium.
 
 ---
 
@@ -52,7 +52,7 @@ The process is the product.
 
 **Five-stage pipeline audit.** Stages: reproducibility, data integrity, feature leakage, train/test discipline, backtest mechanics, and reporting integrity. Every step is documented in [results/AUDIT.md](results/AUDIT.md). 225 permanent regression tests cover gap detection, cost accounting in every P&L function, FINDINGS.md auto-generation, and README/FINDINGS cross-checks.
 
-**Multiple-testing exposure reported against my own interest.** 31 formal gate comparisons across the pipeline. By the 1-in-20 heuristic (illustrative, not a p-value), roughly 1–2 false positives are expected. Five studies pass at least one gate. The most marginal pass (Exp 4b, exposure-matched vol-forecast sizing) cleared its tightest sub-period gate by 4.8% of threshold on a diagnostic experiment explicitly marked non-tradeable.
+**Multiple-testing exposure reported against my own interest.** 31 formal gate comparisons across the pipeline. By the 1-in-20 heuristic (illustrative, not a p-value), roughly 1–2 false positives are expected. Five studies contain at least one passing gate (vol forecast, execution Exp 4b, ETF trend, bond BNDX, crypto ETH); two studies pass all their pre-committed gates (vol forecast and ETF trend). The most marginal pass (Exp 4b, exposure-matched vol-forecast sizing) cleared its tightest sub-period gate by 4.8% of threshold on a diagnostic experiment explicitly marked non-tradeable.
 
 See [results/AUDIT_SUMMARY.md](results/AUDIT_SUMMARY.md) for the full bug log and audit detail.
 
@@ -170,7 +170,7 @@ Since Sharpe is well above the gate at low cost, the loop set `breakeven_cost = 
 
 | Study | Method | Pre-committed gate | Result |
 |---|---|---|---|
-| **Volatility forecasting — H1 XGBoost** | HAR-RV features + XGBoost on Andersen-Bollerslev daily RV | OOS Spearman ≥ 0.30 vs HAR-RV and persistence | **PASSES.** Spearman 0.44–0.60 on EURUSD, GBPUSD, XAUUSD (run with --tickers EURUSD,GBPUSD,XAUUSD; DEFAULT_TICKERS uses AUDUSD — see note); beats HAR-RV on all three instruments. Full-universe validation (14 instruments) passes on 10/14; NZD crosses (AUDNZD 0.18, NZDUSD 0.26) are the two lowest. Trend-artifact validation (always-long, demeaned, 500 random-entry permutations) confirms timing skill, not directional bias. Note: original README cited 0.46–0.60; XAUUSD Spearman is 0.444 on re-run (corrected 2026-08-13). |
+| **Volatility forecasting — H1 XGBoost** | HAR-RV features + XGBoost on Andersen-Bollerslev daily RV | OOS Spearman ≥ 0.30 vs HAR-RV and persistence | **PASSES.** Spearman 0.44–0.60 on EURUSD, GBPUSD, XAUUSD (run with --tickers EURUSD,GBPUSD,XAUUSD; DEFAULT_TICKERS uses AUDUSD — see note); beats HAR-RV on all three instruments. Full-universe validation (14 instruments): 12/14 pass the formal gate (XGB wins >50% of walk-forward windows on HAR-RV R²; AUDNZD 37%, NZDUSD 48% fail). Of the 12, 10 also clear Spearman ≥ 0.30; AUDCAD (0.281) and NZDCAD (0.280) pass the window-count gate but fall below the Spearman floor. Trend-artifact validation (always-long, demeaned, 500 random-entry permutations) confirms timing skill, not directional bias. Note: original README cited 0.46–0.60; XAUUSD Spearman is 0.444 on re-run (corrected 2026-08-13). |
 | **XGBoost directional — execution study** | Walk-forward 12m/1m/24-bar purge; 30 seeds; 15 pairs; 5 experiments (see FINDINGS.md) | Per-experiment gates pre-committed | Exp 1: 2/15 pairs show multi-bar gross edge; median cross-pair edge +0.44 pip at h=8. Exp 2: break-even 0.6 pip RT (gate: 0.8 pip; FAILS). Exp 3: conviction filtering fails. Exp 4: vol-forecast sizing fails DD gate (leverage normalisation artifact; see Exp 4b). Exp 4b: exposure-matched sizing PASSES (near-miss) — Sharpe delta +0.298, sub-period wins 2/3; SP1 delta +0.157 clears gate 0.150 by 0.007 (4.8% margin; diagnostic experiment, non-tradeable). Exp 5: vol regime conditioning fails (best tercile fleet Sharpe –0.220). |
 | **Cross-asset trend following — 27 ETFs** | Ensemble MA 50/200 + 252-day momentum, vol-targeted sizing, 2004–2026 | Net Sharpe > 0.4 at 0.10%/flip (0.20% effective RT), ≥ 3 asset classes positive | Full-sample gate passes (Sharpe +0.46). Cost note: COST_LOW=0.0010 is charged per position flip; a complete entry+exit fires two flips, so effective RT = 0.20%. Sub-period decomposition: 2004–2010 drove the result (Sharpe +0.76); 2011–2017 and 2018–2024 both +0.27. Commodity and real-asset classes contribute only in the early sub-period. |
 | **Bond trend — skill vs duration exposure** | B&H comparison, demeaned test, rate-regime split (2004–2021 vs 2022–2024), short-side P&L decomposition | Beat B&H on Sharpe; demeaned Sharpe > 0.3; positive in both rate regimes | 1 of 9 bond ETFs passes all three gates (BNDX). The bond "trend edge" in the full-sample run is duration exposure to a 40-year bull market: demeaned Sharpe collapses to ≈0 on 8 of 9 instruments; short side loses money on 6 of 9. |
