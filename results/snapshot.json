@@ -11,7 +11,7 @@
     "exp2_sharpe_at_060pips": 0.4595,
     "exp2_sharpe_at_180pips": -1.189,
     "exp3_best_decile_sharpe": -0.4506,
-    "exp5_best_tercile_fleet_sharpe": -0.358,
+    "exp5_best_tercile_fleet_sharpe": -0.220,
     "experiments_failing_gate": 5,
     "experiments_passing_gate": 1
   },
