@@ -7,8 +7,57 @@ Phase 2  Walk-forward backtest: 12-month train / 1-month test / 24-bar purge.
          Cointegration re-tested each window; only trades windows where p < 0.05.
 
 Usage:
-    python src/pairs_walkforward.py             # full run
-    python src/pairs_walkforward.py --scan_only # Phase 1 table only
+    python src/pairs_walkforward.py                          # full run
+    python src/pairs_walkforward.py --scan_only              # Phase 1 only
+    python src/pairs_walkforward.py --filter_ticker NZDCAD   # 13 NZDCAD pairs
+    python src/pairs_walkforward.py --filter_ticker NZDCAD --gap_mask  # masked re-run
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PRE-COMMITTED TREATMENT OF THE GAP-MASKED NZDCAD RE-RUN (2026-08-19)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Gap contamination finding: pairs_gap_diagnostics.py found that the 13
+pairs containing NZDCAD each had 3,000 bars (3.02–3.17%) of their
+ROLL_HEDGE=1000 rolling windows spanning a >100h data gap.  Fleet
+contamination for the affected pairs: 3.03%.  The original "zero pairs
+pass" verdict is re-run under --gap_mask before being treated as final.
+
+This pre-commitment is written before the re-run produces any output.
+The outcome treatment below is the rule that governs interpretation.
+
+CASE A — all 13 pairs still fail after masking:
+    "Zero pairs pass" is confirmed and strengthened: the result now holds
+    on gap-masked data.  Update README: note the 3.02% contamination that
+    was removed and that the verdict is unchanged.  Close the line.
+
+CASE B — one or more pairs pass after masking:
+    This is NOT automatically a finding.  It receives the same scrutiny
+    as Exp 4b:
+    1. Post-hoc disclosure: masking was specified after "zero pairs pass"
+       was published.  Same language as Exp 4b.
+    2. Threshold sensitivity is MANDATORY (Exp 4b protocol): sweep
+       GAP_MASK_MIN_H across values that progressively unmask the 217h,
+       430h, and 445h NZDCAD gaps, plus a no-masking control that must
+       reproduce the original result.  Report the pair's verdict at each.
+       If the pass exists only when all three gaps are masked, say so.
+    3. Multiple testing applies with force.  The study evaluates 91 pairs;
+       at 1-in-20, roughly 4–5 false positives are expected.  ONE passing
+       pair out of 91 is fully consistent with chance and MUST be reported
+       as such.  Two or three would still be within range.
+    4. The formal gate count rises: update the README 31-comparison figure
+       and the expected-false-positive statement.
+
+CASE C — a pair's metrics move materially but verdict does not change:
+    Report the movement in AUDIT.md using diff_snapshot --compare
+    (machine-generated before/after table), not hand-entered.
+
+Rationale: this is the inconvenient direction.  The published value of
+the pairs study is a clean negative — "zero of 91 pairs pass."  The
+pressure is to scrutinise a flip harder than a non-flip, or to find
+post-hoc reasons the masking was wrong.  Applying identical standards
+regardless of direction is what makes either result worth anything.
+Writing the rule before seeing the output enforces that.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
 
 import argparse, itertools, os, warnings
@@ -69,6 +118,26 @@ COINT_P = 0.05
 HL_MIN  = 12     # hours
 HL_MAX  = 500    # hours
 
+# ── GAP MASKING ───────────────────────────────────────────────────────────────
+# After a timestamp gap > GAP_MASK_MIN_H in either leg of a pair, the
+# rolling(ROLL_HEDGE) statistics carry pre-gap prices for ROLL_HEDGE bars.
+# Masking sets those feature values to NaN so no trading signal is generated
+# during the contaminated window.  See pairs_gap_diagnostics.py.
+GAP_MASK_MIN_H = 100.0  # hours; separates data outages from holiday closures
+
+
+def _contaminated_timestamps(series: pd.Series,
+                              min_gap_h: float = GAP_MASK_MIN_H,
+                              max_lookback: int = ROLL_HEDGE) -> set:
+    """Return set of timestamps within max_lookback bars of any gap > min_gap_h."""
+    dt_h = series.index.to_series().diff().dt.total_seconds() / 3600
+    contaminated: set = set()
+    for i, h in enumerate(dt_h):
+        if pd.notna(h) and float(h) > min_gap_h:
+            end = min(i + max_lookback, len(series))
+            contaminated.update(series.index[i:end])
+    return contaminated
+
 
 # ── DATA ─────────────────────────────────────────────────────────────────────
 def load_prices() -> dict:
@@ -121,9 +190,13 @@ def _rt_cost_pips(tk_a: str, tk_b: str, beta: float) -> float:
     return 2.0 * (sp_a + abs(beta) * scale * sp_b)
 
 
-def phase1_scan(all_series: dict) -> tuple[pd.DataFrame, list]:
+def phase1_scan(all_series: dict,
+                filter_ticker: str | None = None) -> tuple[pd.DataFrame, list]:
     available = list(all_series.keys())
     pairs = list(itertools.combinations(available, 2))
+    if filter_ticker:
+        pairs = [(a, b) for a, b in pairs
+                 if filter_ticker == a or filter_ticker == b]
 
     # ── PAIRS: Engle-Granger cointegration ──────────────────────────────────
     print(f"\n{'='*76}")
@@ -362,6 +435,7 @@ def walkforward_pair(
     all_series: dict,
     ticker_a: str,
     ticker_b: str,
+    contaminated_ts: set | None = None,
 ) -> dict | None:
     A, B = _align(all_series, ticker_a, ticker_b)
     pip_a, pip_b = PIP[ticker_a], PIP[ticker_b]
@@ -370,6 +444,15 @@ def walkforward_pair(
     print(f"  {label} ...", end="", flush=True)
 
     feats = compute_features(A, B)
+
+    # Apply gap contamination mask: set signal to NaN for bars within
+    # ROLL_HEDGE bars of a data gap in either leg so no trades fire
+    # during the stale-rolling-statistics window.
+    if contaminated_ts:
+        mask = feats.index.isin(contaminated_ts)
+        if mask.any():
+            feats = feats.copy()
+            feats.loc[mask] = np.nan
 
     # Monthly window boundaries
     months = pd.date_range(
@@ -575,23 +658,44 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--scan_only", action="store_true",
                         help="Print Phase 1 candidate table and exit")
+    parser.add_argument("--filter_ticker", default=None, metavar="TICKER",
+                        help="Restrict scan and backtest to pairs containing TICKER")
+    parser.add_argument("--gap_mask", action="store_true",
+                        help="Mask ROLL_HEDGE bars after any gap > GAP_MASK_MIN_H "
+                             "in either leg (see pre-commitment in module docstring)")
     args = parser.parse_args()
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
     print("Loading prices...")
     all_series = load_prices()
 
-    # Phase 1
-    _, candidates = phase1_scan(all_series)
+    if args.gap_mask:
+        print(f"  Gap masking ON: GAP_MASK_MIN_H={GAP_MASK_MIN_H}h, "
+              f"max_lookback={ROLL_HEDGE} bars")
 
-    if args.scan_only or not candidates:
+    # Phase 1
+    _, candidates = phase1_scan(all_series, filter_ticker=args.filter_ticker)
+
+    if args.scan_only:
         return
 
-    # Phase 2: only run pair candidates (single-cross backtest is a different strategy)
-    pair_cands = [c for c in candidates if c.get("B") is not None]
+    # When filter_ticker is set, run ALL pairs containing that ticker in
+    # Phase 2 regardless of Phase 1 candidacy — the gap-masked re-run needs
+    # results for all 13 NZDCAD pairs, most of which failed Phase 1.
+    if args.filter_ticker:
+        available = list(all_series.keys())
+        pair_cands = [{"A": a, "B": b}
+                      for a, b in itertools.combinations(available, 2)
+                      if args.filter_ticker in (a, b)]
+    else:
+        pair_cands = [c for c in candidates if c.get("B") is not None]
+
     if not pair_cands:
-        print("  No pair candidates to backtest (single-cross candidates require"
-              " a separate mean-reversion strategy, not implemented here).")
+        if not candidates:
+            print("  No candidates from Phase 1 and no filter_ticker override.")
+        else:
+            print("  No pair candidates to backtest (single-cross candidates require"
+                  " a separate mean-reversion strategy, not implemented here).")
         return
 
     print(f"{'='*72}")
@@ -600,11 +704,24 @@ def main() -> None:
     print(f"  Entry |z|>{Z_ENTRY}  Exit z=0  Stop |z|>{Z_STOP}  Cooldown {COOLDOWN}bars")
     print(f"  Rolling hedge {ROLL_HEDGE}bars  Rolling z-score {ROLL_ZSCORE}bars")
     print(f"  Cost scenarios: {COST_SCENARIOS} pips/leg/side")
+    if args.gap_mask:
+        print(f"  Gap masking: GAP_MASK_MIN_H={GAP_MASK_MIN_H}h  "
+              f"(see pre-commitment in module docstring)")
     print(f"{'='*72}\n")
+
+    # Build contamination mask once for any ticker with gaps
+    contaminated_ts: set = set()
+    if args.gap_mask:
+        for tk, s in all_series.items():
+            ts = _contaminated_timestamps(s)
+            if ts:
+                print(f"  Gap mask: {tk} contributes {len(ts):,} contaminated timestamps")
+            contaminated_ts.update(ts)
 
     results = []
     for c in pair_cands:
-        r = walkforward_pair(all_series, c["A"], c["B"])
+        r = walkforward_pair(all_series, c["A"], c["B"],
+                             contaminated_ts=contaminated_ts if args.gap_mask else None)
         if r is not None:
             results.append(r)
 
