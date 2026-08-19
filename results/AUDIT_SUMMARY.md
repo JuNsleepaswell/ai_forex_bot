@@ -63,7 +63,7 @@ All gate verdicts are unchanged from the last committed run except Exp 4b, which
 
 ## Multiple-Testing Context
 
-31 formal gate comparisons across 7 studies. By the 1-in-20 heuristic (illustrative, not a p-value), roughly 1–2 false positives are expected among passing gates. 5 studies pass at least one gate; the near-miss Exp 4b is the most marginal.
+42 formal gate comparisons across 8 studies. By the 1-in-20 heuristic (illustrative, not a p-value), roughly 2 false positives are expected among passing gates. 5 studies pass at least one gate; the near-miss Exp 4b is the most marginal. Study 11 (FX value) passed 3 of 11 gates (return correlation, cost break-even, signal rank correlation); standalone value and all blend gates failed.
 
 ---
 
@@ -86,4 +86,6 @@ All gate verdicts are unchanged from the last committed run except Exp 4b, which
 | `tests/test_reporting_integrity.py` | 9 | FINDINGS.md auto-generation, README/FINDINGS cross-check, Exp 4b verdict consistency |
 | `tests/test_reproducibility.py` | 14 | Study 9 byte-identical re-run, environment capture |
 
-**Total: 58 test functions, 235 pass (pytest, last verified 2026-08-19), 5 skipped (slow integration tests requiring full re-run).**
+| `tests/test_value_study.py` | 14 | Study 11 temporal truncation, REER lag, carry income, universe restriction, BIS area mapping, staleness guards |
+
+**Total: 72 test functions, 249 pass (pytest, last verified 2026-08-19), 5 skipped (slow integration tests requiring full re-run).**
