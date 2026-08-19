@@ -1,0 +1,26 @@
+Vol-forecast gap inventory (100.0h threshold, max_lookback=528)
+Generated: 2026-08-19
+
+Fleet contamination summary
+    Ticker    Gaps    OOS bars    Cont. bars   Pct OOS
+      EURUSD       0       91288             0    0.000%
+      GBPUSD       0       91292             0    0.000%
+      AUDUSD       0       91291             0    0.000%
+      NZDUSD       0       91283             0    0.000%
+      USDCAD       0       91298             0    0.000%
+      USDJPY       0       91299             0    0.000%
+      XAUUSD       0       85719             0    0.000%
+      AUDCAD       0       91384             0    0.000%
+      AUDNZD       0       91212             0    0.000%
+      EURAUD       0       91248             0    0.000%
+      NZDCAD       3       90293          1584    1.754%  *** MATERIAL
+      EURGBP       0       91245             0    0.000%
+      CADCHF       0       91246             0    0.000%
+      USDCHF       0       91249             0    0.000%
+------------------------------------------------------------------------
+       FLEET             1271347          1584    0.125%
+
+Gap detail — OOS position and sub-period
+      NZDCAD         430       11830        3190         SP1  2012-01-17 20:00
+      NZDCAD         445       16749        8109         SP1  2012-11-19 00:00
+      NZDCAD         217       43375       34735         SP2  2017-03-20 00:00
