@@ -1,0 +1,186 @@
+Pairs walk-forward gap inventory (min_gap_h=100.0h, max_lookback=1000)
+Generated: 2026-08-19
+
+Per-instrument gap scan:
+  EURUSD: 0 gaps>100.0h; 8 gaps in 65-100h band
+  GBPUSD: 0 gaps>100.0h; 8 gaps in 65-100h band
+  AUDUSD: 0 gaps>100.0h; 8 gaps in 65-100h band
+  NZDUSD: 0 gaps>100.0h; 8 gaps in 65-100h band
+  USDCAD: 0 gaps>100.0h; 8 gaps in 65-100h band
+  USDJPY: 0 gaps>100.0h; 8 gaps in 65-100h band
+  USDCHF: 0 gaps>100.0h; 9 gaps in 65-100h band
+  XAUUSD: 0 gaps>100.0h; 34 gaps in 65-100h band
+  AUDNZD: 0 gaps>100.0h; 8 gaps in 65-100h band
+  AUDCAD: 0 gaps>100.0h; 9 gaps in 65-100h band
+  EURGBP: 0 gaps>100.0h; 8 gaps in 65-100h band
+  EURAUD: 0 gaps>100.0h; 8 gaps in 65-100h band
+  NZDCAD: 3 gaps>100.0h; 8 gaps in 65-100h band
+  CADCHF: 0 gaps>100.0h; 8 gaps in 65-100h band
+
+65-100h band total: 140 gaps across 14 instruments
+    EURUSD  78.0h  pos=3  2010-01-04 00:00
+    EURUSD  78.0h  pos=37040  2015-12-28 00:00
+    EURUSD  76.0h  pos=37133  2016-01-04 00:00
+    EURUSD  79.0h  pos=49477  2017-12-26 06:00
+    EURUSD  73.0h  pos=49567  2018-01-02 00:00
+    EURUSD  76.0h  pos=68097  2020-12-28 00:00
+    EURUSD  73.0h  pos=68192  2021-01-04 00:00
+    EURUSD  73.0h  pos=86859  2024-01-02 00:00
+    GBPUSD  78.0h  pos=3  2010-01-04 00:00
+    GBPUSD  78.0h  pos=37037  2015-12-28 00:00
+    GBPUSD  76.0h  pos=37130  2016-01-04 00:00
+    GBPUSD  79.0h  pos=49477  2017-12-26 06:00
+    GBPUSD  73.0h  pos=49567  2018-01-02 00:00
+    GBPUSD  76.0h  pos=68100  2020-12-28 00:00
+    GBPUSD  73.0h  pos=68195  2021-01-04 00:00
+    GBPUSD  73.0h  pos=86863  2024-01-02 00:00
+    AUDUSD  78.0h  pos=3  2010-01-04 00:00
+    AUDUSD  78.0h  pos=37037  2015-12-28 00:00
+    AUDUSD  76.0h  pos=37130  2016-01-04 00:00
+    AUDUSD  79.0h  pos=49477  2017-12-26 06:00
+    AUDUSD  73.0h  pos=49567  2018-01-02 00:00
+    AUDUSD  76.0h  pos=68098  2020-12-28 00:00
+    AUDUSD  73.0h  pos=68193  2021-01-04 00:00
+    AUDUSD  73.0h  pos=86861  2024-01-02 00:00
+    NZDUSD  78.0h  pos=3  2010-01-04 00:00
+    NZDUSD  78.0h  pos=37022  2015-12-28 00:00
+    NZDUSD  76.0h  pos=37115  2016-01-04 00:00
+    NZDUSD  79.0h  pos=49462  2017-12-26 06:00
+    NZDUSD  73.0h  pos=49552  2018-01-02 00:00
+    NZDUSD  76.0h  pos=68083  2020-12-28 00:00
+    NZDUSD  73.0h  pos=68178  2021-01-04 00:00
+    NZDUSD  73.0h  pos=86853  2024-01-02 00:00
+    USDCAD  78.0h  pos=3  2010-01-04 00:00
+    USDCAD  78.0h  pos=37045  2015-12-28 00:00
+    USDCAD  76.0h  pos=37138  2016-01-04 00:00
+    USDCAD  79.0h  pos=49485  2017-12-26 06:00
+    USDCAD  73.0h  pos=49575  2018-01-02 00:00
+    USDCAD  76.0h  pos=68106  2020-12-28 00:00
+    USDCAD  73.0h  pos=68201  2021-01-04 00:00
+    USDCAD  73.0h  pos=86869  2024-01-02 00:00
+    USDJPY  78.0h  pos=3  2010-01-04 00:00
+    USDJPY  78.0h  pos=37043  2015-12-28 00:00
+    USDJPY  76.0h  pos=37136  2016-01-04 00:00
+    USDJPY  79.0h  pos=49483  2017-12-26 06:00
+    USDJPY  73.0h  pos=49573  2018-01-02 00:00
+    USDJPY  76.0h  pos=68105  2020-12-28 00:00
+    USDJPY  73.0h  pos=68200  2021-01-04 00:00
+    USDJPY  73.0h  pos=86868  2024-01-02 00:00
+    USDCHF  78.0h  pos=3  2010-01-04 00:00
+    USDCHF  76.0h  pos=31178  2015-01-19 00:00
+    USDCHF  78.0h  pos=37024  2015-12-28 00:00
+    USDCHF  76.0h  pos=37117  2016-01-04 00:00
+    USDCHF  79.0h  pos=49464  2017-12-26 06:00
+    USDCHF  73.0h  pos=49554  2018-01-02 00:00
+    USDCHF  76.0h  pos=68084  2020-12-28 00:00
+    USDCHF  73.0h  pos=68179  2021-01-04 00:00
+    USDCHF  73.0h  pos=86847  2024-01-02 00:00
+    XAUUSD  79.0h  pos=3  2010-01-04 01:00
+    XAUUSD  86.0h  pos=4899  2010-11-15 01:00
+    XAUUSD  80.0h  pos=5351  2010-12-14 06:00
+    XAUUSD  83.0h  pos=7337  2011-04-25 08:00
+    XAUUSD  74.0h  pos=8435  2011-07-05 01:00
+    XAUUSD  74.0h  pos=11271  2011-12-27 01:00
+    XAUUSD  74.0h  pos=11363  2012-01-03 01:00
+    XAUUSD  74.0h  pos=12877  2012-04-09 01:00
+    XAUUSD  74.0h  pos=18628  2013-04-01 01:00
+    XAUUSD  74.0h  pos=24812  2014-04-21 01:00
+    XAUUSD  70.0h  pos=30395  2015-04-06 01:00
+    XAUUSD  79.0h  pos=34712  2015-12-28 01:00
+    XAUUSD  79.0h  pos=34799  2016-01-04 01:00
+    XAUUSD  75.0h  pos=36139  2016-03-28 01:00
+    XAUUSD  74.0h  pos=40596  2016-12-27 01:00
+    XAUUSD  74.0h  pos=40688  2017-01-03 01:00
+    XAUUSD  74.0h  pos=42349  2017-04-17 01:00
+    XAUUSD  82.0h  pos=46465  2017-12-26 09:00
+    XAUUSD  82.0h  pos=46549  2018-01-02 09:00
+    XAUUSD  74.0h  pos=47972  2018-04-02 01:00
+    XAUUSD  74.0h  pos=54165  2019-04-22 01:00
+    XAUUSD  74.0h  pos=59898  2020-04-13 01:00
+    XAUUSD  77.0h  pos=64108  2020-12-28 01:00
+    XAUUSD  77.0h  pos=64197  2021-01-04 01:00
+    XAUUSD  74.0h  pos=65661  2021-04-05 01:00
+    XAUUSD  74.0h  pos=69985  2021-12-27 01:00
+    XAUUSD  74.0h  pos=71795  2022-04-18 01:00
+    XAUUSD  74.0h  pos=75922  2022-12-27 01:00
+    XAUUSD  74.0h  pos=76014  2023-01-03 01:00
+    XAUUSD  74.0h  pos=77574  2023-04-10 01:00
+    XAUUSD  74.0h  pos=81816  2023-12-26 01:00
+    XAUUSD  74.0h  pos=81908  2024-01-02 01:00
+    XAUUSD  75.0h  pos=83353  2024-04-01 01:00
+    XAUUSD  74.0h  pos=89588  2025-04-21 01:00
+    AUDNZD  78.0h  pos=3  2010-01-04 00:00
+    AUDNZD  78.0h  pos=37012  2015-12-28 00:00
+    AUDNZD  76.0h  pos=37105  2016-01-04 00:00
+    AUDNZD  79.0h  pos=49451  2017-12-26 06:00
+    AUDNZD  73.0h  pos=49541  2018-01-02 00:00
+    AUDNZD  76.0h  pos=68073  2020-12-28 00:00
+    AUDNZD  73.0h  pos=68168  2021-01-04 00:00
+    AUDNZD  73.0h  pos=86839  2024-01-02 00:00
+    AUDCAD  78.0h  pos=3  2010-01-04 00:00
+    AUDCAD  76.0h  pos=37163  2015-12-28 00:00
+    AUDCAD  76.0h  pos=37256  2016-01-04 00:00
+    AUDCAD  79.0h  pos=49603  2017-12-26 06:00
+    AUDCAD  73.0h  pos=49693  2018-01-02 00:00
+    AUDCAD  76.0h  pos=68224  2020-12-28 00:00
+    AUDCAD  73.0h  pos=68319  2021-01-04 00:00
+    AUDCAD  73.0h  pos=86888  2023-12-26 00:00
+    AUDCAD  73.0h  pos=86984  2024-01-02 00:00
+    EURGBP  78.0h  pos=3  2010-01-04 00:00
+    EURGBP  78.0h  pos=37040  2015-12-28 00:00
+    EURGBP  76.0h  pos=37133  2016-01-04 00:00
+    EURGBP  79.0h  pos=49480  2017-12-26 06:00
+    EURGBP  73.0h  pos=49570  2018-01-02 00:00
+    EURGBP  76.0h  pos=68101  2020-12-28 00:00
+    EURGBP  73.0h  pos=68196  2021-01-04 00:00
+    EURGBP  73.0h  pos=86871  2024-01-02 00:00
+    EURAUD  78.0h  pos=3  2010-01-04 00:00
+    EURAUD  78.0h  pos=37051  2015-12-28 00:00
+    EURAUD  76.0h  pos=37144  2016-01-04 00:00
+    EURAUD  79.0h  pos=49491  2017-12-26 06:00
+    EURAUD  73.0h  pos=49581  2018-01-02 00:00
+    EURAUD  76.0h  pos=68112  2020-12-28 00:00
+    EURAUD  73.0h  pos=68207  2021-01-04 00:00
+    EURAUD  73.0h  pos=86875  2024-01-02 00:00
+    NZDCAD  79.0h  pos=2  2010-01-04 00:00
+    NZDCAD  76.0h  pos=36240  2015-12-28 00:00
+    NZDCAD  76.0h  pos=36333  2016-01-04 00:00
+    NZDCAD  79.0h  pos=48541  2017-12-26 06:00
+    NZDCAD  73.0h  pos=48631  2018-01-02 00:00
+    NZDCAD  76.0h  pos=67146  2020-12-28 00:00
+    NZDCAD  73.0h  pos=67241  2021-01-04 00:00
+    NZDCAD  73.0h  pos=85916  2024-01-02 00:00
+    CADCHF  78.0h  pos=3  2010-01-04 00:00
+    CADCHF  78.0h  pos=37052  2015-12-28 00:00
+    CADCHF  76.0h  pos=37145  2016-01-04 00:00
+    CADCHF  79.0h  pos=49491  2017-12-26 06:00
+    CADCHF  73.0h  pos=49581  2018-01-02 00:00
+    CADCHF  76.0h  pos=68111  2020-12-28 00:00
+    CADCHF  74.0h  pos=68205  2021-01-04 00:00
+    CADCHF  73.0h  pos=86873  2024-01-02 00:00
+
+Gap detail (>100.0h):
+  NZDCAD  430h  pos=12215  2012-01-17 20:00
+  NZDCAD  445h  pos=17134  2012-11-19 00:00
+  NZDCAD  217h  pos=43760  2017-03-20 00:00
+
+13 of 91 pairs contain a gapped instrument
+ROLL_HEDGE=1000: bars within 1000 of a gap carry stale rolling stats
+
+            Pair      Bars     Cont.      Pct
+--------------------------------------------------
+     EURUSD/NZDCAD    99,318     3,000    3.02%  ***
+     GBPUSD/NZDCAD    99,318     3,000    3.02%  ***
+     AUDUSD/NZDCAD    99,318     3,000    3.02%  ***
+     NZDUSD/NZDCAD    99,318     3,000    3.02%  ***
+     USDCAD/NZDCAD    99,318     3,000    3.02%  ***
+     USDJPY/NZDCAD    99,318     3,000    3.02%  ***
+     USDCHF/NZDCAD    99,318     3,000    3.02%  ***
+     XAUUSD/NZDCAD    94,705     3,000    3.17%  ***
+     AUDNZD/NZDCAD    99,318     3,000    3.02%  ***
+     AUDCAD/NZDCAD    99,318     3,000    3.02%  ***
+     EURGBP/NZDCAD    99,318     3,000    3.02%  ***
+     EURAUD/NZDCAD    99,318     3,000    3.02%  ***
+     NZDCAD/CADCHF    99,318     3,000    3.02%  ***
+
+  Fleet (affected pairs, 13 pairs):  1,286,521 bars  39,000 contaminated  3.03%
