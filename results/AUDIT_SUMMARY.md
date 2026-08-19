@@ -22,7 +22,7 @@ Five audit stages, covering the full pipeline from raw data to published numbers
 
 ## Bugs Found and Fixed
 
-17 bugs discovered. 15 produced materially wrong results; Bugs #16 and #17 did not affect any gate verdict.
+17 findings. 13 produced materially wrong published numbers. 4 were correctness, disclosure, or reporting-integrity gaps that did not change a gate verdict (#14: dead code; #15: disclosure only; #16: annotation asymmetry; #17: wrong audit narrative, gate correct throughout).
 
 | Bug | Severity | Published number affected | Direction of error |
 |---|---|---|---|
@@ -86,4 +86,4 @@ All gate verdicts are unchanged from the last committed run except Exp 4b, which
 | `tests/test_reporting_integrity.py` | 9 | FINDINGS.md auto-generation, README/FINDINGS cross-check, Exp 4b verdict consistency |
 | `tests/test_reproducibility.py` | 14 | Study 9 byte-identical re-run, environment capture |
 
-**Total: 58 tests, 225 pass, 5 skipped (slow integration tests requiring full re-run).**
+**Total: 58 test functions, 235 pass (pytest, last verified 2026-08-19), 5 skipped (slow integration tests requiring full re-run).**

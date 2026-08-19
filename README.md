@@ -46,11 +46,11 @@ Three crash filters were tested independently (trailing-vol hysteresis exit, 6-m
 
 The process is the product.
 
-**Pre-committed gates.** Every acceptance criterion is stated as a code constant before any results are computed. The gate is never moved after seeing the data. Two passing gates cleared their tightest sub-period criterion by under 1% of threshold; both are labelled near-misses in the documents where they appear, not quietly accepted.
+**Pre-committed gates.** Every acceptance criterion is stated as a code constant before any results are computed. The gate is never moved after seeing the data. Marginal results are labelled: Exp 4b SP1 delta +0.157 vs gate 0.150 (margin 4.7%) is annotated as a marginal pass in FINDINGS.md; AUDUSD vol_forecast Spearman 0.3013 vs gate 0.300 (margin 0.4%) is noted as a near-miss in AUDIT.md.
 
 **Seventeen documented bugs, three of which retracted published results; Bug #17 introduced a fabricated causal narrative.** Bug #9 (`edge_pips × h` inflation at h=12) caused 11/15 pairs to appear to pass a gate that only 2 actually pass — a published PASS turned into a FAIL. Bug #10 (cost charged at 2× the round-trip rate per leg) caused Exp 2 to report no break-even at any tested cost when the true figure is 0.6 pip RT. Bug #12 (carry income excluded from portfolio returns) caused the carry study to read gross Sharpe –0.066 — negative, contradicting 40 years of empirical literature — when the correct figure is +0.415. Bug #17 is different in kind: a hand-entered audit table recorded a wrong number (Exp 5 delta −0.141 instead of −0.003), then supplied a plausible mechanism to explain the non-existent effect. The gate verdict was always correct; the narrative was not.
 
-**Five-stage pipeline audit.** Stages: reproducibility, data integrity, feature leakage, train/test discipline, backtest mechanics, and reporting integrity. Every step is documented in [results/AUDIT.md](results/AUDIT.md). 225 permanent regression tests cover gap detection, cost accounting in every P&L function, FINDINGS.md auto-generation, and README/FINDINGS cross-checks.
+**Five-stage pipeline audit.** Stages: reproducibility, data integrity, feature leakage, train/test discipline, backtest mechanics, and reporting integrity. Every step is documented in [results/AUDIT.md](results/AUDIT.md). 235 permanent regression tests (last verified 2026-08-19) cover gap detection, cost accounting in every P&L function, FINDINGS.md auto-generation, and README/FINDINGS cross-checks.
 
 **Multiple-testing exposure reported against my own interest.** 31 formal gate comparisons across the pipeline. By the 1-in-20 heuristic (illustrative, not a p-value), roughly 1–2 false positives are expected. Five studies contain at least one passing gate (vol forecast, execution Exp 4b, ETF trend, bond BNDX, crypto ETH); two studies pass all their pre-committed gates (vol forecast and ETF trend). The most marginal pass (Exp 4b, exposure-matched vol-forecast sizing) cleared its tightest sub-period gate by 4.8% of threshold on a diagnostic experiment explicitly marked non-tradeable. **Post-hoc disclosure:** the gap-masking step that moved the verdict was specified after the initial results were known (pre-masking SP1 delta +0.145, missing the gate by 0.005; post-masking +0.157, clearing it by 0.007). Threshold sensitivity results are in `results/AUDIT.md`.
 
@@ -159,9 +159,9 @@ Since Sharpe is well above the gate at low cost, the loop set `breakeven_cost = 
 
 ### 14 — `_backtest_scaled` missing Bug #10 cost assertion
 
-**What:** `_backtest` in `execution_study.py` contains a live assertion that `avg_cost_per_unit ≈ cost_per_side` (guard against the Bug #10 pattern). `_backtest_scaled`, which handles vol-targeted experiments, has no equivalent assertion.  
+**What:** `_backtest` in `execution_study.py` contains a live assertion that `avg_cost_per_unit ≈ cost_per_side` (guard against the Bug #10 pattern). `_backtest_scaled`, which handles vol-targeted experiments, had no equivalent assertion.  
 **Detected:** Stage 4 cost-accounting audit.  
-**Status:** Not yet fixed. `tests/test_cost_accounting.py::TestExecutionStudyCostAssertions::test_backtest_scaled_has_cost_assertion` will fail until resolved.  
+**Fix:** `_backtest_scaled` now raises `AssertionError` if cost deviates from `cost_per_side` by more than 0.1%. `tests/test_cost_accounting.py::TestExecutionStudyCostAssertions::test_backtest_scaled_has_cost_assertion` passes.  
 **Cost if undetected:** A future Bug #10-class regression in `_backtest_scaled` would not be caught by any live check.
 
 ### 16 — Near-miss annotation applied only to failures (systematic asymmetry)
@@ -177,7 +177,8 @@ Since Sharpe is well above the gate at low cost, the loop set `breakeven_cost = 
 **Detected:** Re-running Exp 5 and comparing output directly against AUDIT.md. The two-line mismatch triggered systematic verification of all hand-entered numbers.  
 **Why it survived initial review:** The explanation made the number feel checked. A plausible mechanism raises confidence in the figure it purports to explain — exactly backwards from what checking requires.  
 **Numbers affected:** AUDIT.md Exp 5 delta corrected (−0.003). `results/snapshot.json` corrected (exp5_best_tercile_fleet_sharpe: −0.358 → −0.220). Gate verdict unchanged.  
-**Fix:** `scripts/diff_snapshot.py --compare before.json after.json` generates before/after tables machine-from snapshot diffs. Any before/after claim in an audit document must be produced by this script, not hand-entered.
+**Fix:** `scripts/diff_snapshot.py --compare before.json after.json` generates before/after tables machine-from snapshot diffs. Any before/after claim in an audit document must be produced by this script, not hand-entered.  
+**Scope note:** This fix covers AUDIT.md. The five studies that publish through README only (vol_forecast, trend, bond, crypto, pairs) have no auto-generated FINDINGS and no machine cross-check — their README numbers remain hand-entered and are the same Bug #17 surface.
 
 ### 15 — FINDINGS data-gap disclosure stated wrong drop-out dates; saturated portfolio universe undisclosed
 
