@@ -1,17 +1,23 @@
 """
-Exp 4b threshold sensitivity -- GAP_MASK_MIN_H at 150/200/250/300h.
+Exp 4b threshold sensitivity -- GAP_MASK_MIN_H at 150/200/250/300/500/1000/1400h.
 
-Gap analysis showed:
-  NZDCAD gaps > 100h: 430h (Jan 2012), 445h (Nov 2012), 217h (Mar 2017)
-  US500  gaps > 100h: 1324h (Sep 2025)
+Gap inventory (only tickers with gaps > 100h):
+  NZDCAD: 430h (Jan 2012, OOS pos ~3190), 445h (Nov 2012, OOS pos ~8109), 217h (Mar 2017, OOS pos ~34735)
+  US500:  1324h (Jul-Sep 2025, OOS pos ~48344)
 
-This means:
-  threshold 150h = 200h  (all 3 NZDCAD + US500 gap masked; 200 bars removed)
-  threshold 250h = 300h  (217h gap NOT masked; 150 bars removed)
+Distinct data scenarios:
+  A  150h = 200h : NZDCAD 3 gaps + US500 1 gap = 200 bars removed
+  B  250h = 300h : NZDCAD 2 gaps + US500 1 gap = 150 bars removed  (217h drops out)
+  C  500h = 1000h: NZDCAD 0 gaps + US500 1 gap =  50 bars removed  (all NZDCAD drop out)
+  D  1400h       : nothing masked                =   0 bars removed  (US500 1324h < 1400h)
 
-Only two distinct data scenarios exist. This script runs the 250h case by
-re-computing NZDCAD OOS with the 217h gap unmasked, then re-running Exp 4b.
-Other tickers are loaded from the c03736ca cache (unaffected -- no gaps > 150h).
+Scenario C is discriminating: isolates whether NZDCAD masking drives SP1.
+Scenario D is the control: should reproduce pre-masking +0.145.
+
+Scenarios A/B require re-running NZDCAD OOS (done in previous session for B).
+Scenarios C/D can use existing caches:
+  - For C: 6b97d016 NZDCAD (no masking) + c03736ca US500 (50 bars masked) + c03736ca others
+  - For D: 6b97d016 NZDCAD + 6b97d016 US500 + c03736ca others (= pre-masking control)
 
 Usage:
   cd D:\\ai_forex_bot
@@ -27,135 +33,213 @@ sys.path.insert(0, os.path.join(REPO, "src"))
 import execution_study as es
 
 CACHE_DIR = os.path.join(REPO, "results", "execution_study")
-HASH_200  = "c03736ca"   # 200h baseline
+HASH_MASKED   = "c03736ca"   # 200h baseline (all 4 gaps masked)
+HASH_UNMASKED = "6b97d016"   # pre-masking (no gaps masked)
 
-THRESHOLDS = [150, 200, 250, 300]
-
-# ---------------------------------------------------------------------------
-# Gap data (computed once from SUPER datasets)
-# ---------------------------------------------------------------------------
-NZDCAD_GAPS = [430.0, 445.0, 217.0]  # hours -- all gaps > 100h
+NZDCAD_GAPS = [430.0, 445.0, 217.0]
 US500_GAPS  = [1324.0]
+MAX_LB = 50
 
-def bars_removed(gaps: list, thr: float, max_lb: int) -> int:
-    return sum(1 for h in gaps if h > thr) * max_lb
 
-# ---------------------------------------------------------------------------
-# Load all caches for a given hash
-# ---------------------------------------------------------------------------
-def load_all_oos(hash_: str) -> list:
-    result = []
+def bars_removed(gaps, thr):
+    return sum(1 for h in gaps if h > thr) * MAX_LB
+
+
+def _load_oos(ticker, hash_):
+    path = os.path.join(CACHE_DIR, f"oos_cache_{ticker}_{hash_}.pkl")
+    if not os.path.exists(path):
+        print(f"  [MISSING] {path}")
+        return None
+    with open(path, "rb") as f:
+        return pickle.load(f)
+
+
+def _load_vol(ticker, hash_):
+    path = os.path.join(CACHE_DIR, f"vol_cache_{ticker}_{hash_}.pkl")
+    if not os.path.exists(path):
+        return None
+    with open(path, "rb") as f:
+        return pickle.load(f)
+
+
+def _build_dataset(nzdcad_hash, us500_hash):
+    """Assemble all_data and vol_casts from per-ticker caches.
+
+    Other 13 tickers always use HASH_MASKED (they have no gaps > any threshold,
+    so their data is identical across all scenarios).
+    """
+    all_data = []
+    vol_casts = {}
     for ticker in es.ALL_TICKERS:
-        path = os.path.join(CACHE_DIR, f"oos_cache_{ticker}_{hash_}.pkl")
-        if not os.path.exists(path):
-            print(f"  [MISSING] {path}")
-            continue
-        with open(path, "rb") as f:
-            result.append(pickle.load(f))
-    return result
+        if ticker == "NZDCAD":
+            h = nzdcad_hash
+        elif ticker == "US500":
+            h = us500_hash
+        else:
+            h = HASH_MASKED
+        oos = _load_oos(ticker, h)
+        if oos is not None:
+            all_data.append(oos)
+        vf = _load_vol(ticker, h)
+        if vf is not None:
+            vol_casts[ticker] = vf
+    return all_data, vol_casts
 
-# ---------------------------------------------------------------------------
-# Run NZDCAD OOS at a given GAP_MASK_MIN_H without touching the global cache
-# ---------------------------------------------------------------------------
-def run_nzdcad_at_threshold(gap_min_h: float) -> dict | None:
-    print(f"  Re-running NZDCAD with GAP_MASK_MIN_H={gap_min_h}h ...")
+
+def run_nzdcad_at_threshold(gap_min_h):
+    print(f"  Re-running NZDCAD OOS with GAP_MASK_MIN_H={gap_min_h}h ...")
     orig = es.GAP_MASK_MIN_H
     es.GAP_MASK_MIN_H = gap_min_h
     try:
-        result = es._collect_oos(
-            "NZDCAD", es.N_ESTIMATORS, use_cache=False,
-            device="cpu", n_jobs=es.N_JOBS,
-        )
+        oos = es._collect_oos("NZDCAD", es.N_ESTIMATORS, use_cache=False,
+                              device="cpu", n_jobs=es.N_JOBS)
+        vf = es._build_vol_forecast("NZDCAD", use_cache=False, device="cpu")
+    except Exception as ex:
+        print(f"  NZDCAD run failed: {ex}")
+        oos, vf = None, None
     finally:
         es.GAP_MASK_MIN_H = orig
-    return result
+    return oos, vf
 
-# ---------------------------------------------------------------------------
-# Main sensitivity loop
-# ---------------------------------------------------------------------------
+
+def run_exp4b_silent(all_data, vol_casts):
+    """Run exp4b_exposure_matched with stdout suppressed for brevity."""
+    import io, contextlib
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        result = es.exp4b_exposure_matched(all_data, vol_casts)
+    return result, buf.getvalue()
+
+
+def extract_sp1(e4b):
+    sp_deltas = e4b.get("sp_sh_deltas", {})
+    return sp_deltas.get("Sub-period 1", float("nan"))
+
+
 def main():
     print("=" * 70)
-    print("Exp 4b threshold sensitivity (GAP_MASK_MIN_H)")
+    print("Exp 4b extended threshold sensitivity (GAP_MASK_MIN_H)")
     print("=" * 70)
 
-    # 1. Report bars removed per threshold
-    print("\nBars removed per threshold (max_lookback=50 for both tickers):")
-    print(f"  {'Threshold':>10}  {'NZDCAD':>10}  {'US500':>10}  {'Total':>10}")
-    max_lb = 50  # actual max_lb for both tickers (8 features)
-    for thr in THRESHOLDS:
-        nz = bars_removed(NZDCAD_GAPS, thr, max_lb)
-        u5 = bars_removed(US500_GAPS,  thr, max_lb)
-        print(f"  {thr:>10}h  {nz:>10}  {u5:>10}  {nz+u5:>10}")
+    # -----------------------------------------------------------------------
+    # Bars-removed table
+    # -----------------------------------------------------------------------
+    print("\nBars removed per threshold (max_lookback=50):")
+    print(f"  {'Threshold':>10}  {'NZDCAD':>8}  {'US500':>8}  {'Total':>8}  {'Scenario':>12}")
+    all_thresholds = [150, 200, 250, 300, 500, 1000, 1400]
+    for thr in all_thresholds:
+        nz = bars_removed(NZDCAD_GAPS, thr)
+        u5 = bars_removed(US500_GAPS, thr)
+        if thr in (150, 200):
+            sc = "A"
+        elif thr in (250, 300):
+            sc = "B"
+        elif thr in (500, 1000):
+            sc = "C"
+        else:
+            sc = "D"
+        print(f"  {thr:>10}h  {nz:>8}  {u5:>8}  {nz+u5:>8}  {sc:>12}")
 
-    print("\nNote: 150h == 200h and 250h == 300h (same gaps masked). "
-          "Two distinct scenarios exist.")
+    print("\nDistinct data scenarios:")
+    print("  A (150h=200h): NZDCAD 3 gaps + US500 1 gap -- 200 bars removed")
+    print("  B (250h=300h): NZDCAD 2 gaps + US500 1 gap -- 150 bars removed")
+    print("  C (500h=1000h): NZDCAD 0 gaps + US500 1 gap -- 50 bars removed  [DISCRIMINATING]")
+    print("  D (1400h):      nothing masked               --  0 bars removed  [CONTROL]")
 
-    # 2. Baseline: 200h (c03736ca cache)
-    print(f"\n--- Baseline 200h (hash={HASH_200}) ---")
-    all_data_200 = load_all_oos(HASH_200)
-    vol_casts_200 = {}
-    for ticker in es.ALL_TICKERS:
-        vpath = os.path.join(CACHE_DIR, f"vol_cache_{ticker}_{HASH_200}.pkl")
-        if os.path.exists(vpath):
-            with open(vpath, "rb") as f:
-                vol_casts_200[ticker] = pickle.load(f)
-    e4b_200 = es.exp4b_exposure_matched(all_data_200, vol_casts_200)
-    sp1_200 = e4b_200.get("sp_sh_deltas", {}).get("Sub-period 1", float("nan"))
-    print(f"  SP1 delta: {sp1_200:+.4f}  (gate={es.GATE_E4B_DELTA})")
-    print(f"  Pass: {e4b_200.get('passed')}  "
-          f"sub-period wins: {e4b_200.get('sp_wins', '?')}/3")
+    results = {}  # scenario -> (sp1_delta, passed, sp_wins)
 
-    # 3. 250h scenario: re-run NZDCAD with GAP_MASK_MIN_H=250h
-    print(f"\n--- 250h threshold (217h NZDCAD gap NOT masked) ---")
-    nzdcad_250 = run_nzdcad_at_threshold(250.0)
-    if nzdcad_250 is None:
-        print("  NZDCAD run failed -- skip 250h result")
-        return
+    # -----------------------------------------------------------------------
+    # Scenario A (200h baseline -- already computed; load from cache)
+    # -----------------------------------------------------------------------
+    print(f"\n--- Scenario A: 200h baseline (hash={HASH_MASKED}) ---")
+    all_data_A, vol_casts_A = _build_dataset(HASH_MASKED, HASH_MASKED)
+    e4b_A, _ = run_exp4b_silent(all_data_A, vol_casts_A)
+    sp1_A = extract_sp1(e4b_A)
+    results["A"] = (sp1_A, e4b_A.get("passed"), e4b_A.get("sp_wins"))
+    print(f"  SP1 delta={sp1_A:+.4f}  passed={e4b_A.get('passed')}  sp_wins={e4b_A.get('sp_wins')}/3")
 
-    # Build combined data: replace NZDCAD entry
-    all_data_250 = [d for d in all_data_200 if d["ticker"] != "NZDCAD"]
-    all_data_250.append(nzdcad_250)
-    # Re-use cached vol forecasts (other tickers unaffected; NZDCAD vol forecast
-    # changes slightly but vol_casts are keyed by ticker -- replace NZDCAD)
-    vol_casts_250 = dict(vol_casts_200)  # shallow copy
+    # -----------------------------------------------------------------------
+    # Scenario B (250h -- re-run NZDCAD with 217h gap unmasked)
+    # -----------------------------------------------------------------------
+    print(f"\n--- Scenario B: 250h (217h NZDCAD gap unmasked) ---")
+    nzdcad_B_oos, nzdcad_B_vf = run_nzdcad_at_threshold(250.0)
+    if nzdcad_B_oos is not None:
+        all_data_B = [d for d in all_data_A if d["ticker"] != "NZDCAD"] + [nzdcad_B_oos]
+        vol_casts_B = dict(vol_casts_A)
+        if nzdcad_B_vf is not None:
+            vol_casts_B["NZDCAD"] = nzdcad_B_vf
+        e4b_B, _ = run_exp4b_silent(all_data_B, vol_casts_B)
+        sp1_B = extract_sp1(e4b_B)
+        results["B"] = (sp1_B, e4b_B.get("passed"), e4b_B.get("sp_wins"))
+        print(f"  SP1 delta={sp1_B:+.4f}  passed={e4b_B.get('passed')}  sp_wins={e4b_B.get('sp_wins')}/3")
+    else:
+        print("  SKIPPED (run failed)")
 
-    # Re-run vol forecast for NZDCAD at 250h threshold
-    print(f"  Re-running NZDCAD vol forecast at 250h ...")
-    orig_gm = es.GAP_MASK_MIN_H
-    es.GAP_MASK_MIN_H = 250.0
-    try:
-        vf_nzdcad = es._build_vol_forecast("NZDCAD", use_cache=False, device="cpu")
-    except Exception as ex:
-        print(f"  Vol forecast failed: {ex}. Using 200h vol forecast.")
-        vf_nzdcad = vol_casts_200.get("NZDCAD")
-    finally:
-        es.GAP_MASK_MIN_H = orig_gm
+    # -----------------------------------------------------------------------
+    # Scenario C (500h -- NZDCAD 0 gaps masked, US500 still masked)
+    # Uses 6b97d016 NZDCAD (pre-masking) + c03736ca US500 + c03736ca others
+    # -----------------------------------------------------------------------
+    print(f"\n--- Scenario C: 500h (all NZDCAD gaps unmasked, US500 still masked) ---")
+    all_data_C, vol_casts_C = _build_dataset(HASH_UNMASKED, HASH_MASKED)
+    if all_data_C:
+        e4b_C, _ = run_exp4b_silent(all_data_C, vol_casts_C)
+        sp1_C = extract_sp1(e4b_C)
+        results["C"] = (sp1_C, e4b_C.get("passed"), e4b_C.get("sp_wins"))
+        print(f"  SP1 delta={sp1_C:+.4f}  passed={e4b_C.get('passed')}  sp_wins={e4b_C.get('sp_wins')}/3")
+    else:
+        print("  SKIPPED (cache missing)")
 
-    if vf_nzdcad is not None:
-        vol_casts_250["NZDCAD"] = vf_nzdcad
+    # -----------------------------------------------------------------------
+    # Scenario D (1400h control -- nothing masked)
+    # Uses 6b97d016 for both NZDCAD and US500; other 13 tickers: c03736ca
+    # (identical since they have no gaps > any threshold)
+    # Expected: SP1 delta ~ +0.145 (pre-masking baseline)
+    # -----------------------------------------------------------------------
+    print(f"\n--- Scenario D: 1400h control (nothing masked -- pre-masking baseline) ---")
+    all_data_D, vol_casts_D = _build_dataset(HASH_UNMASKED, HASH_UNMASKED)
+    if all_data_D:
+        e4b_D, _ = run_exp4b_silent(all_data_D, vol_casts_D)
+        sp1_D = extract_sp1(e4b_D)
+        results["D"] = (sp1_D, e4b_D.get("passed"), e4b_D.get("sp_wins"))
+        print(f"  SP1 delta={sp1_D:+.4f}  passed={e4b_D.get('passed')}  sp_wins={e4b_D.get('sp_wins')}/3")
+    else:
+        print("  SKIPPED (cache missing)")
 
-    e4b_250 = es.exp4b_exposure_matched(all_data_250, vol_casts_250)
-    sp1_250 = e4b_250.get("sp_sh_deltas", {}).get("SP1", float("nan"))
-    print(f"  SP1 delta: {sp1_250:+.4f}  (gate={es.GATE_E4B_DELTA})")
-    print(f"  Pass: {e4b_250.get('passed')}  "
-          f"sub-period wins: {e4b_250.get('sp_wins', '?')}/3")
-
-    # 4. Summary table
+    # -----------------------------------------------------------------------
+    # Summary table
+    # -----------------------------------------------------------------------
     print("\n" + "=" * 70)
-    print("Summary")
+    print("Summary -- SP1 delta at all thresholds")
     print("=" * 70)
-    print(f"  {'Threshold':>10}  {'Bars removed':>14}  {'SP1 delta':>12}  {'Gate':>8}  {'Verdict':>10}")
-    results = [
-        (150, 200, sp1_200, e4b_200.get("passed")),
-        (200, 200, sp1_200, e4b_200.get("passed")),
-        (250, 150, sp1_250, e4b_250.get("passed")),
-        (300, 150, sp1_250, e4b_250.get("passed")),
+    scenario_rows = [
+        (150,  200, "A"),
+        (200,  200, "A"),
+        (250,  150, "B"),
+        (300,  150, "B"),
+        (500,   50, "C"),
+        (1000,  50, "C"),
+        (1400,   0, "D"),
     ]
-    for thr, nbars, sp1, passed in results:
+    print(f"  {'Threshold':>10}  {'Bars':>6}  {'SP1 delta':>12}  {'Gate':>6}  {'Verdict':>8}")
+    for thr, nbars, sc in scenario_rows:
+        if sc not in results:
+            print(f"  {thr:>10}h  {nbars:>6}  {'SKIPPED':>12}  {'':>6}  {'':>8}")
+            continue
+        sp1, passed, sp_wins = results[sc]
         verdict = "PASS" if passed else "FAIL"
-        note = "(same as 150h)" if thr == 200 else "(same as 250h)" if thr == 300 else ""
-        print(f"  {thr:>10}h  {nbars:>14}  {sp1:>+12.4f}  "
-              f"{es.GATE_E4B_DELTA:>8}  {verdict:>10}  {note}")
+        tag = f"[{sc}]"
+        print(f"  {thr:>10}h  {nbars:>6}  {sp1:>+12.4f}  {es.GATE_E4B_DELTA:>6}  {verdict:>8}  {tag}")
+
+    # Fragility statement
+    if "A" in results and "D" in results:
+        sp1_a = results["A"][0]
+        sp1_d = results["D"][0]
+        if np.isfinite(sp1_a) and np.isfinite(sp1_d):
+            move = sp1_a - sp1_d
+            gate = es.GATE_E4B_DELTA
+            pct = abs(move) / gate * 100
+            print(f"\nFragility: removing {200} bars shifted SP1 by {move:+.4f} "
+                  f"({pct:.1f}% of gate). Pre-masking +{sp1_d:.4f} -> post-masking +{sp1_a:.4f}.")
 
 
 if __name__ == "__main__":

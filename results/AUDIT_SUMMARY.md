@@ -22,7 +22,7 @@ Five audit stages, covering the full pipeline from raw data to published numbers
 
 ## Bugs Found and Fixed
 
-15 bugs discovered. All produced materially wrong results before the fix.
+17 bugs discovered. 15 produced materially wrong results; Bugs #16 and #17 did not affect any gate verdict.
 
 | Bug | Severity | Published number affected | Direction of error |
 |---|---|---|---|
@@ -39,8 +39,10 @@ Five audit stages, covering the full pipeline from raw data to published numbers
 | #11 — Break-even sweep stops at first entry ≥ gate | Medium | Same as #4 | Understated |
 | #12 — Carry income omitted from portfolio returns | High | Study 9 carry gross Sharpe: −0.066 → +0.415 | Severely deflated |
 | #13 — vol_forecast DEFAULT_TICKERS mismatch | Low | README Spearman range: 0.46–0.60 → 0.44–0.60 | Overstated (XAUUSD was 0.444 not 0.46) |
-| #14 — `_backtest_scaled` lacked cost assertion | Low | None (dead code) | Forward guard |
+| #14 — `_backtest_scaled` lacked cost assertion | Low | None (forward guard only) | No number changed |
 | #15 — Study 9 data-gap disclosure and saturated universe undisclosed | Medium | January 2026 recovery claim qualified; drop-out dates corrected | Recovery is specific to degenerate-universe tail |
+| #16 — Near-miss annotation applied only to failures | Low | None — no gate verdicts changed | Asymmetry in reporting: equally marginal passes were unlabelled |
+| #17 — AUDIT.md hand-entered Exp 5 delta with fabricated causal explanation | High | Narrative only — Exp 5 gate verdict unchanged | Wrong delta (−0.141 vs true −0.003); mechanism invented to explain non-existent effect |
 
 ---
 

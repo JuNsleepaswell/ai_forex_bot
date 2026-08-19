@@ -48,7 +48,7 @@ The process is the product.
 
 **Pre-committed gates.** Every acceptance criterion is stated as a code constant before any results are computed. The gate is never moved after seeing the data. Two passing gates cleared their tightest sub-period criterion by under 1% of threshold; both are labelled near-misses in the documents where they appear, not quietly accepted.
 
-**Fourteen documented bugs, three of which retracted published results.** Bug #9 (`edge_pips × h` inflation at h=12) caused 11/15 pairs to appear to pass a gate that only 2 actually pass — a published PASS turned into a FAIL. Bug #10 (cost charged at 2× the round-trip rate per leg) caused Exp 2 to report no break-even at any tested cost when the true figure is 0.6 pip RT. Bug #12 (carry income excluded from portfolio returns) caused the carry study to read gross Sharpe –0.066 — negative, contradicting 40 years of empirical literature — when the correct figure is +0.415.
+**Seventeen documented bugs, three of which retracted published results; Bug #17 introduced a fabricated causal narrative.** Bug #9 (`edge_pips × h` inflation at h=12) caused 11/15 pairs to appear to pass a gate that only 2 actually pass — a published PASS turned into a FAIL. Bug #10 (cost charged at 2× the round-trip rate per leg) caused Exp 2 to report no break-even at any tested cost when the true figure is 0.6 pip RT. Bug #12 (carry income excluded from portfolio returns) caused the carry study to read gross Sharpe –0.066 — negative, contradicting 40 years of empirical literature — when the correct figure is +0.415. Bug #17 is different in kind: a hand-entered audit table recorded a wrong number (Exp 5 delta −0.141 instead of −0.003), then supplied a plausible mechanism to explain the non-existent effect. The gate verdict was always correct; the narrative was not.
 
 **Five-stage pipeline audit.** Stages: reproducibility, data integrity, feature leakage, train/test discipline, backtest mechanics, and reporting integrity. Every step is documented in [results/AUDIT.md](results/AUDIT.md). 225 permanent regression tests cover gap detection, cost accounting in every P&L function, FINDINGS.md auto-generation, and README/FINDINGS cross-checks.
 
@@ -163,6 +163,21 @@ Since Sharpe is well above the gate at low cost, the loop set `breakeven_cost = 
 **Detected:** Stage 4 cost-accounting audit.  
 **Status:** Not yet fixed. `tests/test_cost_accounting.py::TestExecutionStudyCostAssertions::test_backtest_scaled_has_cost_assertion` will fail until resolved.  
 **Cost if undetected:** A future Bug #10-class regression in `_backtest_scaled` would not be caught by any live check.
+
+### 16 — Near-miss annotation applied only to failures (systematic asymmetry)
+
+**What:** `_near_miss_str` in `lowfreq_carry_momentum.py` and `_near_miss` in `carry_crash_filter.py` only annotated results within 10% of a gate when they failed. A pass by 4.8% received no annotation; a failure by the same margin was labelled "near-miss." The asymmetry systematically qualified fragile failures while leaving equally fragile passes unmarked — favouring positive results in presentation.  
+**Detected:** Audit of the Exp 4b pass: SP1 delta +0.157 vs gate 0.150 (margin 4.8%) was labelled "PASSES" without qualification. A failure by 4.8% would have been labelled "near-miss (FAILS)."  
+**Numbers affected:** No gate verdicts changed. The Exp 4b pass now carries "(marginal pass)" annotation.  
+**Fix:** Replaced with symmetric `_marginal_str(actual, gate)`: annotates "(marginal pass; margin X)" above gate and "(near-miss; margin X)" below, both within `NEAR_MISS_FRAC=0.10`.
+
+### 17 — AUDIT.md recorded wrong Exp 5 delta with fabricated causal explanation
+
+**What:** AUDIT.md Stage 1 Correction 3 contained a hand-entered before/after table with Exp 5 fleet Sharpe "After = −0.358, Delta = −0.141". The true re-run value was −0.220 (delta −0.003 — within rounding noise of the pre-masking figure). The document then offered a mechanism explaining the non-existent −0.141 movement: "US500 fold 67 contributed a +4.44% gap return... inflating T3 Sharpe." The mechanism was authored to explain a number that was wrong because it was hand-entered. The Exp 5 gate verdict (FAILS) was correct throughout.  
+**Detected:** Re-running Exp 5 and comparing output directly against AUDIT.md. The two-line mismatch triggered systematic verification of all hand-entered numbers.  
+**Why it survived initial review:** The explanation made the number feel checked. A plausible mechanism raises confidence in the figure it purports to explain — exactly backwards from what checking requires.  
+**Numbers affected:** AUDIT.md Exp 5 delta corrected (−0.003). `results/snapshot.json` corrected (exp5_best_tercile_fleet_sharpe: −0.358 → −0.220). Gate verdict unchanged.  
+**Fix:** `scripts/diff_snapshot.py --compare before.json after.json` generates before/after tables machine-from snapshot diffs. Any before/after claim in an audit document must be produced by this script, not hand-entered.
 
 ### 15 — FINDINGS data-gap disclosure stated wrong drop-out dates; saturated portfolio universe undisclosed
 

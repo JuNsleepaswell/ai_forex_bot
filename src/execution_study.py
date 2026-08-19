@@ -1998,7 +1998,7 @@ def _write_findings(results: dict) -> None:
         # from Stage 1 audit (config hash c03736ca, 2026-08-18).  If sp_winning_deltas
         # changes in a future run (e.g. new data or config change), update these
         # literals to match the new before/after values.
-        _e4b_near_miss_note = (
+        _e4b_marginal_note = (
             f" **The pass is fragile and post-hoc:** {_e4b_min_sp_name} cleared the "
             f"{GATE_E4B_DELTA} Sharpe-delta gate by {_e4b_min_sp_delta - GATE_E4B_DELTA:+.3f} "
             f"({_e4b_margin_pct}% of threshold). The gap-masking step that moved "
@@ -2010,7 +2010,7 @@ def _write_findings(results: dict) -> None:
             f"experiment via a post-hoc cleaning step is not a robust finding. "
             f"See AUDIT.md Stage 1 Correction 3 for threshold-sensitivity results."
         ) if _e4b_marginal_pass else ""
-        rule_outs.append(_e4b_pass_intro + _e4b_pass_body + _e4b_near_miss_note)
+        rule_outs.append(_e4b_pass_intro + _e4b_pass_body + _e4b_marginal_note)
     else:
         e4b_sh_ok = (np.isfinite(e4b.get("sh_delta", float("nan")))
                      and e4b.get("sh_delta", float("nan")) >= GATE_E4B_DELTA)
