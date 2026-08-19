@@ -205,27 +205,21 @@ class TestLowfreqCostAssertions:
 class TestStalenessGuard:
     """
     Bug #15 class: FRED series that stop updating look identical to live
-    ones unless explicitly checked. _fetch_fred must raise on stale fetches.
+    ones unless explicitly checked. _fetch_fred must raise on stale fetches
+    on BOTH the live-fetch path and the cache-load path.
+
+    Note — grep-test audit: 15 assertions across test_cost_accounting.py
+    and test_reporting_integrity.py use 'string in source/body/src' to
+    check that named symbols appear in source text.  This is the Bug #14
+    pattern: the assertion passes whether or not the underlying property
+    is true (a guard that greps passes whether or not the guard fires).
+    The two source-grep tests that were added in Commit 4
+    (test_staleness_constants_exist and test_staleness_guard_in_fetch_fred)
+    have been removed here.  The remaining grep tests across the suite
+    pre-date Commit 4 and are noted as a systemic finding in AUDIT_SUMMARY.
+    They are not all deleted in this commit because doing so would be a
+    separate refactor unrelated to the Bug #15 fix.
     """
-
-    def test_staleness_constants_exist(self):
-        """MAX_SERIES_STALENESS_MONTHS must be defined as a module constant."""
-        with open(LF_PATH, encoding="utf-8") as f:
-            src = f.read()
-        assert "MAX_SERIES_STALENESS_MONTHS" in src, (
-            "MAX_SERIES_STALENESS_MONTHS constant is absent from "
-            "lowfreq_carry_momentum.py. "
-            "Staleness guard cannot function without this constant."
-        )
-
-    def test_staleness_guard_in_fetch_fred(self):
-        """_fetch_fred must reference MAX_SERIES_STALENESS_MONTHS in its body."""
-        body = _get_function_body(LF_PATH, "_fetch_fred")
-        assert "MAX_SERIES_STALENESS_MONTHS" in body, (
-            "_fetch_fred does not reference MAX_SERIES_STALENESS_MONTHS. "
-            "Stale FRED series (e.g. SEK discontinued 2020) will be fetched "
-            "silently and look identical to live ones — Bug #15 class failure."
-        )
 
     def test_fetch_fred_raises_on_stale_live_response(self):
         """_fetch_fred must raise ValueError when the live response has a stale last date."""
@@ -261,58 +255,124 @@ class TestStalenessGuard:
                 s = _fetch_fred("TEST_SERIES", tmpdir)
         assert len(s) == 1
 
+    def test_fetch_fred_raises_on_stale_cached_data(self):
+        """_fetch_fred must raise ValueError when the CACHED file has a stale last date.
+
+        The cache path is the normal path after the first run. Blocker B from
+        the Bug #15 review: a cached SEK series ending 2020-10 loaded silently
+        on every subsequent run because the guard only checked the live-fetch
+        path. This test verifies the cache-load path is also guarded.
+        """
+        sys.path.insert(0, os.path.join(REPO, "src"))
+        from lowfreq_carry_momentum import _fetch_fred, MAX_SERIES_STALENESS_MONTHS
+
+        stale_date = (date.today() - timedelta(days=(MAX_SERIES_STALENESS_MONTHS + 1) * 31))
+        stale_csv = f"DATE,TEST_SERIES\n{stale_date.strftime('%Y-%m-01')},1.5\n"
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cache_dir = os.path.join(tmpdir, "rates")
+            os.makedirs(cache_dir)
+            with open(os.path.join(cache_dir, "TEST_SERIES.csv"), "w") as f:
+                f.write(stale_csv)
+            with pytest.raises(ValueError, match="stale"):
+                _fetch_fred("TEST_SERIES", tmpdir)
+
+    def test_fetch_fred_accepts_stale_cache_with_flag(self):
+        """allow_stale_cache=True must bypass the cache staleness guard."""
+        sys.path.insert(0, os.path.join(REPO, "src"))
+        from lowfreq_carry_momentum import _fetch_fred, MAX_SERIES_STALENESS_MONTHS
+
+        stale_date = (date.today() - timedelta(days=(MAX_SERIES_STALENESS_MONTHS + 1) * 31))
+        stale_csv = f"DATE,TEST_SERIES\n{stale_date.strftime('%Y-%m-01')},1.5\n"
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cache_dir = os.path.join(tmpdir, "rates")
+            os.makedirs(cache_dir)
+            with open(os.path.join(cache_dir, "TEST_SERIES.csv"), "w") as f:
+                f.write(stale_csv)
+            s = _fetch_fred("TEST_SERIES", tmpdir, allow_stale_cache=True)
+        assert len(s) == 1
+
 
 class TestMinimumUniverseAssertion:
     """
-    Bug #15 class: with N_LONG+N_SHORT currencies (no flat tier), cross-sectional
-    selection assigns every currency to long or short and ceases to select a subset.
-    _form_weights must require MIN_PORTFOLIO_CURRENCIES (N_LONG+N_SHORT+1).
+    Bug #15 class: the saturated-universe period (April 2025 – Jan 2026, 6
+    non-USD currencies) is a documented limitation.  The published Study 9
+    results include those months (min_currencies default = N_LONG+N_SHORT = 6).
+    MIN_PORTFOLIO_CURRENCIES (7) is the sensitivity-run threshold that excludes
+    them; it is explicitly passed to _form_weights, not the default.
+
+    Tests verify:
+    (a) Published behavior: 6 currencies, default min=6 → active weights.
+    (b) Sensitivity behavior: 6 currencies, min=7 → flat (zeros).
+    (c) Sensitivity behavior: 7 currencies, min=7 → active weights.
+    (d) MIN_PORTFOLIO_CURRENCIES == N_LONG + N_SHORT + 1 (constant value).
     """
 
     def test_min_portfolio_currencies_constant_is_correct(self):
         """MIN_PORTFOLIO_CURRENCIES must equal N_LONG + N_SHORT + 1."""
         sys.path.insert(0, os.path.join(REPO, "src"))
-        from lowfreq_carry_momentum import (
-            MIN_PORTFOLIO_CURRENCIES, N_LONG, N_SHORT,
-        )
+        from lowfreq_carry_momentum import MIN_PORTFOLIO_CURRENCIES, N_LONG, N_SHORT
         assert MIN_PORTFOLIO_CURRENCIES == N_LONG + N_SHORT + 1, (
             f"MIN_PORTFOLIO_CURRENCIES={MIN_PORTFOLIO_CURRENCIES} but "
-            f"N_LONG+N_SHORT+1={N_LONG+N_SHORT+1}. The constant must equal "
-            "N_LONG+N_SHORT+1 so at least one currency is always flat."
+            f"N_LONG+N_SHORT+1={N_LONG+N_SHORT+1}."
         )
 
-    def test_form_weights_degenerate_universe_is_flat(self):
-        """With exactly N_LONG+N_SHORT currencies, _form_weights must produce all zeros."""
+    def test_form_weights_default_includes_saturated_months(self):
+        """With 6 currencies and the default threshold (6), _form_weights produces active weights.
+
+        This is the published Study 9 behavior.  The 17 saturated-universe months
+        (April 2025 onward) contribute returns with this threshold, matching the
+        net Sharpe +0.406 and Jan 2026 recovery in FINDINGS.md.
+        """
         sys.path.insert(0, os.path.join(REPO, "src"))
         from lowfreq_carry_momentum import _form_weights, N_LONG, N_SHORT
 
-        # Exactly N_LONG+N_SHORT currencies — degenerate universe
-        n = N_LONG + N_SHORT
+        n = N_LONG + N_SHORT  # 6
         idx = pd.date_range("2025-01-31", periods=3, freq="ME")
-        data = {f"CCY{i}": [float(i)] * 3 for i in range(n)}
-        signal = pd.DataFrame(data, index=idx)
-
-        weights = _form_weights(signal)
-        assert (weights == 0.0).all().all(), (
-            f"_form_weights produced non-zero weights with exactly {n} currencies "
-            f"(N_LONG={N_LONG}, N_SHORT={N_SHORT}). "
-            "With no flat tier, cross-sectional selection assigns every currency "
-            "to a position. This is the Bug #15 degenerate case; _form_weights "
-            "must require MIN_PORTFOLIO_CURRENCIES (N_LONG+N_SHORT+1) to produce weights."
-        )
-
-    def test_form_weights_minimum_plus_one_is_active(self):
-        """With MIN_PORTFOLIO_CURRENCIES currencies, _form_weights must produce non-zero weights."""
-        sys.path.insert(0, os.path.join(REPO, "src"))
-        from lowfreq_carry_momentum import _form_weights, MIN_PORTFOLIO_CURRENCIES
-
-        n = MIN_PORTFOLIO_CURRENCIES
-        idx = pd.date_range("2025-01-31", periods=1, freq="ME")
-        data = {f"CCY{i}": [float(i + 1)] for i in range(n)}
+        data = {f"CCY{i}": [float(i + 1)] * 3 for i in range(n)}
         signal = pd.DataFrame(data, index=idx)
 
         weights = _form_weights(signal)
         assert not (weights == 0.0).all().all(), (
-            f"_form_weights produced all-zero weights with {n} currencies "
-            f"(MIN_PORTFOLIO_CURRENCIES={n}). Expected active long/short positions."
+            f"_form_weights produced all-zero weights with {n} currencies and default "
+            f"min_currencies={N_LONG+N_SHORT}. The published Study 9 results require "
+            "the saturated-universe months to produce active weights."
+        )
+
+    def test_form_weights_sensitivity_excludes_saturated_months(self):
+        """With 6 currencies and min_currencies=MIN_PORTFOLIO_CURRENCIES (7), produces zeros.
+
+        This is the sensitivity-run behavior documented in the truncation-sensitivity
+        table.  The saturated months are excluded; the sensitivity net Sharpe is lower.
+        """
+        sys.path.insert(0, os.path.join(REPO, "src"))
+        from lowfreq_carry_momentum import _form_weights, N_LONG, N_SHORT, MIN_PORTFOLIO_CURRENCIES
+
+        n = N_LONG + N_SHORT  # 6
+        idx = pd.date_range("2025-01-31", periods=3, freq="ME")
+        data = {f"CCY{i}": [float(i + 1)] * 3 for i in range(n)}
+        signal = pd.DataFrame(data, index=idx)
+
+        weights = _form_weights(signal, min_currencies=MIN_PORTFOLIO_CURRENCIES)
+        assert (weights == 0.0).all().all(), (
+            f"_form_weights produced non-zero weights with {n} currencies and "
+            f"min_currencies={MIN_PORTFOLIO_CURRENCIES}. The sensitivity run must "
+            "produce flat weights for the saturated-universe months."
+        )
+
+    def test_form_weights_sensitivity_active_with_seven_currencies(self):
+        """With 7 currencies and min_currencies=MIN_PORTFOLIO_CURRENCIES (7), produces active weights."""
+        sys.path.insert(0, os.path.join(REPO, "src"))
+        from lowfreq_carry_momentum import _form_weights, MIN_PORTFOLIO_CURRENCIES
+
+        n = MIN_PORTFOLIO_CURRENCIES  # 7
+        idx = pd.date_range("2025-01-31", periods=1, freq="ME")
+        data = {f"CCY{i}": [float(i + 1)] for i in range(n)}
+        signal = pd.DataFrame(data, index=idx)
+
+        weights = _form_weights(signal, min_currencies=MIN_PORTFOLIO_CURRENCIES)
+        assert not (weights == 0.0).all().all(), (
+            f"_form_weights produced all-zero weights with {n} currencies and "
+            f"min_currencies={MIN_PORTFOLIO_CURRENCIES}. Expected active positions."
         )

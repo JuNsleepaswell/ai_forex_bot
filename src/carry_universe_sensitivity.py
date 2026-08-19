@@ -39,6 +39,7 @@ from lowfreq_carry_momentum import (
     DATA_DIR,
     N_LONG,
     N_SHORT,
+    MIN_PORTFOLIO_CURRENCIES,
 )
 from carry_crash_filter import _longest_underwater
 
@@ -46,22 +47,31 @@ OUT_DIR = os.path.join(REPO_ROOT, "results", "lowfreq")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 TRUNCATION_DATES = {
-    "full":    None,          # no truncation -- baseline
+    "full":    None,          # no truncation -- baseline (min_currencies=6)
     "2025-03": "2025-03-31",  # last month with >6 non-USD currencies
     "2024-06": "2024-06-30",  # last month with >=2 flat currencies (8 present)
 }
+# Sensitivity run: full sample but exclude months with <7 currencies.
+# This is the min=7 (MIN_PORTFOLIO_CURRENCIES) threshold sensitivity.
+TRUNCATION_DATES_MIN7 = {"full_min7": None}
 
 
 def _run_carry(fx_price: pd.DataFrame, fx_ret: pd.DataFrame,
-               rates: pd.DataFrame, label: str) -> dict:
-    """Run carry backtest pipeline and return key metrics."""
+               rates: pd.DataFrame, label: str,
+               min_currencies: int = N_LONG + N_SHORT) -> dict:
+    """Run carry backtest pipeline and return key metrics.
+
+    min_currencies: passed to _form_weights.  Default N_LONG+N_SHORT (6)
+    matches the published Study 9 results.  Pass MIN_PORTFOLIO_CURRENCIES (7)
+    for the sensitivity run that excludes the saturated-universe months.
+    """
     carry_sig = _carry_signal(rates)
     ccys = [c for c in fx_ret.columns if c in carry_sig.columns]
     carry_sig = carry_sig[ccys]
     ret_aligned = fx_ret[ccys]
     carry_income = carry_sig / 12.0 / 100.0
 
-    base_w = _form_weights(carry_sig)
+    base_w = _form_weights(carry_sig, min_currencies=min_currencies)
     scaled_w = _vol_target_weights(base_w, ret_aligned)
     net = _backtest(scaled_w, ret_aligned, BASELINE_COST_BPS, f"carry_{label}",
                     carry_income=carry_income)
@@ -192,6 +202,22 @@ for label, end_date in TRUNCATION_DATES.items():
     else:
         print("  Jun 2007 peak:   not applicable (sample starts after Jun 2007)")
 
+# Sensitivity run: full sample, min_currencies=7 (excludes saturated months).
+print(f"\n--- full_min7 (full sample, min_currencies=MIN_PORTFOLIO_CURRENCIES={MIN_PORTFOLIO_CURRENCIES}) ---")
+r_min7 = _run_carry(fx_price_full, fx_ret_full, rates_full, "full_min7",
+                    min_currencies=MIN_PORTFOLIO_CURRENCIES)
+results["full_min7"] = r_min7
+if "error" in r_min7:
+    print(f"  ERROR: {r_min7['error']}")
+else:
+    print(f"  Sample:          {r_min7['sample_start']} – {r_min7['sample_end']} ({r_min7['n_months']} months)")
+    print(f"  Gross Sharpe:    {r_min7['sharpe_gross']:+.3f}")
+    print(f"  Net Sharpe:      {r_min7['sharpe_net']:+.3f}  (gate: 0.3 — {'PASSES' if r_min7['sharpe_net'] >= 0.3 else 'FAILS'})")
+    print(f"  Ann. return:     {r_min7['ann_ret_pct']:+.1f}%")
+    print(f"  Max DD:          {r_min7['max_dd_pct']:.1f}%")
+    print(f"  Longest UW:      {r_min7['longest_uw']} months")
+    print(f"  Recovery:        {r_min7['recovery_date']}")
+
 # ── Summary table ──────────────────────────────────────────────────────────────
 print("\n" + "=" * 90)
 print("SUMMARY TABLE")
@@ -226,5 +252,17 @@ for t, n in critical.items():
         }.get(int(n), f"{int(n)} currencies")
         print(f"  {t.strftime('%Y-%m'):<10} {int(n):>4}  {regime}")
         prev_n = n
+
+# ── Save truncation sensitivity results for _write_findings ───────────────────
+import json
+
+def _serialise(r: dict) -> dict:
+    """Strip non-JSON-serialisable fields (Series) for JSON save."""
+    return {k: v for k, v in r.items() if k not in ("net_series", "gross_series")}
+
+sensitivity_path = os.path.join(OUT_DIR, "truncation_sensitivity.json")
+with open(sensitivity_path, "w") as f:
+    json.dump({label: _serialise(r) for label, r in results.items()}, f, indent=2)
+print(f"\nTruncation sensitivity results saved: {sensitivity_path}")
 
 print("\nDone.")

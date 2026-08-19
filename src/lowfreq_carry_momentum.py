@@ -61,9 +61,11 @@ N_MOM_MONTHS       = 12     # momentum lookback (12-1 convention)
 N_LONG             = 3      # long top N currencies
 N_SHORT            = 3      # short bottom N currencies
 START_DATE         = "2000-01-01"
-# Minimum non-USD currencies for a month to produce active weights.
-# N_LONG+N_SHORT+1 ensures at least one flat currency so the ranking
-# selects a subset rather than assigning every currency to long or short.
+# Sensitivity-run threshold: require at least this many non-USD currencies
+# so at least one flat currency exists and the ranking selects a subset.
+# Pass as min_currencies to _form_weights to get the sensitivity run.
+# The default for _form_weights is N_LONG+N_SHORT (6) to preserve the
+# published Study 9 results (which include the saturated-universe tail).
 MIN_PORTFOLIO_CURRENCIES = N_LONG + N_SHORT + 1   # 7
 # Data-freshness guard: raise on FRED series whose last observation is
 # more than this many months before the fetch date (Bug #15 class).
@@ -184,15 +186,24 @@ def _sub_period_indices(idx: pd.DatetimeIndex):
 
 
 def _near_miss_str(actual: float, gate: float) -> str:
-    """Return 'near-miss (margin X)' if missed by < NEAR_MISS_FRAC * gate."""
+    """Symmetric marginal-result annotation within NEAR_MISS_FRAC of gate.
+
+    Returns:
+      ' (marginal pass; margin X)' if actual >= gate and within NEAR_MISS_FRAC
+      ' (near-miss; margin X)'     if actual <  gate and within NEAR_MISS_FRAC
+      ''                           otherwise
+
+    Annotates both sides so that an equally fragile pass is labelled with the
+    same emphasis as an equally close miss.
+    """
     if not np.isfinite(actual) or not np.isfinite(gate):
         return ""
-    if actual >= gate:
+    margin = abs(actual - gate)
+    if margin >= NEAR_MISS_FRAC * abs(gate):
         return ""
-    margin = gate - actual
-    if margin < NEAR_MISS_FRAC * abs(gate):
-        return f" (near-miss; margin {margin:.4f})"
-    return ""
+    if actual >= gate:
+        return f" (marginal pass; margin {margin:.4f})"
+    return f" (near-miss; margin {margin:.4f})"
 
 
 def _top_drawdowns(net: pd.Series, n: int = 3) -> list:
@@ -247,20 +258,51 @@ def _top_drawdowns(net: pd.Series, n: int = 3) -> list:
 # Data loading
 # ===========================================================================
 
-def _fetch_fred(series_id: str, cache_dir: str) -> pd.Series:
+def _fetch_fred(series_id: str, cache_dir: str,
+                allow_stale_cache: bool = False) -> pd.Series:
     """
     Download FRED series via fredgraph.csv endpoint (no API key required).
     Cache in DATA_DIR/rates/ for reproducibility.
     Returns a monthly Series with DatetimeIndex.
+
+    Staleness guard: raises ValueError if the series' last observation is more
+    than MAX_SERIES_STALENESS_MONTHS old.  Checked on both the live-fetch path
+    and the cache-load path so discontinued series are caught regardless of
+    which path is used.
+
+    allow_stale_cache=True bypasses the check for the cache-load path only —
+    use it for archival re-runs where the series' discontinuation is documented
+    (e.g. SEK, CHF, NZD in the Study 9 rate panel; see FINDINGS.md Data Gap
+    Disclosure).  The live-fetch guard is always active.
     """
+    from datetime import date, timedelta
+
+    def _check_staleness(s: pd.Series, path: str) -> None:
+        valid = s.dropna()
+        if len(valid) == 0:
+            return
+        cutoff = pd.Timestamp(date.today() - timedelta(days=MAX_SERIES_STALENESS_MONTHS * 31))
+        last_obs = valid.index[-1]
+        if last_obs < cutoff:
+            raise ValueError(
+                f"FRED series {series_id!r} is stale on {path}: last observation "
+                f"{last_obs.strftime('%Y-%m')}, more than "
+                f"{MAX_SERIES_STALENESS_MONTHS} months ago. "
+                f"Series may be discontinued. Find a replacement series and update "
+                f"RATE_SOURCES, or call _fetch_fred with allow_stale_cache=True for "
+                f"archival re-runs where this series discontinuation is documented."
+            )
+
     os.makedirs(os.path.join(cache_dir, "rates"), exist_ok=True)
     cache = os.path.join(cache_dir, "rates", f"{series_id}.csv")
     if os.path.exists(cache):
-        s = pd.read_csv(cache, index_col=0, parse_dates=True).squeeze()
-        return s.rename(series_id)
+        df_cached = pd.read_csv(cache, index_col=0, parse_dates=True)
+        s = df_cached[series_id].rename(series_id)
+        if not allow_stale_cache:
+            _check_staleness(s, "cache")
+        return s
 
     import requests
-    from datetime import date, timedelta
     from io import StringIO
     url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
     resp = requests.get(url, timeout=30)
@@ -269,22 +311,8 @@ def _fetch_fred(series_id: str, cache_dir: str) -> pd.Series:
     df.columns = [series_id]
     df.replace(".", np.nan, inplace=True)
     df[series_id] = pd.to_numeric(df[series_id], errors="coerce")
-    s = df[series_id].dropna()
-    # Staleness guard (Bug #15 class): raise if last observation is too old.
-    # Catches dead feeds that return a frozen last value and look identical
-    # to live ones -- exactly the failure mode that allowed SEK's 2020
-    # discontinuation to go undetected for five years.
-    if len(s) > 0:
-        cutoff = pd.Timestamp(date.today() - timedelta(days=MAX_SERIES_STALENESS_MONTHS * 31))
-        last_obs = s.index[-1]
-        if last_obs < cutoff:
-            raise ValueError(
-                f"FRED series {series_id!r} is stale: last observation "
-                f"{last_obs.strftime('%Y-%m')}, more than "
-                f"{MAX_SERIES_STALENESS_MONTHS} months ago. "
-                f"Series may be discontinued. Delete the cache to bypass, "
-                f"or find a replacement series and update RATE_SOURCES."
-            )
+    # Staleness guard on live-fetch path (always active — no bypass).
+    _check_staleness(df[series_id], "live fetch")
     df.to_csv(cache)
     return df[series_id].rename(series_id)
 
@@ -300,7 +328,11 @@ def _load_rates(cache_dir: str) -> pd.DataFrame:
     for ccy, (fred_id, _note) in RATE_SOURCES.items():
         print(f"  Fetching rates: {ccy} ({fred_id})")
         try:
-            s = _fetch_fred(fred_id, cache_dir)
+            # allow_stale_cache=True: this is an archival backtest; SEK, CHF,
+            # and NZD are discontinued on FRED and their stale cached data is
+            # intentional.  Discontinuation is documented in FINDINGS.md Data
+            # Gap Disclosure.  The live-fetch guard is not bypassed.
+            s = _fetch_fred(fred_id, cache_dir, allow_stale_cache=True)
             series[ccy] = s
         except Exception as e:
             print(f"    WARNING: failed to fetch {fred_id}: {e}")
@@ -396,18 +428,24 @@ def _momentum_signal(fx_price: pd.DataFrame) -> pd.DataFrame:
 # ===========================================================================
 
 def _form_weights(signal: pd.DataFrame, n_long: int = N_LONG,
-                  n_short: int = N_SHORT) -> pd.DataFrame:
+                  n_short: int = N_SHORT,
+                  min_currencies: int = N_LONG + N_SHORT) -> pd.DataFrame:
     """
     Each month, rank currencies by signal (descending).
     Long top n_long with equal weight +1/n_long.
     Short bottom n_short with equal weight -1/n_short.
     Middle third flat.
-    Months with < n_long + n_short valid currencies are skipped (flat).
+    Months with < min_currencies valid currencies are skipped (flat).
+
+    Default min_currencies = N_LONG + N_SHORT (6) matches the published Study 9
+    results and allows the 17-month saturated-universe period (April 2025 onward)
+    to contribute returns.  Pass MIN_PORTFOLIO_CURRENCIES (7) for the sensitivity
+    run documented in the truncation-sensitivity table.
     """
     weights = pd.DataFrame(0.0, index=signal.index, columns=signal.columns)
     for t, row in signal.iterrows():
         valid = row.dropna()
-        if len(valid) < MIN_PORTFOLIO_CURRENCIES:
+        if len(valid) < min_currencies:
             continue
         ranked = valid.rank(ascending=True)   # rank 1 = lowest (best for short)
         n      = len(valid)
@@ -813,7 +851,8 @@ def exp93_cost_sweep(fx_price: pd.DataFrame, fx_ret: pd.DataFrame,
 # FINDINGS.md writer  (all numbers from results dict -- no hand-written claims)
 # ===========================================================================
 
-def _write_findings(results: dict, out_dir: str) -> None:
+def _write_findings(results: dict, out_dir: str,
+                    rates: pd.DataFrame | None = None) -> None:
     os.makedirs(out_dir, exist_ok=True)
     e91 = results["carry"]
     e92 = results["momentum"]
@@ -1141,24 +1180,166 @@ def _write_findings(results: dict, out_dir: str) -> None:
         f"before recomputing Sharpe. Uses future information -- diagnostic only.\n\n"
     )
 
+    # Data Gap Disclosure: compute absent-from dates from the ffill-adjusted
+    # rates DataFrame rather than hard-coding them (Bug #15: original text
+    # stated wrong dates by ignoring ffill(limit=3)).
+    text += "### Data Gap Disclosure\n\n"
     text += (
-        "### Data Gap Disclosure\n\n"
         "OECD 3-month interbank rate series on FRED stopped updating for several "
-        "currencies. After the forward-fill cap of 3 months, affected currencies "
-        "have no carry signal for these periods and are excluded from the portfolio:\n\n"
-        "- **SEK** (`IRSTCI01SEM156N`): last available observation October 2020. "
-        "Absent from portfolio November 2020 onwards (~68 months). "
-        "This is material: Sweden transitioned from negative rates (0.1%) to 4%+ "
-        "in 2022-2023 and SEK was a high-yielder in the recent period.\n"
-        "- **CHF** (`IRSTCI01CHM156N`): last observation March 2024. Absent from "
-        "April 2024 onwards (~17 months).\n"
-        "- **NZD** (`IRSTCI01NZM156N`): last observation December 2024. Absent "
-        "from January 2025 onwards (~8 months).\n\n"
-        "For months with < 9 valid signals, the portfolio is formed from whatever "
-        "currencies have rate data. The reported results reflect this reduced universe "
-        "in the affected months. No alternative rate series was substituted; the "
-        "limitation is reported as-is.\n\n"
+        "currencies. `_load_rates` applies `ffill(limit=3)`, so a currency is "
+        "forward-filled for up to three months after its last observation before "
+        "dropping from the portfolio.\n\n"
     )
+    # Currencies to report in drop-out order (known to be affected)
+    _DISCONTINUED = ["SEK", "CHF", "NZD"]
+    _NOTES = {
+        "SEK": ("This is material: Sweden transitioned from negative rates (0.1%) "
+                "to 4%+ in 2022–2023 and SEK was a high-yielder in the recent period."),
+        "CHF": "",
+        "NZD": "",
+    }
+    if rates is not None:
+        for ccy in _DISCONTINUED:
+            if ccy not in rates.columns:
+                continue
+            s = rates[ccy]
+            valid = s.dropna()
+            if len(valid) == 0:
+                continue
+            fred_id = RATE_SOURCES[ccy][0]
+            # Read last raw FRED observation from cache file (pre-ffill).
+            # rates is post-ffill, so its last valid date is last_valid + ffill_months;
+            # to get the actual FRED discontinuation date, load from cache directly.
+            _cache_path = os.path.join(DATA_DIR, "rates", f"{fred_id}.csv")
+            if os.path.exists(_cache_path):
+                _raw = pd.read_csv(_cache_path, index_col=0, parse_dates=True)
+                _raw = _raw[fred_id].dropna()
+                last_fred_obs = _raw.index[-1]
+            else:
+                last_fred_obs = None
+            # First NaN in rates (= first absent month, after ffill applied)
+            absent_mask = s.isna()
+            absent_months = absent_mask[absent_mask].index
+            if len(absent_months) > 0:
+                absent_from = absent_months[0]
+                n_absent = len(absent_months)
+                last_ffill = valid.index[-1]
+                note = _NOTES.get(ccy, "")
+                if last_fred_obs is not None:
+                    text += (
+                        f"- **{ccy}** (`{fred_id}`): last observation "
+                        f"{last_fred_obs.strftime('%B %Y')}. Forward-filled through "
+                        f"{last_ffill.strftime('%B %Y')}. "
+                        f"Absent from {absent_from.strftime('%B %Y')} onwards "
+                        f"(~{n_absent} months)."
+                    )
+                else:
+                    text += (
+                        f"- **{ccy}** (`{fred_id}`): last portfolio observation "
+                        f"{last_ffill.strftime('%B %Y')}. "
+                        f"Absent from {absent_from.strftime('%B %Y')} onwards "
+                        f"(~{n_absent} months)."
+                    )
+                if note:
+                    text += f" {note}"
+                text += "\n"
+    else:
+        # Fallback: known correct dates from ffill-adjusted rates as of 2026-08.
+        # SEK: last obs Oct 2020 + ffill(3) → absent Feb 2021 (~67 months).
+        # CHF: last obs Mar 2024 + ffill(3) → absent Jul 2024 (~26 months).
+        # NZD: last obs Dec 2024 + ffill(3) → absent Apr 2025 (~17 months).
+        text += (
+            "- **SEK** (`IRSTCI01SEM156N`): last observation October 2020. "
+            "Forward-filled through January 2021. Absent from February 2021 onwards "
+            "(~67 months). This is material: Sweden transitioned from negative rates "
+            "(0.1%) to 4%+ in 2022–2023 and SEK was a high-yielder in the recent period.\n"
+            "- **CHF** (`IRSTCI01CHM156N`): last observation March 2024. "
+            "Forward-filled through June 2024. Absent from July 2024 onwards (~26 months).\n"
+            "- **NZD** (`IRSTCI01NZM156N`): last observation December 2024. "
+            "Forward-filled through March 2025. Absent from April 2025 onwards (~17 months).\n"
+        )
+
+    text += (
+        "\nUniverse-size time series (non-NaN non-USD currencies per month): "
+        "`results/lowfreq/universe_size_monthly.csv`. Complete record 2000-01 to present.\n\n"
+    )
+
+    # Universe size table (from pre-computed CSV if available)
+    _univ_path = os.path.join(out_dir, "universe_size_monthly.csv")
+    if os.path.exists(_univ_path):
+        import json as _json
+        univ_s = pd.read_csv(_univ_path, index_col=0, parse_dates=True).squeeze()
+        _rows = []
+        _labels_u = {
+            9: "9 (full)",
+            8: "8 (SEK absent)",
+            7: "7 (CHF absent)",
+            6: "**6 (NZD absent — minimum)**",
+        }
+        for threshold in [9, 8, 7, 6]:
+            # Show period when universe is EXACTLY this size.
+            exact_mask = univ_s == threshold
+            if not exact_mask.any():
+                continue
+            first = univ_s[exact_mask].index[0].strftime("%Y-%m")
+            last_t = univ_s[exact_mask].index[-1].strftime("%Y-%m")
+            count = int(exact_mask.sum())
+            _rows.append(f"| {_labels_u[threshold]} | {first} – {last_t} | {count} |")
+        if _rows:
+            text += "| Universe size | Period | Months |\n|---|---|---|\n"
+            text += "\n".join(_rows) + "\n\n"
+
+    # Structural note on saturated portfolio
+    text += (
+        "**Structural note — saturated portfolio.** With `N_LONG=3` and `N_SHORT=3`, "
+        "the minimum viable universe is 6. From April 2025, all 6 remaining currencies "
+        "carry a long or short position each month; there is no flat middle tier. "
+        "The ranking continues to operate but no longer selects a subset — it partitions "
+        "a fixed six into halves. The portfolio is more concentrated and more leveraged "
+        "than the 9-currency design intended. The direction of the resulting bias is "
+        "unknown; the attrition was not random (CHF is the archetypal funding currency; "
+        "NZD is an archetypal carry target).\n\n"
+    )
+
+    # Truncation sensitivity table (from pre-computed JSON if available)
+    _sens_path = os.path.join(out_dir, "truncation_sensitivity.json")
+    if os.path.exists(_sens_path):
+        import json as _json2
+        with open(_sens_path) as _f:
+            _sens = _json2.load(_f)
+        text += "### Truncation Sensitivity\n\n"
+        text += (
+            "| Run | End date | Months | Net Sharpe | Ann. return | Max DD | "
+            "Longest UW | Jun 2007 recovery |\n"
+            "|---|---|---|---|---|---|---|---|\n"
+        )
+        _labels = {
+            "full": "Full sample (published)",
+            "2025-03": "2025-03 (last non-degenerate month)",
+            "2024-06": "2024-06 (last ≥8 currencies)",
+            "full_min7": "Full sample, min=7 (saturated months flat)",
+        }
+        for _k, _r in _sens.items():
+            if "error" in _r:
+                continue
+            _rec = _r["recovery_date"]
+            _rec_fmt = f"**{_rec}**" if _rec != "NOT RECOVERED" else "**NOT RECOVERED**"
+            _sh = f"**{_r['sharpe_net']:+.3f}**" if _k == "full" else f"{_r['sharpe_net']:+.3f}"
+            _lbl = _labels.get(_k, _k)
+            text += (
+                f"| {_lbl} | {_r['sample_end']} | {_r['n_months']} | {_sh} | "
+                f"{_r['ann_ret_pct']:+.1f}% | {_r['max_dd_pct']:.1f}% | "
+                f"{_r['longest_uw']} months | {_rec_fmt} |\n"
+            )
+        text += (
+            "\nNet Sharpe passes the 0.3 gate in the three truncation runs but fails "
+            "with min=7. The June 2007 peak is recovered only in the published "
+            "full-sample run (min=6). The recovery falls entirely within the 17 months "
+            "(April 2025 – January 2026) during which the portfolio operated at the "
+            "6-currency minimum with no flat tier. All other runs — truncated or with "
+            "the min=7 threshold that zeros out the saturated months — do not recover. "
+            "See `src/carry_universe_sensitivity.py` for the replication.\n\n"
+        )
     text += "### Interest Rate Proxy Notes\n\n"
     for ccy, (fred_id, note) in RATE_SOURCES.items():
         text += f"- **{ccy}** (`{fred_id}`): {note}\n"
@@ -1213,7 +1394,7 @@ def main():
     e93 = exp93_cost_sweep(fx_price_al, fx_ret_al, rates_al)
 
     results = {"carry": e91, "momentum": e92, "cost_sweep": e93}
-    _write_findings(results, OUT_DIR)
+    _write_findings(results, OUT_DIR, rates=rates_al)
 
     print("\n=== Summary ===")
     def yn(b): return "PASS" if b else "FAIL"

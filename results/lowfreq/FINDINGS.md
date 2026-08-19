@@ -140,18 +140,18 @@ The dominant drawdown (>-30%) spans the 2008 GFC through COVID March 2020, a 153
 
 OECD 3-month interbank rate series on FRED stopped updating for several currencies. `_load_rates` applies `ffill(limit=3)`, so a currency is forward-filled for up to three months after its last observation before dropping from the portfolio.
 
-- **SEK** (`IRSTCI01SEM156N`): last observation October 2020. Absent from portfolio February 2021 onwards (~67 months). This is material: Sweden transitioned from negative rates (0.1%) to 4%+ in 2022–2023 and SEK was a high-yielder in the recent period.
+- **SEK** (`IRSTCI01SEM156N`): last observation October 2020. Forward-filled through January 2021. Absent from February 2021 onwards (~67 months). This is material: Sweden transitioned from negative rates (0.1%) to 4%+ in 2022–2023 and SEK was a high-yielder in the recent period.
 - **CHF** (`IRSTCI01CHM156N`): last observation March 2024. Forward-filled through June 2024. Absent from July 2024 onwards (~26 months).
 - **NZD** (`IRSTCI01NZM156N`): last observation December 2024. Forward-filled through March 2025. Absent from April 2025 onwards (~17 months).
 
-Universe-size time series (non-NaN non-USD currencies per month): `results/lowfreq/universe_size_monthly.csv`. Complete record 2000-01 to 2026-08.
+Universe-size time series (non-NaN non-USD currencies per month): `results/lowfreq/universe_size_monthly.csv`. Complete record 2000-01 to present.
 
 | Universe size | Period | Months |
 |---|---|---|
 | 9 (full) | 2000-01 – 2021-01 | 253 |
 | 8 (SEK absent) | 2021-02 – 2024-06 | 41 |
 | 7 (CHF absent) | 2024-07 – 2025-03 | 9 |
-| **6 (NZD absent — minimum)** | **2025-04 – 2026-08** | **17** |
+| **6 (NZD absent — minimum)** | 2025-04 – 2026-08 | 17 |
 
 **Structural note — saturated portfolio.** With `N_LONG=3` and `N_SHORT=3`, the minimum viable universe is 6. From April 2025, all 6 remaining currencies carry a long or short position each month; there is no flat middle tier. The ranking continues to operate but no longer selects a subset — it partitions a fixed six into halves. The portfolio is more concentrated and more leveraged than the 9-currency design intended. The direction of the resulting bias is unknown; the attrition was not random (CHF is the archetypal funding currency; NZD is an archetypal carry target).
 
@@ -159,11 +159,12 @@ Universe-size time series (non-NaN non-USD currencies per month): `results/lowfr
 
 | Run | End date | Months | Net Sharpe | Ann. return | Max DD | Longest UW | Jun 2007 recovery |
 |---|---|---|---|---|---|---|---|
-| Full sample | 2026-08 | 320 | **+0.406** | +4.7% | −32.7% | 222 months | **January 2026** |
-| 2025-03 (last non-degenerate month) | 2025-03 | 303 | +0.318 | +3.7% | −32.7% | 213 months (ongoing) | **NOT RECOVERED** |
-| 2024-06 (last ≥8 currencies) | 2024-06 | 294 | +0.345 | +4.0% | −32.7% | 204 months (ongoing) | **NOT RECOVERED** |
+| Full sample (published) | 2026-08 | 320 | **+0.406** | +4.7% | -32.7% | 222 months | **2026-01** |
+| 2025-03 (last non-degenerate month) | 2025-03 | 303 | +0.318 | +3.7% | -32.7% | 213 months | **NOT RECOVERED** |
+| 2024-06 (last ≥8 currencies) | 2024-06 | 294 | +0.345 | +4.0% | -32.7% | 204 months | **NOT RECOVERED** |
+| Full sample, min=7 (saturated months flat) | 2026-08 | 320 | +0.298 | +3.3% | -32.7% | 230 months | **NOT RECOVERED** |
 
-Net Sharpe passes the 0.3 gate in all three runs. The June 2007 peak is recovered only in the full-sample run. The recovery falls entirely within the 17 months (April 2025 – January 2026) during which the portfolio operated at the 6-currency minimum with no flat tier. Truncating to March 2025 — the last month with more than 6 currencies — removes the recovery. The "222 months underwater, July 2007 through December 2025; recovered January 2026" characterisation is accurate for the full-sample run but is contingent on the saturated-universe tail. See `src/carry_universe_sensitivity.py` for the replication.
+Net Sharpe passes the 0.3 gate in the three truncation runs but fails with min=7. The June 2007 peak is recovered only in the published full-sample run (min=6). The recovery falls entirely within the 17 months (April 2025 – January 2026) during which the portfolio operated at the 6-currency minimum with no flat tier. All other runs — truncated or with the min=7 threshold that zeros out the saturated months — do not recover. See `src/carry_universe_sensitivity.py` for the replication.
 
 ### Interest Rate Proxy Notes
 
