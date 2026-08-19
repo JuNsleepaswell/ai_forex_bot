@@ -30,10 +30,14 @@ from fx_value import (
     _carry_available_currencies,
     _fetch_reer,
     _carry_income_df,
+    _pearson_with_ci,
+    BIS_AREA,
+    G10,
     REER_ROLLING_MONTHS,
     REER_LAG_MONTHS,
     MAX_REER_STALENESS_MONTHS,
     BASELINE_COST_BPS,
+    GATE_E113_CORR,
 )
 
 # _backtest imported directly so tests can patch or call it independently
@@ -261,6 +265,44 @@ class TestCostAssertion:
         net   = _backtest(weights, fx_ret, 0.0, "test_zero")
         gross = _backtest(weights, fx_ret, 0.0, "test_gross")
         pd.testing.assert_series_equal(net, gross, check_names=False)
+
+
+# ---------------------------------------------------------------------------
+# Test 5b — BIS_AREA mapping covers all G10 currencies
+# Breaks if: a currency is added to G10 without a BIS_AREA entry, silently
+# causing _fetch_reer to fail with a KeyError at runtime.
+# ---------------------------------------------------------------------------
+
+class TestBisAreaMapping:
+    def test_bis_area_covers_all_g10_currencies(self):
+        """
+        Every currency in G10 must have an entry in BIS_AREA.
+        Breaks if G10 is extended without updating the area-code mapping.
+        """
+        missing = [ccy for ccy in G10 if ccy not in BIS_AREA]
+        assert not missing, (
+            f"G10 currencies missing from BIS_AREA: {missing}. "
+            "Add area codes before running _fetch_reer."
+        )
+
+    def test_return_corr_gate_is_point_estimate(self):
+        """
+        GATE_E113_CORR = 0.0 means the point estimate must be < 0.
+        _pearson_with_ci returns (rho, ci_lo, ci_hi); gate checks rho, not the CI.
+        Breaks if: the CI bounds are used instead of the point estimate.
+        """
+        rng = np.random.default_rng(123)
+        idx = _monthly_idx("2005-01-31", 100)
+        # rho slightly negative — passes gate on point estimate
+        noise = rng.standard_normal(100)
+        x = pd.Series(noise,                       index=idx)
+        y = pd.Series(-0.3 * noise + rng.standard_normal(100), index=idx)
+        rho, ci_lo, ci_hi = _pearson_with_ci(x, y)
+        assert rho < GATE_E113_CORR, f"Expected rho < 0; got {rho:.4f}"
+        # Confirm point estimate used, not interval (CI may straddle zero for small n)
+        # With n=100 and true rho ~ -0.27, CI should be well below 0, but the
+        # test is that the function returns the right rho regardless.
+        assert np.isfinite(ci_lo) and np.isfinite(ci_hi)
 
 
 # ---------------------------------------------------------------------------

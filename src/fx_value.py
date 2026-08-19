@@ -1,9 +1,10 @@
 """
 Study 11 -- FX value factor via BIS REER (Path C).
 
-G10 FX value signal derived from BIS Broad Real Effective Exchange Rates.
-Monthly rebalancing.  Universe restricted each month to the same currencies
-the carry leg (Study 9) has available that month.
+G10 FX value signal derived from BIS Narrow Real Effective Exchange Rates
+(27 advanced economies, BIS basket M.R.N).  Monthly rebalancing.  Universe
+restricted each month to the same currencies the carry leg (Study 9) has
+available that month.
 
 Pre-committed gates (written 2026-08-19, before any results are computed):
   Exp 11.1  Value standalone (vol-targeted to VOL_TARGET = 10% p.a.):
@@ -17,11 +18,26 @@ Pre-committed gates (written 2026-08-19, before any results are computed):
     GATE_E112_UW     = 96    longest underwater <= 96 months (< carry's 222)
   Exp 11.2b  Portfolio-level vol-targeting of 50/50 blend:
     GATE_E112B_DELTA_SHARPE = 0.0  portfolio-targeted Sharpe >= leg-level blend Sharpe
-  Exp 11.3  Signal correlation (diversification gate):
-    GATE_E113_MAX_CORR = 0.30  Spearman |rho| of value vs carry signal < 0.30
+  Exp 11.3  Return correlation (diversification gate, pre-committed):
+    GATE_E113_CORR = 0.0  Pearson correlation of monthly net returns (value vs carry)
+    Gate passes if the POINT ESTIMATE is < 0.0.  Report with 95% Fisher-z interval
+    and full 3x3 matrix (carry, value, blend).
+    Interpretation: +0.05 fails the gate but still implies useful diversification;
+    an interval straddling zero is weak evidence either way.  Report both.
   Exp 11.4  Cost break-even (value standalone):
     Break-even = HIGHEST cost where net Sharpe >= GATE_E111_SHARPE.
     Assert break-even != sweep endpoint; extend sweep and re-run if it equals endpoint.
+  Exp 11.5  Signal rank correlation (diagnostic, also gated):
+    GATE_E115_MAX_CORR = 0.30  Spearman |rho| of value vs carry cross-sectional rankings,
+    Fisher-z averaged monthly.  Two signals can rank differently yet produce correlated
+    return streams; this is a mechanism check only, not the diversification test.
+
+Lag sensitivity (pre-committed before run, 2026-08-19):
+  REER_LAG_MONTHS = 2 is analyst-chosen.  Exp 11.1 is re-run at lag=1 and lag=3.
+  Pre-committed interpretation (identical to Exp 4b precedent):
+    All three lags agree on verdict: result is robust; limitation 3 is discharged.
+    Any lag changes the verdict: the pass/fail is contingent on the lag parameter
+    and must be reported as such, explicitly and without softening.
 
 Shift convention (one shift per leg, no double-shift):
   Carry: _carry_signal() applies .shift(1) so weights[t] use rates from end of t-1.
@@ -55,12 +71,12 @@ Carry income:
   (long or short) regardless of why the position is held.
 
 Limitations (disclosed regardless of outcome):
-  1. REER is trade-weighted, not USD-specific.
+  1. REER is trade-weighted, not USD-specific; deviation from 60m mean captures
+     mean-reversion but not the specific USD-leg dynamics.
   2. 60-month burn-in; effective signal start ~2005.
-  3. Publication lag = 2 months (BIS typical); sensitivity to lag=1 and lag=3
-     not reported in this run.
-  4. Universe restricted to carry-available currencies; value evaluated only
-     where carry data is also available.
+  3. Publication lag runs at 1, 2, and 3 months; verdict robustness is reported
+     (see lag sensitivity section in FINDINGS).
+  4. Universe restricted to carry-available currencies.
 """
 
 from __future__ import annotations
@@ -123,7 +139,8 @@ GATE_E112_UW            = 96     # months; carry's longest UW = 222
 
 GATE_E112B_DELTA_SHARPE = 0.00   # portfolio-vol-targeted blend >= leg-level blend
 
-GATE_E113_MAX_CORR      = 0.30   # |Spearman rho| of value vs carry signal
+GATE_E113_CORR          = 0.00   # Pearson correlation of net returns (value vs carry); point est < 0
+GATE_E115_MAX_CORR      = 0.30   # Exp 11.5: |Spearman rho| of cross-sectional signal rankings
 
 # Study 9 published carry results — used as comparison baseline
 STUDY9_CARRY_SHARPE_NET = 0.406
@@ -134,17 +151,38 @@ CARRY_REPRO_TOL         = 0.02   # tolerate ±0.02 Sharpe in carry reproduction 
 # ---------------------------------------------------------------------------
 # BIS REER parameters
 # ---------------------------------------------------------------------------
-REER_LAG_MONTHS          = 2        # BIS publishes ~2 months after reference date
-REER_ROLLING_MONTHS      = 60       # lookback for mean-reversion anchor
+REER_LAG_MONTHS           = 2        # BIS publishes ~2 months after reference date
+REER_LAG_SENSITIVITY      = [1, 2, 3]  # lags tested for robustness
+REER_ROLLING_MONTHS       = 60       # lookback for mean-reversion anchor
 MAX_REER_STALENESS_MONTHS = 4
+# Narrow basket (M.R.N, 27 advanced economies): specified basket for G10 strategy.
+# {area} is the BIS area code — see BIS_AREA mapping below.
 BIS_EER_URL_TEMPLATE = (
     "https://stats.bis.org/api/v1/data/WS_EER/"
-    "M.R.B.{ccy}.ALL.A.A/?format=csv&startPeriod=1994-01"
+    "M.R.N.{area}.ALL.A.A/?format=csv&startPeriod=1994-01"
 )
 REER_DIR      = os.path.join(DATA_DIR, "reer")
 VALUE_OUT_DIR = os.path.join("results", "value")
 
-BIS_CURRENCIES = list(G10.keys())   # EUR GBP AUD NZD JPY CHF CAD NOK SEK
+# BIS area codes for G10 non-USD currencies.  EUR area = XM (not a currency code).
+# Every key in G10 must appear here; test_bis_area_covers_all_g10 enforces this.
+BIS_AREA = {
+    "EUR": "XM",  # euro area
+    "GBP": "GB",
+    "AUD": "AU",
+    "NZD": "NZ",
+    "JPY": "JP",
+    "CHF": "CH",
+    "CAD": "CA",
+    "NOK": "NO",
+    "SEK": "SE",
+}
+BIS_CURRENCIES = list(BIS_AREA.keys())   # EUR GBP AUD NZD JPY CHF CAD NOK SEK
+
+# Sanity check: BIS narrow REER is a level index (base year 2020=100).
+# Values outside this range indicate growth rates were returned instead of levels.
+REER_LEVEL_MIN = 40.0
+REER_LEVEL_MAX = 250.0
 
 
 # ---------------------------------------------------------------------------
@@ -165,9 +203,10 @@ def _check_reer_staleness(df: pd.DataFrame, ccy: str, source: str) -> None:
 
 def _fetch_reer(ccy: str, cache_dir: str = REER_DIR) -> pd.Series:
     """
-    Return monthly BIS Broad REER for `ccy` as pd.Series with DatetimeIndex.
-    Reads from cache if present; fetches from BIS otherwise.
-    Staleness guard on both paths.
+    Return monthly BIS Narrow REER for `ccy` as pd.Series with DatetimeIndex.
+    Reads from cache if present; fetches from BIS M.R.N basket otherwise.
+    Staleness guard on both paths.  Level-index sanity check on live data.
+    Order on live-fetch path: parse → check staleness → persist to cache.
     """
     os.makedirs(cache_dir, exist_ok=True)
     cache_path = os.path.join(cache_dir, f"{ccy}_reer.csv")
@@ -178,7 +217,8 @@ def _fetch_reer(ccy: str, cache_dir: str = REER_DIR) -> pd.Series:
         _check_reer_staleness(s.to_frame(), ccy, "cache")
         return s
 
-    url = BIS_EER_URL_TEMPLATE.format(ccy=ccy)
+    area = BIS_AREA[ccy]
+    url  = BIS_EER_URL_TEMPLATE.format(area=area)
     resp = requests.get(url, timeout=30)
     resp.raise_for_status()
     raw = resp.text
@@ -195,12 +235,23 @@ def _fetch_reer(ccy: str, cache_dir: str = REER_DIR) -> pd.Series:
             raise ValueError(f"Unexpected BIS CSV columns: {list(df_raw.columns)}")
     except Exception as exc:
         raise RuntimeError(
-            f"Cannot parse BIS REER response for {ccy}. "
+            f"Cannot parse BIS REER response for {ccy} (area={area}). "
             f"URL: {url}\nError: {exc}\nFirst 500 chars: {raw[:500]}"
         ) from exc
 
-    s.to_frame().to_csv(cache_path)
+    # Sanity: narrow REER is a level index (~100 at base year).
+    # Growth rates would be in the -5 to +5 range and fail this check.
+    out_of_range = s[(s < REER_LEVEL_MIN) | (s > REER_LEVEL_MAX)]
+    if not out_of_range.empty:
+        raise RuntimeError(
+            f"BIS REER {ccy}: {len(out_of_range)} values outside "
+            f"[{REER_LEVEL_MIN}, {REER_LEVEL_MAX}] — growth rates returned "
+            f"instead of level index? First outlier: {out_of_range.iloc[0]:.4f}"
+        )
+
+    # Check staleness BEFORE persisting — do not cache a stale series.
     _check_reer_staleness(s.to_frame(), ccy, "live-fetch")
+    s.to_frame().to_csv(cache_path)
     return s
 
 
@@ -262,14 +313,47 @@ def _restrict_signal(value_signal: pd.DataFrame,
 
 
 # ---------------------------------------------------------------------------
-# Signal correlation (Exp 11.3)
+# Correlation helpers
 # ---------------------------------------------------------------------------
+
+def _pearson_with_ci(x: pd.Series, y: pd.Series,
+                     alpha: float = 0.05) -> tuple[float, float, float]:
+    """
+    Pearson correlation of aligned monthly returns with Fisher-z 95% CI.
+    Returns (rho, ci_lower, ci_upper).
+    """
+    common = x.index.intersection(y.index)
+    xa = x.loc[common].dropna()
+    ya = y.loc[common].dropna()
+    shared = xa.index.intersection(ya.index)
+    xa, ya = xa.loc[shared].values, ya.loc[shared].values
+    n = len(xa)
+    if n < 4:
+        return float("nan"), float("nan"), float("nan")
+    from scipy import stats as scipy_stats
+    rho = float(np.corrcoef(xa, ya)[0, 1])
+    z   = np.arctanh(np.clip(rho, -0.9999, 0.9999))
+    se  = 1.0 / np.sqrt(n - 3)
+    from scipy.stats import norm as _norm
+    z_crit = _norm.ppf(1 - alpha / 2)
+    ci_lo  = float(np.tanh(z - z_crit * se))
+    ci_hi  = float(np.tanh(z + z_crit * se))
+    return rho, ci_lo, ci_hi
+
+
+def _corr_matrix_3x3(carry_net: pd.Series, value_net: pd.Series,
+                     blend_net: pd.Series) -> pd.DataFrame:
+    """Pearson correlation matrix for the three return series."""
+    df = pd.DataFrame({"carry": carry_net, "value": value_net,
+                       "blend": blend_net}).dropna()
+    return df.corr()
+
 
 def _spearman_signal_corr(value_sig: pd.DataFrame,
                           carry_sig: pd.DataFrame) -> float:
     """
-    Monthly Spearman rho between cross-sectional value and carry rankings,
-    Fisher-z averaged over all months.
+    Exp 11.5 diagnostic: monthly cross-sectional Spearman rho between value
+    and carry signal rankings, Fisher-z averaged over all months.
     """
     from scipy import stats as scipy_stats
 
@@ -290,7 +374,7 @@ def _spearman_signal_corr(value_sig: pd.DataFrame,
             rhos.append(rho)
 
     if not rhos:
-        return np.nan
+        return float("nan")
     z_vals = np.arctanh(np.clip(rhos, -0.9999, 0.9999))
     return float(np.tanh(np.mean(z_vals)))
 
@@ -433,18 +517,78 @@ def run_exp112b(carry_base_w: pd.DataFrame, value_base_w: pd.DataFrame,
     }
 
 
-def run_exp113(value_signal: pd.DataFrame, carry_sig: pd.DataFrame) -> dict:
-    """Exp 11.3: Diversification check via signal correlation."""
-    rho     = _spearman_signal_corr(value_signal, carry_sig)
-    abs_rho = abs(rho) if np.isfinite(rho) else float("nan")
-    pass113 = np.isfinite(abs_rho) and abs_rho < GATE_E113_MAX_CORR
+def run_exp113(carry_net: pd.Series, value_net: pd.Series,
+               blend_net: pd.Series) -> dict:
+    """
+    Exp 11.3: Diversification gate — Pearson correlation of monthly net returns
+    (value vs carry).  Gate passes if the POINT ESTIMATE < GATE_E113_CORR (= 0.0).
+    Reports 95% Fisher-z interval and full 3x3 correlation matrix.
+    """
+    rho, ci_lo, ci_hi = _pearson_with_ci(value_net, carry_net)
+    corr_mat = _corr_matrix_3x3(carry_net, value_net, blend_net)
+    pass113 = np.isfinite(rho) and rho < GATE_E113_CORR
 
     return {
         "exp": "11.3",
-        "spearman_rho": rho,
-        "abs_rho": abs_rho,
+        "rho_value_carry": rho,
+        "ci_lo": ci_lo,
+        "ci_hi": ci_hi,
+        "corr_matrix": corr_mat,
         "pass": pass113,
     }
+
+
+def run_exp115(value_signal: pd.DataFrame, carry_sig: pd.DataFrame) -> dict:
+    """
+    Exp 11.5: Signal rank correlation diagnostic.
+    Monthly cross-sectional Spearman rho between value and carry rankings,
+    Fisher-z averaged.  Mechanism check only; return correlation is Exp 11.3.
+    Gate: |rho| < GATE_E115_MAX_CORR (= 0.30).
+    """
+    rho     = _spearman_signal_corr(value_signal, carry_sig)
+    abs_rho = abs(rho) if np.isfinite(rho) else float("nan")
+    pass115 = np.isfinite(abs_rho) and abs_rho < GATE_E115_MAX_CORR
+
+    return {
+        "exp": "11.5",
+        "spearman_rho": rho,
+        "abs_rho": abs_rho,
+        "pass": pass115,
+    }
+
+
+def run_lag_sensitivity(reer: pd.DataFrame, fx_ret: pd.DataFrame,
+                        carry_avail: pd.DataFrame, carry_income: pd.DataFrame,
+                        cost_bps: float = BASELINE_COST_BPS) -> dict:
+    """
+    Run Exp 11.1 at lag = 1, 2, 3 months.
+
+    Pre-committed interpretation (2026-08-19):
+      All three agree on PASS/FAIL: result is robust; limitation 3 is discharged.
+      Any lag changes the verdict: the pass/fail depends on analyst-chosen parameter;
+      report exactly as Exp 4b's threshold sensitivity was reported.
+    """
+    results = {}
+    raw_signal = _build_value_signal(reer)
+    for lag in REER_LAG_SENSITIVITY:
+        lagged = _apply_lag(raw_signal, lag)
+        lagged.index = lagged.index.to_period("M").to_timestamp("M")
+        restricted = _restrict_signal(lagged, carry_avail)
+        common_idx = restricted.index.intersection(fx_ret.index)
+        restricted  = restricted.loc[common_idx]
+        fx_a        = fx_ret.reindex(index=common_idx)
+        ci_a        = carry_income.reindex(index=common_idx)
+        base_w   = _form_weights(restricted)
+        scaled_w = _vol_target_weights(base_w, fx_a)
+        r = run_exp111(scaled_w, fx_a, ci_a, cost_bps=cost_bps)
+        results[lag] = {
+            "lag": lag,
+            "sharpe_net": r["sharpe_net"],
+            "pass": r["pass"],
+        }
+    verdicts = [v["pass"] for v in results.values()]
+    all_agree = len(set(verdicts)) == 1
+    return {"by_lag": results, "all_agree": all_agree}
 
 
 def run_exp114_breakeven(value_scaled_w: pd.DataFrame, fx_ret: pd.DataFrame,
@@ -490,9 +634,11 @@ def _write_findings(results: dict, carry_repro: dict,
     r112b = results["exp112b"]
     r113  = results["exp113"]
     r114  = results["exp114"]
+    r115  = results["exp115"]
+    rlag  = results["lag_sensitivity"]
 
     lines = [
-        "# Study 11 — FX Value Factor (BIS REER, Path C)\n",
+        "# Study 11 — FX Value Factor (BIS Narrow REER, Path C)\n",
         f"Run date: {date.today()}\n\n",
         "## Carry reproduction check\n\n",
         f"Study 9 published carry net Sharpe: {STUDY9_CARRY_SHARPE_NET:.3f}\n",
@@ -504,11 +650,10 @@ def _write_findings(results: dict, carry_repro: dict,
         lines.append(
             f"\n**WARNING:** Carry reproduction discrepancy "
             f"({carry_repro['sharpe_net']:.3f} vs {STUDY9_CARRY_SHARPE_NET:.3f}). "
-            f"This is a finding. Study 11 comparisons against Study 9's published "
-            f"figures use the reproduced carry, not the published number.\n"
+            f"This is a finding. Study 11 comparisons use the reproduced carry.\n"
         )
     lines += [
-        "\n## Pre-committed gates\n\n",
+        "\n## Pre-committed gates (11 total)\n\n",
         "| Exp | Gate | Threshold | Achieved | Verdict |\n",
         "|-----|------|-----------|----------|---------|\n",
         f"| 11.1 | Net Sharpe | ≥ {GATE_E111_SHARPE:.2f} | {r111['sharpe_net']:.3f} | {_fp(r111['sharpe_net'] >= GATE_E111_SHARPE)} |\n",
@@ -522,8 +667,11 @@ def _write_findings(results: dict, carry_repro: dict,
         f"| 11.2a | **All gates** | | | **{_fp(r112a['pass'])}** |\n",
         f"| 11.2b | Δ Sharpe vs 11.2a | ≥ {GATE_E112B_DELTA_SHARPE:.2f} | {r112b['delta_sharpe']:+.3f} | {_fp(r112b['pass'])} |\n",
         f"| 11.2b | **All gates** | | | **{_fp(r112b['pass'])}** |\n",
-        f"| 11.3 | |Spearman ρ| | < {GATE_E113_MAX_CORR:.2f} | {r113['abs_rho']:.3f} | {_fp(r113['pass'])} |\n",
+        f"| 11.3 | Return ρ (value vs carry) | < {GATE_E113_CORR:.2f} | {r113['rho_value_carry']:.3f} | {_fp(r113['pass'])} |\n",
+        f"| 11.3 | **All gates** | | | **{_fp(r113['pass'])}** |\n",
         f"| 11.4 | Break-even cost | not endpoint | {r114['breakeven_bps']:.1f} bps | {_fp(not r114['at_endpoint'])} |\n",
+        f"| 11.5 | |Signal Spearman ρ| | < {GATE_E115_MAX_CORR:.2f} | {r115['abs_rho']:.3f} | {_fp(r115['pass'])} |\n",
+        f"| 11.5 | **All gates** | | | **{_fp(r115['pass'])}** |\n",
         "\n",
         "## Experiment detail\n\n",
         f"### Exp 11.1 — Value standalone ({_fp(r111['pass'])})\n\n",
@@ -539,14 +687,38 @@ def _write_findings(results: dict, carry_repro: dict,
         f"- Sub-period wins: {r112a['sp_wins']}/3\n\n",
         f"### Exp 11.2b — Portfolio-level vol-targeting ({_fp(r112b['pass'])})\n\n",
         f"- Net Sharpe: {r112b['sharpe']:.3f}  |  Leg-level blend: {r112b['eq_blend_sharpe']:.3f}  |  Δ: {r112b['delta_sharpe']:+.3f}\n\n",
-        f"### Exp 11.3 — Signal correlation ({_fp(r113['pass'])})\n\n",
-        f"- Spearman ρ (Fisher-z averaged): {r113['spearman_rho']:.3f}  |  |ρ|: {r113['abs_rho']:.3f}  (gate < {GATE_E113_MAX_CORR})\n\n",
+        f"### Exp 11.3 — Return correlation ({_fp(r113['pass'])})\n\n",
+        f"- Pearson ρ (value vs carry): {r113['rho_value_carry']:.3f}  "
+        f"95% CI [{r113['ci_lo']:.3f}, {r113['ci_hi']:.3f}]  "
+        f"(gate: point estimate < {GATE_E113_CORR})\n",
+        "- 3×3 correlation matrix (carry / value / blend):\n\n",
+        f"```\n{r113['corr_matrix'].to_string(float_format='{:.3f}'.format)}\n```\n\n",
+        "- Interpretation: a point estimate above the gate fails even when CI straddles "
+        "zero (insufficient evidence of diversification). Report as such.\n\n",
         f"### Exp 11.4 — Cost break-even ({_fp(not r114['at_endpoint'])})\n\n",
         f"- Break-even: {r114['breakeven_bps']:.1f} bps  (baseline {BASELINE_COST_BPS} bps/leg)\n\n",
+        f"### Exp 11.5 — Signal rank correlation ({_fp(r115['pass'])})\n\n",
+        f"- Spearman ρ (Fisher-z monthly avg): {r115['spearman_rho']:.3f}  "
+        f"|ρ|: {r115['abs_rho']:.3f}  (gate < {GATE_E115_MAX_CORR})\n",
+        "- Mechanism check only: signals can differ while return streams correlate.\n\n",
+        "## Lag sensitivity (Exp 11.1 at lag = 1, 2, 3 months)\n\n",
+        "Pre-committed interpretation: all-agree = robust; any disagreement = contingent result.\n\n",
+        "| Lag | Net Sharpe | Verdict |\n",
+        "|-----|------------|--------|\n",
+    ]
+    for lag, lv in sorted(rlag["by_lag"].items()):
+        marker = " ← baseline" if lag == REER_LAG_MONTHS else ""
+        lines.append(f"| {lag} | {lv['sharpe_net']:.3f} | {_fp(lv['pass'])}{marker} |\n")
+    agree_str = ("All three lags agree — result is robust to lag choice; limitation 3 discharged."
+                 if rlag["all_agree"]
+                 else "**Lags disagree — verdict is contingent on the lag parameter. "
+                      "Reported as such per pre-committed rules.**")
+    lines += [
+        f"\n{agree_str}\n\n",
         "## Limitations\n\n",
         "1. REER is trade-weighted, not USD-specific.\n",
         "2. 60-month burn-in; effective signal start ~2005.\n",
-        f"3. Publication lag = {REER_LAG_MONTHS} months; sensitivity to lag=1 and lag=3 not reported.\n",
+        "3. Publication lag sensitivity reported above (see lag sensitivity section).\n",
         "4. Universe restricted to carry-available currencies.\n",
     ]
 
@@ -650,18 +822,35 @@ def main() -> None:
     print(f"  Sharpe {r112b['sharpe']:.3f}  Δ vs 11.2a: {r112b['delta_sharpe']:+.3f}  "
           f"{'PASS' if r112b['pass'] else 'FAIL'}")
 
-    print("Running Exp 11.3 (signal correlation)...")
-    r113 = run_exp113(restricted_signal, carry_sig.reindex(index=common_idx))
-    print(f"  |Spearman rho| = {r113['abs_rho']:.3f}  {'PASS' if r113['pass'] else 'FAIL'}")
+    print("Running Exp 11.3 (return correlation)...")
+    r113 = run_exp113(carry_net.reindex(common_idx),
+                      r111["net_returns"],
+                      r112a["net_returns"])
+    print(f"  Pearson rho (value vs carry) = {r113['rho_value_carry']:.3f}  "
+          f"95% CI [{r113['ci_lo']:.3f}, {r113['ci_hi']:.3f}]  "
+          f"{'PASS' if r113['pass'] else 'FAIL'}")
 
     print("Running Exp 11.4 (cost break-even)...")
     r114 = run_exp114_breakeven(value_scaled_w, fx_ret_a, carry_income_a)
     print(f"  Break-even: {r114['breakeven_bps']:.1f} bps  "
           f"{'PASS' if not r114['at_endpoint'] else 'FAIL (at endpoint)'}")
 
+    print("Running Exp 11.5 (signal rank correlation)...")
+    r115 = run_exp115(restricted_signal, carry_sig.reindex(index=common_idx))
+    print(f"  |Spearman rho| = {r115['abs_rho']:.3f}  {'PASS' if r115['pass'] else 'FAIL'}")
+
+    print("Running lag sensitivity (Exp 11.1 at lag = 1, 2, 3)...")
+    rlag = run_lag_sensitivity(reer, fx_ret_a, carry_avail.reindex(index=common_idx),
+                               carry_income_a)
+    for lag_v, lv in sorted(rlag["by_lag"].items()):
+        print(f"  Lag {lag_v}: Sharpe {lv['sharpe_net']:.3f}  "
+              f"{'PASS' if lv['pass'] else 'FAIL'}")
+    print(f"  All lags agree: {rlag['all_agree']}")
+
     results = {
         "exp111": r111, "exp112a": r112a, "exp112b": r112b,
-        "exp113": r113, "exp114": r114,
+        "exp113": r113, "exp114": r114, "exp115": r115,
+        "lag_sensitivity": rlag,
     }
 
     path = _write_findings(results, carry_repro)
@@ -669,7 +858,7 @@ def main() -> None:
 
     print("\n=== Study 11 Gate Summary ===")
     for key, r in results.items():
-        if "pass" in r:
+        if isinstance(r, dict) and "pass" in r and "exp" in r:
             print(f"  Exp {r['exp']}: {'PASS' if r['pass'] else 'FAIL'}")
 
 
