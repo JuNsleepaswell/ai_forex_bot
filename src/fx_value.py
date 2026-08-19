@@ -306,7 +306,7 @@ def _restrict_signal(value_signal: pd.DataFrame,
     """
     aligned_avail = carry_avail.reindex(
         index=value_signal.index, columns=value_signal.columns
-    )
+    ).fillna(False).astype(bool)
     out = value_signal.copy()
     out[~aligned_avail] = np.nan
     return out
@@ -748,7 +748,7 @@ def main() -> None:
     print("Loading FX prices and FRED rates...")
     fx_prices = _load_fx_monthly(DATA_DIR)
     rates     = _load_rates(DATA_DIR)
-    fx_ret    = fx_prices.pct_change()   # monthly log-equivalent returns (simple; Study 9 uses same)
+    fx_ret    = np.log(fx_prices).diff()   # monthly log returns — matches Study 9 (lowfreq_carry_momentum.py:1383)
 
     # --- Build carry leg exactly as Study 9 exp91_carry() ---
     print("Building carry leg (Study 9 pipeline)...")
@@ -784,6 +784,7 @@ def main() -> None:
 
     # --- Build value signal ---
     # Shift convention: _apply_lag does .shift(REER_LAG_MONTHS); _backtest adds no shift.
+    # fx_ret = log returns, matching Study 9's convention (np.log(fx_price).diff()).
     raw_signal    = _build_value_signal(reer)
     lagged_signal = _apply_lag(raw_signal, REER_LAG_MONTHS)
     lagged_signal.index = lagged_signal.index.to_period("M").to_timestamp("M")
