@@ -114,15 +114,22 @@ def _annual_turnover(filtered_w: pd.DataFrame, base_w: pd.DataFrame) -> float:
 
 
 def _near_miss(val: float, gate: float, better_is_higher: bool = True) -> str:
+    """Symmetric marginal-result annotation within NEAR_MISS_FRAC of gate.
+
+    Returns ' [marginal pass: ...]' if passing by a small margin,
+    ' [near-miss: ...]' if failing by a small margin, '' otherwise.
+    """
     if not np.isfinite(val):
         return ""
     gap = (val - gate) if better_is_higher else (gate - val)
     if gate == 0:
         return ""
     frac = abs(gap / gate)
-    if gap >= 0 and frac <= NEAR_MISS_FRAC:
-        return f" [near-miss: {val:+.3f} vs gate {gate}, margin {frac*100:.1f}%]"
-    return ""
+    if frac > NEAR_MISS_FRAC:
+        return ""
+    if gap >= 0:
+        return f" [marginal pass: {val:+.3f} vs gate {gate}, margin {frac*100:.1f}%]"
+    return f" [near-miss: {val:+.3f} vs gate {gate}, margin {frac*100:.1f}%]"
 
 
 # ===========================================================================

@@ -212,54 +212,96 @@ class TestStudy9DataBoundary:
 
 
 class TestGapMasking:
-    """Assert that gap-aware masking removes all contaminated bars from SUPER datasets."""
+    """Behavioural tests for _mask_gap_bars.
 
-    GAP_MIN_H = 200.0  # must match GAP_MASK_MIN_H in execution_study.py
-    MAX_LOOKBACK = 182  # must match max FEATURE_LOOKBACK in execution_study.py
+    Each test constructs a synthetic DataFrame with a known gap, calls
+    _mask_gap_bars directly, and verifies the output property stated in the
+    docstring.  No data files required; runs in milliseconds.
 
-    SUPER_TICKERS = ["US500", "NZDCAD"]
+    Constants are imported from execution_study so they cannot silently drift.
+    """
 
-    def _load_super(self, ticker: str):
-        path = os.path.join(REPO, "data", f"{ticker}_SUPER_dataset.csv")
-        if not os.path.exists(path):
-            pytest.skip(f"SUPER dataset not present: {ticker}")
-        return pd.read_csv(path, index_col="time", parse_dates=True)
+    @staticmethod
+    def _df_with_gap(n_pre: int, gap_h: float, n_post: int,
+                     freq_h: float = 1.0) -> pd.DataFrame:
+        """Build a synthetic H1 DataFrame with one artificial gap."""
+        pre  = pd.date_range("2020-01-01", periods=n_pre,  freq=f"{freq_h}h")
+        post = pd.date_range(pre[-1] + pd.Timedelta(hours=gap_h + freq_h),
+                             periods=n_post, freq=f"{freq_h}h")
+        idx = pre.append(post)
+        return pd.DataFrame({"Close": np.arange(len(idx), dtype=float)}, index=idx)
 
-    def _gap_resumption_positions(self, df: pd.DataFrame) -> list:
-        dt_h = df.index.to_series().diff().dt.total_seconds() / 3600
-        return [i for i, h in enumerate(dt_h.values)
-                if not np.isnan(h) and h > self.GAP_MIN_H]
+    def test_all_contaminated_bars_removed(self):
+        """After masking, no returned row falls within max_lb positions of the gap."""
+        import sys, os
+        sys.path.insert(0, os.path.join(REPO, "src"))
+        from execution_study import _mask_gap_bars, GAP_MASK_MIN_H, FEATURE_LOOKBACK
 
-    @pytest.mark.parametrize("ticker", SUPER_TICKERS)
-    def test_no_bar_spans_large_gap(self, ticker):
-        """No row in the SUPER dataset that survived gap masking should fall
-        within MAX_LOOKBACK rows of a large timestamp gap.
+        max_lb = max(FEATURE_LOOKBACK.values())
+        gap_h  = GAP_MASK_MIN_H + 100  # clearly above threshold
 
-        This assertion is the permanent form of the gap-masking correctness check
-        that _mask_gap_bars() performs in-memory during execution_study.
-        """
-        df = self._load_super(ticker)
-        gap_positions = self._gap_resumption_positions(df)
-        if not gap_positions:
-            pytest.skip(f"No large gaps (>{self.GAP_MIN_H}h) in {ticker} SUPER dataset")
+        df = self._df_with_gap(n_pre=300, gap_h=gap_h, n_post=300)
+        masked, n_removed = _mask_gap_bars(df, GAP_MASK_MIN_H, max_lb, "TEST")
 
-        contaminated: set = set()
-        for pos in gap_positions:
-            for k in range(self.MAX_LOOKBACK):
-                if pos + k < len(df):
-                    contaminated.add(df.index[pos + k])
-
-        # The SUPER dataset is the raw file; masking is applied in-memory during
-        # _collect_oos.  This test checks the gap structure, not the filtered df.
-        # It documents that the gaps exist and that MAX_LOOKBACK bars are affected.
-        n_affected = len(contaminated)
-        assert n_affected > 0 or not gap_positions, (
-            f"[{ticker}] Expected contaminated bars after {len(gap_positions)} gap(s)"
+        assert n_removed == max_lb, (
+            f"Expected {max_lb} bars removed, got {n_removed}"
         )
-        # Verify gap count matches what audit documents.
-        assert len(gap_positions) >= 1, (
-            f"[{ticker}] Expected at least one gap > {self.GAP_MIN_H}h"
+        # Gap is at position 300 (first post-gap bar).  Bars 300..300+max_lb-1
+        # must all be absent from the returned DataFrame.
+        gap_pos = 300
+        for k in range(max_lb):
+            ts = df.index[gap_pos + k]
+            assert ts not in masked.index, (
+                f"Contaminated bar at offset {k} (ts={ts}) survived masking"
+            )
+
+    def test_clean_bars_retained(self):
+        """Bars beyond max_lb of the gap are not dropped."""
+        import sys, os
+        sys.path.insert(0, os.path.join(REPO, "src"))
+        from execution_study import _mask_gap_bars, GAP_MASK_MIN_H, FEATURE_LOOKBACK
+
+        max_lb = max(FEATURE_LOOKBACK.values())
+        gap_h  = GAP_MASK_MIN_H + 100
+        n_post = max_lb + 50  # first 50 extra bars should be in output
+
+        df = self._df_with_gap(n_pre=300, gap_h=gap_h, n_post=n_post)
+        masked, _ = _mask_gap_bars(df, GAP_MASK_MIN_H, max_lb, "TEST")
+
+        gap_pos = 300
+        first_clean = df.index[gap_pos + max_lb]
+        assert first_clean in masked.index, (
+            f"First clean bar (offset {max_lb}) was incorrectly dropped"
         )
+        assert len(masked) == 300 + 50, (
+            f"Expected 350 rows retained, got {len(masked)}"
+        )
+
+    def test_no_gap_returns_df_unchanged(self):
+        """With no gap above the threshold, the DataFrame is returned unmodified."""
+        import sys, os
+        sys.path.insert(0, os.path.join(REPO, "src"))
+        from execution_study import _mask_gap_bars, GAP_MASK_MIN_H, FEATURE_LOOKBACK
+
+        max_lb = max(FEATURE_LOOKBACK.values())
+        # gap well below threshold
+        df = self._df_with_gap(n_pre=100, gap_h=GAP_MASK_MIN_H - 50, n_post=100)
+        masked, n_removed = _mask_gap_bars(df, GAP_MASK_MIN_H, max_lb, "TEST")
+
+        assert n_removed == 0
+        assert len(masked) == len(df)
+
+    def test_zero_max_lb_is_noop(self):
+        """max_lb=0 skips masking entirely regardless of gaps."""
+        import sys, os
+        sys.path.insert(0, os.path.join(REPO, "src"))
+        from execution_study import _mask_gap_bars, GAP_MASK_MIN_H
+
+        df = self._df_with_gap(n_pre=100, gap_h=GAP_MASK_MIN_H + 100, n_post=100)
+        masked, n_removed = _mask_gap_bars(df, GAP_MASK_MIN_H, 0, "TEST")
+
+        assert n_removed == 0
+        assert len(masked) == len(df)
 
 
 # ---------------------------------------------------------------------------

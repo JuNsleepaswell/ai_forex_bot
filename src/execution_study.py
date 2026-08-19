@@ -1770,10 +1770,13 @@ def _write_findings(results: dict) -> None:
     _e4b_sp_deltas = e4b.get("sp_sh_deltas", {})
     _e4b_winning = e4b.get("sp_winning_deltas", [])
     _e4b_min_sp_delta = min(_e4b_winning) if _e4b_winning else float("nan")
-    _e4b_near_miss = (
+    # Symmetric marginal-result check: fires within 10% of gate on either side.
+    _e4b_marginal = (
         np.isfinite(_e4b_min_sp_delta)
-        and (_e4b_min_sp_delta - GATE_E4B_DELTA) / GATE_E4B_DELTA < 0.10
+        and abs(_e4b_min_sp_delta - GATE_E4B_DELTA) / GATE_E4B_DELTA < 0.10
     )
+    _e4b_near_miss     = _e4b_marginal and _e4b_min_sp_delta <  GATE_E4B_DELTA
+    _e4b_marginal_pass = _e4b_marginal and _e4b_min_sp_delta >= GATE_E4B_DELTA
     _e4b_min_sp_name = (
         min(
             (k for k, v in _e4b_sp_deltas.items() if np.isclose(v, _e4b_min_sp_delta, atol=1e-6)),
@@ -1781,7 +1784,7 @@ def _write_findings(results: dict) -> None:
         ) if np.isfinite(_e4b_min_sp_delta) else "SP?"
     )
     _e4b_margin_pct = (
-        f"{(_e4b_min_sp_delta - GATE_E4B_DELTA) / GATE_E4B_DELTA * 100:.1f}"
+        f"{abs(_e4b_min_sp_delta - GATE_E4B_DELTA) / GATE_E4B_DELTA * 100:.1f}"
         if np.isfinite(_e4b_min_sp_delta) else "?"
     )
     if e4.get("ctrl_ruins"):
@@ -1837,13 +1840,15 @@ def _write_findings(results: dict) -> None:
          f"mean exposure = 1.0 before MAX_SCALE clip; sub-periods: full OOS thirds "
          f"| Sharpe delta >= {GATE_E4B_DELTA}, DD no worse by > {GATE_E4B_DD_TOL} pp, "
          f"full sample + >=2/3 sub-periods "
-         f"| {yn(e4b['passed'])}{' (near-miss)' if _e4b_near_miss else ''}. "
+         f"| {yn(e4b['passed'])}"
+         f"{'  (marginal pass)' if _e4b_marginal_pass else ' (near-miss)' if _e4b_near_miss else ''}. "
          f"Sharpe delta = {e4b_delta_s}; "
          f"DD gap (fc-back) = {e4b_dd_gap_s}; sub-period wins {e4b_sp_s}/3."
-         + (f" {_e4b_min_sp_name} delta = {_e4b_min_sp_delta:+.3f}, clearing "
-            f"the {GATE_E4B_DELTA} gate by {_e4b_min_sp_delta - GATE_E4B_DELTA:+.3f} "
+         + (f" {_e4b_min_sp_name} delta = {_e4b_min_sp_delta:+.3f},"
+            f" {'clearing' if _e4b_marginal_pass else 'missing'}"
+            f" the {GATE_E4B_DELTA} gate by {abs(_e4b_min_sp_delta - GATE_E4B_DELTA):+.3f} "
             f"({_e4b_margin_pct}% of threshold). Verdict is sensitive to small data "
-            f"changes." if _e4b_near_miss else "")
+            f"changes." if _e4b_marginal else "")
          + " |"),
         (f"| **Exp 5 -- Vol regime conditioning** | Directional signal split by "
          f"XGB RV forecast tercile; fleet + per-pair Sharpe "
@@ -1978,7 +1983,7 @@ def _write_findings(results: dict) -> None:
     if e4b.get("passed"):
         _e4b_pass_intro = (
             f"**Exposure-matched forecast sizing passes gate criteria (Exp 4b) "
-            f"{'-- near-miss, treat with caution' if _e4b_near_miss else '(all criteria)'}.**"
+            f"{'-- marginal pass, treat with caution' if _e4b_marginal_pass else '(all criteria)'}.**"
         )
         _e4b_pass_body = (
             f" When both sizing arms are normalised to mean exposure 1.0 per instrument "
@@ -1994,15 +1999,17 @@ def _write_findings(results: dict) -> None:
         # changes in a future run (e.g. new data or config change), update these
         # literals to match the new before/after values.
         _e4b_near_miss_note = (
-            f" **The pass is fragile:** {_e4b_min_sp_name} cleared the "
+            f" **The pass is fragile and post-hoc:** {_e4b_min_sp_name} cleared the "
             f"{GATE_E4B_DELTA} Sharpe-delta gate by {_e4b_min_sp_delta - GATE_E4B_DELTA:+.3f} "
-            f"({_e4b_margin_pct}% of threshold). In the Stage 1 audit, removing "
-            f"200 contaminated bars (NZDCAD + US500 gap masking) shifted "
-            f"{_e4b_min_sp_name} by +0.012 across the threshold -- the pre-gap-masking "
-            f"value was +0.145, which missed the gate by 0.005. A gate cleared by "
-            f"{_e4b_min_sp_delta - GATE_E4B_DELTA:+.3f} on a diagnostic experiment "
-            f"is not a robust finding."
-        ) if _e4b_near_miss else ""
+            f"({_e4b_margin_pct}% of threshold). The gap-masking step that moved "
+            f"the verdict was specified during the Stage 1 audit after the initial results "
+            f"were known (config hash 6b97d016 → c03736ca); removing "
+            f"200 contaminated bars shifted {_e4b_min_sp_name} by +0.012 across "
+            f"the threshold -- the pre-masking value was +0.145, missing the gate by 0.005. "
+            f"A gate cleared by {_e4b_min_sp_delta - GATE_E4B_DELTA:+.3f} on a diagnostic "
+            f"experiment via a post-hoc cleaning step is not a robust finding. "
+            f"See AUDIT.md Stage 1 Correction 3 for threshold-sensitivity results."
+        ) if _e4b_marginal_pass else ""
         rule_outs.append(_e4b_pass_intro + _e4b_pass_body + _e4b_near_miss_note)
     else:
         e4b_sh_ok = (np.isfinite(e4b.get("sh_delta", float("nan")))
