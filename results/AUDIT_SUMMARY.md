@@ -22,7 +22,7 @@ Five audit stages, covering the full pipeline from raw data to published numbers
 
 ## Bugs Found and Fixed
 
-17 findings. 13 produced materially wrong published numbers. 4 were correctness, disclosure, or reporting-integrity gaps that did not change a gate verdict (#14: dead code; #15: disclosure only; #16: annotation asymmetry; #17: wrong audit narrative, gate correct throughout).
+18 findings. 13 produced materially wrong published numbers. 5 were correctness, disclosure, or reporting-integrity gaps that did not change a gate verdict (#14: dead code; #15: disclosure only; #16: annotation asymmetry; #17: wrong audit narrative, gate correct throughout; #18: sentinel-as-value in Exp 11.4, gate verdict corrected from PASS→N/A).
 
 | Bug | Severity | Published number affected | Direction of error |
 |---|---|---|---|
@@ -43,6 +43,7 @@ Five audit stages, covering the full pipeline from raw data to published numbers
 | #15 — Study 9 data-gap disclosure and saturated universe undisclosed | Medium | January 2026 recovery claim qualified; drop-out dates corrected | Recovery is specific to degenerate-universe tail |
 | #16 — Near-miss annotation applied only to failures | Low | None — no gate verdicts changed | Asymmetry in reporting: equally marginal passes were unlabelled |
 | #17 — AUDIT.md hand-entered Exp 5 delta with fabricated causal explanation | High | Narrative only — Exp 5 gate verdict unchanged | Wrong delta (−0.141 vs true −0.003); mechanism invented to explain non-existent effect |
+| #18 — Exp 11.4 sentinel-as-value: None break-even encoded as 0.0 bps PASS | Low | Study 11 gate tally: 3 pass → 2 pass (Exp 11.4 is N/A, not PASS) | Inflated (PASS when no break-even exists) |
 
 ---
 
@@ -63,7 +64,7 @@ All gate verdicts are unchanged from the last committed run except Exp 4b, which
 
 ## Multiple-Testing Context
 
-42 formal gate comparisons across 8 studies. By the 1-in-20 heuristic (illustrative, not a p-value), roughly 2 false positives are expected among passing gates. 5 studies pass at least one gate; the near-miss Exp 4b is the most marginal. Study 11 (FX value) passed 3 of 11 gates (return correlation, cost break-even, signal rank correlation); standalone value and all blend gates failed.
+42 formal gate comparisons across 11 studies. By the 1-in-20 heuristic (illustrative, not a p-value), roughly 2 false positives are expected among passing gates. 5 studies pass at least one gate; the near-miss Exp 4b is the most marginal. Study 11 (FX value) passed 2 of 11 gates (Exp 11.3 return correlation, Exp 11.5 signal rank correlation); Exp 11.4 is N/A (no break-even exists — Bug #18); standalone value and all blend gates failed.
 
 ---
 

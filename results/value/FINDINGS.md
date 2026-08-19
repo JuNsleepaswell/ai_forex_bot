@@ -25,7 +25,7 @@ Status: OK
 | 11.2b | **All gates** | | | **FAIL** |
 | 11.3 | Return ρ (value vs carry) | < 0.00 | -0.102 | PASS |
 | 11.3 | **All gates** | | | **PASS** |
-| 11.4 | Break-even cost | not endpoint | 0.0 bps | PASS |
+| 11.4 | Break-even cost | not endpoint | N/A — no break-even exists | N/A |
 | 11.5 | |Signal Spearman ρ| | < 0.30 | 0.198 | PASS |
 | 11.5 | **All gates** | | | **PASS** |
 
@@ -62,11 +62,11 @@ value -0.102  1.000  0.616
 blend  0.721  0.616  1.000
 ```
 
-- Interpretation: a point estimate above the gate fails even when CI straddles zero (insufficient evidence of diversification). Report as such.
+- Interpretation: point estimate negative (gate passes); 95% CI [-0.209, 0.008] straddles zero — evidence for negative correlation is weak over this sample. The drawdown and UW improvements in Exp 11.2a are the stronger evidence of structural diversification (see Headline finding section).
 
-### Exp 11.4 — Cost break-even (PASS)
+### Exp 11.4 — Cost break-even (N/A)
 
-- Break-even: 0.0 bps  (baseline 2.0 bps/leg)
+- No break-even exists — strategy fails at zero cost (baseline 2.0 bps/leg). Gate is N/A: there is no figure to assess. (Bug #18 class: sentinel-as-value.)
 
 ### Exp 11.5 — Signal rank correlation (PASS)
 
@@ -85,9 +85,22 @@ Pre-committed interpretation: all-agree = robust; any disagreement = contingent 
 
 All three lags agree — result is robust to lag choice; limitation 3 discharged.
 
+## Headline finding
+
+Adding value to carry moved Sharpe from +0.406 to +0.215 (Δ -0.191) while improving risk metrics substantially:
+
+| Metric | Carry alone | 50/50 blend | Change |
+|---|---|---|---|
+| Net Sharpe | +0.406 | +0.215 | -0.191 |
+| Max drawdown | -32.7% | -20.4% | +12.3 pp |
+| Longest underwater | 222 months | 157 months | −65 months |
+| Sub-period wins | 3/3 | 3/3 | — |
+
+The diversification hypothesis was correct: return correlation is negative and risk metrics improved substantially. The blend fails because value's negative expected return costs more than the risk reduction is worth. This partially answers Study 9's open question — the 222-month underwater period can be shortened by adding a negatively-correlated leg, but not by the BIS REER value signal in this construction.
+
 ## Limitations
 
-1. REER is trade-weighted, not USD-specific.
+1. **Scope of this test:** Study 11 tests ranking G10 currencies by deviation from a trade-weighted REER basket and trading them versus USD. Trade-weighted REER and USD-bilateral real rate deviations can diverge substantially when the dollar moves, potentially misaligning signal and return. This is the leading candidate explanation for the negative standalone return in a factor the literature generally finds weakly positive over long samples. A bilateral real-exchange-rate construction was the intended Path A/B signal; the OECD CPI feed required for that construction was discontinued before Study 11 began. Study 11 does not rule out FX value as a factor — it rules out this specific construction (trade-weighted REER deviation, 60-month mean, traded vs USD).
 2. 60-month burn-in; effective signal start ~2005.
 3. Publication lag sensitivity reported above (see lag sensitivity section).
 4. Universe restricted to carry-available currencies.

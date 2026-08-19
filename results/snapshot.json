@@ -32,5 +32,31 @@
     "momentum_net_sharpe": -0.143,
     "gate_carry": "FAILS",
     "gate_momentum": "FAILS"
+  },
+  "study11_fx_value": {
+    "_last_verified": "2026-08-19",
+    "carry_repro_sharpe": 0.406,
+    "exp111_sharpe_net": -0.140,
+    "exp111_max_dd_pct": -48.4,
+    "exp111_sp_wins": 1,
+    "exp112a_sharpe": 0.215,
+    "exp112a_max_dd_pct": -20.4,
+    "exp112a_longest_uw_months": 157,
+    "exp112a_sp_wins": 3,
+    "exp112b_sharpe": 0.142,
+    "exp112b_delta_sharpe": -0.073,
+    "exp113_rho_value_carry": -0.102,
+    "exp113_ci_lo": -0.209,
+    "exp113_ci_hi": 0.008,
+    "exp114_has_breakeven": false,
+    "exp115_abs_spearman_rho": 0.198,
+    "lag1_sharpe": -0.092,
+    "lag2_sharpe": -0.140,
+    "lag3_sharpe": -0.186,
+    "lag_sensitivity_all_agree": true,
+    "gates_pass": 2,
+    "gates_na": 1,
+    "gates_fail": 8,
+    "note": "Exp 11.4 N/A (no break-even; Bug #18). Gate tally: 2 pass (11.3, 11.5), 1 N/A (11.4), 8 fail."
   }
 }

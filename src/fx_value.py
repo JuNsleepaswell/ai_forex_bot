@@ -610,11 +610,16 @@ def run_exp114_breakeven(value_scaled_w: pd.DataFrame, fx_ret: pd.DataFrame,
         else:
             break
 
-    be_val = be if be is not None else 0.0
+    # Bug #18 guard: when be is None the strategy fails at zero cost — no break-even exists.
+    # Storing 0.0 as sentinel and checking only at_endpoint would mark the gate PASS
+    # (0.0 is not a sweep endpoint), which is wrong. Return has_breakeven=False instead.
+    has_breakeven = be is not None
     return {
         "exp": "11.4",
-        "breakeven_bps": be_val,
+        "has_breakeven": has_breakeven,
+        "breakeven_bps": be if has_breakeven else None,
         "at_endpoint": at_end,
+        "pass": has_breakeven and not at_end,
     }
 
 
@@ -636,6 +641,11 @@ def _write_findings(results: dict, carry_repro: dict,
     r114  = results["exp114"]
     r115  = results["exp115"]
     rlag  = results["lag_sensitivity"]
+
+    # Exp 11.4 display helpers (Bug #18: None break-even is N/A, not 0.0 bps PASS)
+    e114_be_display = (f"{r114['breakeven_bps']:.1f} bps"
+                       if r114["has_breakeven"] else "N/A — no break-even exists")
+    e114_verdict    = _fp(r114["pass"]) if r114["has_breakeven"] else "N/A"
 
     lines = [
         "# Study 11 — FX Value Factor (BIS Narrow REER, Path C)\n",
@@ -669,7 +679,7 @@ def _write_findings(results: dict, carry_repro: dict,
         f"| 11.2b | **All gates** | | | **{_fp(r112b['pass'])}** |\n",
         f"| 11.3 | Return ρ (value vs carry) | < {GATE_E113_CORR:.2f} | {r113['rho_value_carry']:.3f} | {_fp(r113['pass'])} |\n",
         f"| 11.3 | **All gates** | | | **{_fp(r113['pass'])}** |\n",
-        f"| 11.4 | Break-even cost | not endpoint | {r114['breakeven_bps']:.1f} bps | {_fp(not r114['at_endpoint'])} |\n",
+        f"| 11.4 | Break-even cost | not endpoint | {e114_be_display} | {e114_verdict} |\n",
         f"| 11.5 | |Signal Spearman ρ| | < {GATE_E115_MAX_CORR:.2f} | {r115['abs_rho']:.3f} | {_fp(r115['pass'])} |\n",
         f"| 11.5 | **All gates** | | | **{_fp(r115['pass'])}** |\n",
         "\n",
@@ -693,10 +703,19 @@ def _write_findings(results: dict, carry_repro: dict,
         f"(gate: point estimate < {GATE_E113_CORR})\n",
         "- 3×3 correlation matrix (carry / value / blend):\n\n",
         f"```\n{r113['corr_matrix'].to_string(float_format='{:.3f}'.format)}\n```\n\n",
-        "- Interpretation: a point estimate above the gate fails even when CI straddles "
-        "zero (insufficient evidence of diversification). Report as such.\n\n",
-        f"### Exp 11.4 — Cost break-even ({_fp(not r114['at_endpoint'])})\n\n",
-        f"- Break-even: {r114['breakeven_bps']:.1f} bps  (baseline {BASELINE_COST_BPS} bps/leg)\n\n",
+        ("- Interpretation: point estimate negative (gate passes); "
+         f"95% CI [{r113['ci_lo']:.3f}, {r113['ci_hi']:.3f}] straddles zero — "
+         "evidence for negative correlation is weak over this sample. "
+         "The drawdown and UW improvements in Exp 11.2a are the stronger evidence of "
+         "structural diversification (see Headline finding section).\n\n"
+         if r113["pass"] else
+         "- Interpretation: a point estimate at or above the gate fails even when "
+         "CI straddles zero (insufficient evidence of diversification).\n\n"),
+        f"### Exp 11.4 — Cost break-even ({e114_verdict})\n\n",
+        (f"- Break-even: {r114['breakeven_bps']:.1f} bps  (baseline {BASELINE_COST_BPS} bps/leg)\n\n"
+         if r114["has_breakeven"] else
+         f"- No break-even exists — strategy fails at zero cost (baseline {BASELINE_COST_BPS} bps/leg). "
+         f"Gate is N/A: there is no figure to assess. (Bug #18 class: sentinel-as-value.)\n\n"),
         f"### Exp 11.5 — Signal rank correlation ({_fp(r115['pass'])})\n\n",
         f"- Spearman ρ (Fisher-z monthly avg): {r115['spearman_rho']:.3f}  "
         f"|ρ|: {r115['abs_rho']:.3f}  (gate < {GATE_E115_MAX_CORR})\n",
@@ -715,8 +734,38 @@ def _write_findings(results: dict, carry_repro: dict,
                       "Reported as such per pre-committed rules.**")
     lines += [
         f"\n{agree_str}\n\n",
+        "## Headline finding\n\n",
+        "Adding value to carry moved Sharpe from "
+        f"+{STUDY9_CARRY_SHARPE_NET:.3f} to +{r112a['sharpe']:.3f} "
+        f"(Δ {r112a['sharpe'] - STUDY9_CARRY_SHARPE_NET:+.3f}) "
+        "while improving risk metrics substantially:\n\n",
+        "| Metric | Carry alone | 50/50 blend | Change |\n",
+        "|---|---|---|---|\n",
+        f"| Net Sharpe | +{STUDY9_CARRY_SHARPE_NET:.3f} | +{r112a['sharpe']:.3f} "
+        f"| {r112a['sharpe'] - STUDY9_CARRY_SHARPE_NET:+.3f} |\n",
+        f"| Max drawdown | {STUDY9_CARRY_MAXDD:.1f}% | {r112a['max_dd']:.1f}% "
+        f"| +{r112a['max_dd'] - STUDY9_CARRY_MAXDD:.1f} pp |\n",
+        f"| Longest underwater | {STUDY9_CARRY_UW} months | {r112a['longest_uw']} months "
+        f"| −{STUDY9_CARRY_UW - r112a['longest_uw']} months |\n",
+        f"| Sub-period wins | 3/3 | {r112a['sp_wins']}/3 | — |\n",
+        "\n",
+        "The diversification hypothesis was correct: return correlation is negative and "
+        "risk metrics improved substantially. The blend fails because value's negative "
+        "expected return costs more than the risk reduction is worth. "
+        "This partially answers Study 9's open question — the 222-month underwater period "
+        "can be shortened by adding a negatively-correlated leg, but not by the BIS REER "
+        "value signal in this construction.\n\n",
         "## Limitations\n\n",
-        "1. REER is trade-weighted, not USD-specific.\n",
+        "1. **Scope of this test:** Study 11 tests ranking G10 currencies by deviation "
+        "from a trade-weighted REER basket and trading them versus USD. "
+        "Trade-weighted REER and USD-bilateral real rate deviations can diverge "
+        "substantially when the dollar moves, potentially misaligning signal and return. "
+        "This is the leading candidate explanation for the negative standalone return in "
+        "a factor the literature generally finds weakly positive over long samples. "
+        "A bilateral real-exchange-rate construction was the intended Path A/B signal; "
+        "the OECD CPI feed required for that construction was discontinued before Study 11 "
+        "began. Study 11 does not rule out FX value as a factor — it rules out this "
+        "specific construction (trade-weighted REER deviation, 60-month mean, traded vs USD).\n",
         "2. 60-month burn-in; effective signal start ~2005.\n",
         "3. Publication lag sensitivity reported above (see lag sensitivity section).\n",
         "4. Universe restricted to carry-available currencies.\n",
@@ -833,8 +882,11 @@ def main() -> None:
 
     print("Running Exp 11.4 (cost break-even)...")
     r114 = run_exp114_breakeven(value_scaled_w, fx_ret_a, carry_income_a)
-    print(f"  Break-even: {r114['breakeven_bps']:.1f} bps  "
-          f"{'PASS' if not r114['at_endpoint'] else 'FAIL (at endpoint)'}")
+    if r114["has_breakeven"]:
+        print(f"  Break-even: {r114['breakeven_bps']:.1f} bps  "
+              f"{'PASS' if not r114['at_endpoint'] else 'FAIL (at endpoint)'}")
+    else:
+        print("  No break-even — strategy fails at zero cost  N/A")
 
     print("Running Exp 11.5 (signal rank correlation)...")
     r115 = run_exp115(restricted_signal, carry_sig.reindex(index=common_idx))
