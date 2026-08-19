@@ -61,12 +61,14 @@ N_MOM_MONTHS       = 12     # momentum lookback (12-1 convention)
 N_LONG             = 3      # long top N currencies
 N_SHORT            = 3      # short bottom N currencies
 START_DATE         = "2000-01-01"
-# Sensitivity-run threshold: require at least this many non-USD currencies
-# so at least one flat currency exists and the ranking selects a subset.
-# Pass as min_currencies to _form_weights to get the sensitivity run.
-# The default for _form_weights is N_LONG+N_SHORT (6) to preserve the
-# published Study 9 results (which include the saturated-universe tail).
-MIN_PORTFOLIO_CURRENCIES = N_LONG + N_SHORT + 1   # 7
+# Two named thresholds for _form_weights; neither is a bare literal.
+# DEFAULT_MIN_CURRENCIES is used in the _form_weights signature and in the
+# published Study 9 run.  SENSITIVITY_MIN_CURRENCIES is passed explicitly
+# for the sensitivity run that excludes the saturated-universe tail.
+DEFAULT_MIN_CURRENCIES     = N_LONG + N_SHORT       # 6 — published baseline
+SENSITIVITY_MIN_CURRENCIES = N_LONG + N_SHORT + 1   # 7 — sensitivity run
+# Backward-compatible alias kept so existing imports and tests still resolve.
+MIN_PORTFOLIO_CURRENCIES   = SENSITIVITY_MIN_CURRENCIES
 # Data-freshness guard: raise on FRED series whose last observation is
 # more than this many months before the fetch date (Bug #15 class).
 MAX_SERIES_STALENESS_MONTHS = 4
