@@ -6,72 +6,90 @@ Monthly rebalancing.  Universe restricted each month to the same currencies
 the carry leg (Study 9) has available that month.
 
 Pre-committed gates (written 2026-08-19, before any results are computed):
-  Exp 11.1  Value standalone:
-    GATE_E111_SHARPE = 0.3   net Sharpe after 2 bps/leg
+  Exp 11.1  Value standalone (vol-targeted to VOL_TARGET = 10% p.a.):
+    GATE_E111_SHARPE = 0.30  net Sharpe after 2 bps/leg
     GATE_E111_SUBPER = 2     positive in >= 2 of 3 equal sub-periods
-    GATE_E111_LEGS   = True  both long leg and short leg contribute positive P&L
-  Exp 11.2a  Equal-weight blend (carry + value, 50/50):
-    GATE_E112A_DELTA_SHARPE = 0.0   blended Sharpe >= pure carry Study 9 Sharpe
-    GATE_E112A_SUBPER       = 2     blend positive in >= 2 of 3 sub-periods
-  Exp 11.2b  Correlation-optimal blend (optimised weight on 2000-2014 in-sample):
-    GATE_E112B_DELTA_SHARPE = 0.0   out-of-sample Sharpe >= equal-weight blend Sharpe
+    GATE_E111_LEGS   = True  both long and short legs contribute positive P&L
+  Exp 11.2a  Equal-weight blend (carry + value, 50/50 of independently vol-targeted legs):
+    GATE_E112_SHARPE = 0.45  net Sharpe (must beat carry's published 0.406)
+    GATE_E112_SUBPER = 2     positive in >= 2 of 3 sub-periods
+    GATE_E112_MAXDD  = -25.0 max drawdown >= -25% (better than carry's -32.7%)
+    GATE_E112_UW     = 96    longest underwater <= 96 months (< carry's 222)
+  Exp 11.2b  Portfolio-level vol-targeting of 50/50 blend:
+    GATE_E112B_DELTA_SHARPE = 0.0  portfolio-targeted Sharpe >= leg-level blend Sharpe
   Exp 11.3  Signal correlation (diversification gate):
-    GATE_E113_MAX_CORR = 0.30  Spearman |ρ| of value vs carry signal must be < 0.30
-  Exp 11.4  Cost sensitivity:
-    Break-even = HIGHEST cost where net Sharpe (value standalone) >= GATE_E111_SHARPE.
-    Assert break-even != endpoint; extend sweep and re-run if it equals endpoint.
+    GATE_E113_MAX_CORR = 0.30  Spearman |rho| of value vs carry signal < 0.30
+  Exp 11.4  Cost break-even (value standalone):
+    Break-even = HIGHEST cost where net Sharpe >= GATE_E111_SHARPE.
+    Assert break-even != sweep endpoint; extend sweep and re-run if it equals endpoint.
+
+Shift convention (one shift per leg, no double-shift):
+  Carry: _carry_signal() applies .shift(1) so weights[t] use rates from end of t-1.
+  Value: _apply_lag() applies .shift(REER_LAG_MONTHS=2) for BIS publication lag,
+         so weights[t] use REER data through t-2.
+  _backtest() applies weights[t] to fx_ret[t] with no additional shift.
+
+Carry reproduction check:
+  main() builds the carry leg identically to exp91_carry() in Study 9 (same
+  _carry_signal -> _form_weights -> _vol_target_weights -> _backtest pipeline)
+  and asserts the reproduced net Sharpe is within CARRY_REPRO_TOL of Study 9's
+  published value.  Any discrepancy is reported as a finding before proceeding.
 
 Universe restriction (pre-committed before results):
   Each month t, value portfolio is formed only over currencies in:
-    carry_available[t] ∩ reer_available[t]
-  where carry_available[t] = currencies for which both FX price and FRED rate
-  exist in Study 9's dataset at month t.  If intersection < DEFAULT_MIN_CURRENCIES (6),
-  month is skipped (flat weights).
+    carry_available[t] = currencies where both FX price and FRED rate exist
+    reer_available[t] = currencies where BIS REER is non-NaN
+    intersection = carry_available[t] ∩ reer_available[t]
+  Months with < DEFAULT_MIN_CURRENCIES (6) valid currencies are flat (zero weights).
 
 Signal definition:
   log_reer[t, ccy] = log(REER index at month t for currency ccy)
   rolling_mean[t, ccy] = 60-month rolling mean of log_reer (requires 60 obs minimum)
-  value_dev[t, ccy] = -(log_reer[t, ccy] - rolling_mean[t, ccy])
-  shift by REER_LAG_MONTHS before applying to returns (publication lag)
-  Negative: high REER = overvalued = go short.
+  raw_signal[t, ccy] = -(log_reer[t, ccy] - rolling_mean[t, ccy])
+  value_signal[t, ccy] = raw_signal[t - REER_LAG_MONTHS]  (publication lag applied)
+  Negative sign: high REER = overvalued = short.
 
-BIS data note:
-  REER sourced from BIS Broad basket monthly REER dataset (WS_EER).
-  Cached under data/lowfreq/reer/{ccy}_reer.csv.
-  Staleness guard: raise if cached file's most recent observation is more
-  than MAX_REER_STALENESS_MONTHS before the run date.
-  SEK/CHF/NZD drop from carry universe in mid-sample but BIS REER remains
-  available -- universe intersection handles the mismatch automatically.
+Carry income:
+  Both value and carry portfolios pass carry_income = carry_sig / 12 / 100 to
+  _backtest.  Carry income is a cash flow from holding any currency position
+  (long or short) regardless of why the position is held.
 
 Limitations (disclosed regardless of outcome):
-  1. REER is vs a trade-weighted basket, not vs USD; deviation from 60m mean
-     captures mean-reversion tendency but not the specific USD leg.
-  2. 60-month minimum lookback burns the first 5 years; effective start ~2005.
-  3. Publication lag applied via shift is conservative (actual lag varies
-     1-3 months); results are robust to lag = 1 or lag = 3 in sensitivity.
-  4. Universe restriction to carry-available currencies introduces a selection
-     dependency; value is not evaluated in isolation for out-of-carry months.
-
-Multiple testing:
-  Study 11 is one study in a pre-registered pipeline (seven studies, all
-  gates committed before results).  No post-hoc gate adjustments.
-  Report p-values but gates are Sharpe-based, not p-value-based.
+  1. REER is trade-weighted, not USD-specific.
+  2. 60-month burn-in; effective signal start ~2005.
+  3. Publication lag = 2 months (BIS typical); sensitivity to lag=1 and lag=3
+     not reported in this run.
+  4. Universe restricted to carry-available currencies; value evaluated only
+     where carry data is also available.
 """
 
 from __future__ import annotations
 
 import io
 import os
-import time
 from datetime import date
 
 import numpy as np
 import pandas as pd
 import requests
-from scipy import stats
 
 from lowfreq_carry_momentum import (
+    # Portfolio construction
+    _carry_signal,
     _form_weights,
+    _vol_target_weights,
+    # Backtesting
+    _backtest,
+    _leg_returns,
+    _find_break_even,
+    # Statistics
+    _sharpe,
+    _max_dd,
+    _annualised_return,
+    _skewness,
+    _worst_month_pct,
+    _sub_period_indices,
+    # Constants
     DEFAULT_MIN_CURRENCIES,
     SENSITIVITY_MIN_CURRENCIES,
     MIN_PORTFOLIO_CURRENCIES,
@@ -80,49 +98,57 @@ from lowfreq_carry_momentum import (
     BASELINE_COST_BPS,
     COST_SWEEP_BPS,
     COST_SWEEP_EXT,
+    VOL_TARGET,
     G10,
     START_DATE,
     DATA_DIR,
     OUT_DIR,
+    # Data loaders
     _load_rates,
     _load_fx_monthly,
 )
+from carry_crash_filter import _longest_underwater
 
 # ---------------------------------------------------------------------------
 # Pre-committed gate constants
 # ---------------------------------------------------------------------------
 GATE_E111_SHARPE        = 0.30
-GATE_E111_SUBPER        = 2        # of 3 sub-periods must be positive
-GATE_E111_LEGS          = True     # both legs must contribute positive P&L
-GATE_E112A_DELTA_SHARPE = 0.00     # blend Sharpe >= carry Sharpe
-GATE_E112A_SUBPER       = 2
-GATE_E112B_DELTA_SHARPE = 0.00     # OOS optimised >= equal-weight
-GATE_E113_MAX_CORR      = 0.30     # |Spearman ρ| of value vs carry signal
+GATE_E111_SUBPER        = 2
+GATE_E111_LEGS          = True
+
+GATE_E112_SHARPE        = 0.45   # must beat carry's published 0.406
+GATE_E112_SUBPER        = 2
+GATE_E112_MAXDD         = -25.0  # less negative than carry's -32.7%
+GATE_E112_UW            = 96     # months; carry's longest UW = 222
+
+GATE_E112B_DELTA_SHARPE = 0.00   # portfolio-vol-targeted blend >= leg-level blend
+
+GATE_E113_MAX_CORR      = 0.30   # |Spearman rho| of value vs carry signal
+
+# Study 9 published carry results — used as comparison baseline
+STUDY9_CARRY_SHARPE_NET = 0.406
+STUDY9_CARRY_MAXDD      = -32.7
+STUDY9_CARRY_UW         = 222
+CARRY_REPRO_TOL         = 0.02   # tolerate ±0.02 Sharpe in carry reproduction check
 
 # ---------------------------------------------------------------------------
 # BIS REER parameters
 # ---------------------------------------------------------------------------
-REER_LAG_MONTHS          = 2       # BIS publishes ~2 months after reference date
-REER_ROLLING_MONTHS      = 60      # lookback for mean-reversion anchor
-MAX_REER_STALENESS_MONTHS = 4      # raise if cached data older than this
+REER_LAG_MONTHS          = 2        # BIS publishes ~2 months after reference date
+REER_ROLLING_MONTHS      = 60       # lookback for mean-reversion anchor
+MAX_REER_STALENESS_MONTHS = 4
 BIS_EER_URL_TEMPLATE = (
     "https://stats.bis.org/api/v1/data/WS_EER/"
     "M.R.B.{ccy}.ALL.A.A/?format=csv&startPeriod=1994-01"
 )
-REER_DIR = os.path.join(DATA_DIR, "reer")
+REER_DIR      = os.path.join(DATA_DIR, "reer")
 VALUE_OUT_DIR = os.path.join("results", "value")
 
-# Optimisation split: in-sample for blend weight search ends here
-BLEND_INSAMPLE_END = "2014-12-31"
-
-# ---------------------------------------------------------------------------
-# BIS currency codes (same order as G10 dict, all 9 non-USD G10 currencies)
-# ---------------------------------------------------------------------------
 BIS_CURRENCIES = list(G10.keys())   # EUR GBP AUD NZD JPY CHF CAD NOK SEK
 
 
 # ---------------------------------------------------------------------------
-# Data acquisition
+# BIS REER data acquisition
 # ---------------------------------------------------------------------------
 
 def _check_reer_staleness(df: pd.DataFrame, ccy: str, source: str) -> None:
@@ -139,9 +165,9 @@ def _check_reer_staleness(df: pd.DataFrame, ccy: str, source: str) -> None:
 
 def _fetch_reer(ccy: str, cache_dir: str = REER_DIR) -> pd.Series:
     """
-    Return monthly BIS Broad REER for `ccy` as a pd.Series with DatetimeIndex.
+    Return monthly BIS Broad REER for `ccy` as pd.Series with DatetimeIndex.
     Reads from cache if present; fetches from BIS otherwise.
-    Staleness guard applied on both paths.
+    Staleness guard on both paths.
     """
     os.makedirs(cache_dir, exist_ok=True)
     cache_path = os.path.join(cache_dir, f"{ccy}_reer.csv")
@@ -155,36 +181,23 @@ def _fetch_reer(ccy: str, cache_dir: str = REER_DIR) -> pd.Series:
     url = BIS_EER_URL_TEMPLATE.format(ccy=ccy)
     resp = requests.get(url, timeout=30)
     resp.raise_for_status()
-
-    # BIS CSV has a metadata header; find the first numeric data row.
     raw = resp.text
-    lines = raw.splitlines()
-    # Look for the line that starts with the period key (e.g. "1994-01")
-    data_lines = [l for l in lines if l and l[0].isdigit()]
-    if not data_lines:
-        # Try SDMX-JSON fallback: parse CSV normally (some BIS versions differ)
-        try:
-            df = pd.read_csv(io.StringIO(raw), comment="#")
-            # BIS CSV typically: TIME_PERIOD, OBS_VALUE
-            if "TIME_PERIOD" in df.columns:
-                df = df[["TIME_PERIOD", "OBS_VALUE"]].copy()
-                df["TIME_PERIOD"] = pd.to_datetime(df["TIME_PERIOD"])
-                df = df.set_index("TIME_PERIOD")["OBS_VALUE"].rename(ccy)
-                df = df.dropna()
-                s = df
-            else:
-                raise ValueError(f"Unexpected BIS CSV format for {ccy}")
-        except Exception as exc:
-            raise RuntimeError(
-                f"Cannot parse BIS REER response for {ccy}. "
-                f"URL: {url}\nError: {exc}\nFirst 500 chars: {raw[:500]}"
-            ) from exc
-    else:
-        content = "\n".join(data_lines)
-        df = pd.read_csv(io.StringIO(content), header=None, names=["date", ccy])
-        df["date"] = pd.to_datetime(df["date"])
-        df = df.set_index("date")[ccy].dropna()
-        s = df
+
+    try:
+        df_raw = pd.read_csv(io.StringIO(raw), comment="#")
+        if "TIME_PERIOD" in df_raw.columns:
+            s = (df_raw[["TIME_PERIOD", "OBS_VALUE"]]
+                 .assign(TIME_PERIOD=lambda d: pd.to_datetime(d["TIME_PERIOD"]))
+                 .set_index("TIME_PERIOD")["OBS_VALUE"]
+                 .rename(ccy)
+                 .dropna())
+        else:
+            raise ValueError(f"Unexpected BIS CSV columns: {list(df_raw.columns)}")
+    except Exception as exc:
+        raise RuntimeError(
+            f"Cannot parse BIS REER response for {ccy}. "
+            f"URL: {url}\nError: {exc}\nFirst 500 chars: {raw[:500]}"
+        ) from exc
 
     s.to_frame().to_csv(cache_path)
     _check_reer_staleness(s.to_frame(), ccy, "live-fetch")
@@ -193,25 +206,24 @@ def _fetch_reer(ccy: str, cache_dir: str = REER_DIR) -> pd.Series:
 
 def _load_reer_all(cache_dir: str = REER_DIR) -> pd.DataFrame:
     """Return wide DataFrame of monthly REER, columns = BIS_CURRENCIES."""
-    series_list = []
+    pieces = []
     for ccy in BIS_CURRENCIES:
         s = _fetch_reer(ccy, cache_dir=cache_dir)
         s.name = ccy
-        series_list.append(s)
-    df = pd.concat(series_list, axis=1)
+        pieces.append(s)
+    df = pd.concat(pieces, axis=1)
     df.index = pd.to_datetime(df.index).to_period("M").to_timestamp("M")
-    df = df.sort_index()
-    return df
+    return df.sort_index()
 
 
 # ---------------------------------------------------------------------------
-# Signal construction
+# Value signal construction
 # ---------------------------------------------------------------------------
 
 def _build_value_signal(reer: pd.DataFrame) -> pd.DataFrame:
     """
-    value_dev[t, ccy] = -(log_reer[t, ccy] - 60m rolling mean)
-    Negative: high REER (overvalued) -> short signal.
+    raw_signal[t, ccy] = -(log_reer[t, ccy] - 60m rolling mean)
+    High REER = overvalued = negative signal (go short).
     Requires >= REER_ROLLING_MONTHS observations; earlier rows are NaN.
     """
     log_reer = np.log(reer)
@@ -220,6 +232,7 @@ def _build_value_signal(reer: pd.DataFrame) -> pd.DataFrame:
 
 
 def _apply_lag(signal: pd.DataFrame, lag_months: int = REER_LAG_MONTHS) -> pd.DataFrame:
+    """Shift signal forward by lag_months to apply BIS publication lag."""
     return signal.shift(lag_months)
 
 
@@ -229,21 +242,16 @@ def _apply_lag(signal: pd.DataFrame, lag_months: int = REER_LAG_MONTHS) -> pd.Da
 
 def _carry_available_currencies(fx_ret: pd.DataFrame, rates: pd.DataFrame) -> pd.DataFrame:
     """
-    Boolean DataFrame: True at (month, ccy) if both FX return and rate exist
-    in Study 9's fetched data at that month.
+    Boolean DataFrame: True at (month, ccy) if both FX return and FRED rate exist.
     """
-    fx_ok   = fx_ret.notna()
-    rate_ok = rates.notna()
-    # Align columns: only non-USD G10 currencies exist in both
-    common = fx_ok.columns.intersection(rate_ok.columns)
-    return fx_ok[common] & rate_ok[common]
+    common = fx_ret.columns.intersection(rates.columns)
+    return fx_ret[common].notna() & rates[common].notna()
 
 
 def _restrict_signal(value_signal: pd.DataFrame,
                      carry_avail: pd.DataFrame) -> pd.DataFrame:
     """
     Set signal to NaN for (month, ccy) where carry is unavailable.
-    Returns aligned DataFrame.
     """
     aligned_avail = carry_avail.reindex(
         index=value_signal.index, columns=value_signal.columns
@@ -254,60 +262,17 @@ def _restrict_signal(value_signal: pd.DataFrame,
 
 
 # ---------------------------------------------------------------------------
-# Net return calculation (shared cost model)
+# Signal correlation (Exp 11.3)
 # ---------------------------------------------------------------------------
-
-def _net_returns(weights: pd.DataFrame, fx_ret: pd.DataFrame,
-                 cost_bps: float = BASELINE_COST_BPS) -> pd.Series:
-    """
-    Net return = gross return - turnover * cost_per_side.
-    Weights are long/short (+1/N, -1/N), cost applied per-leg per-unit.
-    """
-    cost = cost_bps / 10_000
-    prev_w = weights.shift(1).fillna(0.0)
-    turnover = (weights - prev_w).abs().sum(axis=1)
-    gross = (weights.shift(1) * fx_ret.reindex(columns=weights.columns)).sum(axis=1)
-    return gross - cost * turnover
-
-
-# ---------------------------------------------------------------------------
-# Performance statistics
-# ---------------------------------------------------------------------------
-
-def _sharpe(returns: pd.Series) -> float:
-    valid = returns.dropna()
-    if len(valid) < 12:
-        return np.nan
-    return float(valid.mean() / valid.std() * np.sqrt(12))
-
-
-def _subperiod_sharpes(returns: pd.Series, n_periods: int = 3) -> list[float]:
-    valid = returns.dropna()
-    n = len(valid)
-    chunk = n // n_periods
-    results = []
-    for i in range(n_periods):
-        sub = valid.iloc[i * chunk: (i + 1) * chunk] if i < n_periods - 1 else valid.iloc[i * chunk:]
-        results.append(_sharpe(sub))
-    return results
-
-
-def _leg_contributions(weights: pd.DataFrame, fx_ret: pd.DataFrame) -> tuple[float, float]:
-    """Return (long_leg_ann_ret, short_leg_ann_ret) gross of costs."""
-    w_long  = weights.clip(lower=0)
-    w_short = weights.clip(upper=0)
-    fx_aligned = fx_ret.reindex(columns=weights.columns)
-    long_ret  = (w_long.shift(1)  * fx_aligned).sum(axis=1).mean() * 12
-    short_ret = (w_short.shift(1) * fx_aligned).sum(axis=1).mean() * 12
-    return float(long_ret), float(short_ret)
-
 
 def _spearman_signal_corr(value_sig: pd.DataFrame,
                           carry_sig: pd.DataFrame) -> float:
     """
-    Monthly Spearman ρ between cross-sectional value and carry rankings,
-    averaged over all months (Fisher-z transformation then back-transform).
+    Monthly Spearman rho between cross-sectional value and carry rankings,
+    Fisher-z averaged over all months.
     """
+    from scipy import stats as scipy_stats
+
     common_idx = value_sig.index.intersection(carry_sig.index)
     common_col = value_sig.columns.intersection(carry_sig.columns)
     vs = value_sig.loc[common_idx, common_col]
@@ -320,181 +285,205 @@ def _spearman_signal_corr(value_sig: pd.DataFrame,
         common_c = v_row.index.intersection(c_row.index)
         if len(common_c) < 4:
             continue
-        rho, _ = stats.spearmanr(v_row[common_c], c_row[common_c])
-        if not np.isnan(rho):
+        rho, _ = scipy_stats.spearmanr(v_row[common_c], c_row[common_c])
+        if np.isfinite(rho):
             rhos.append(rho)
 
     if not rhos:
         return np.nan
-    # Fisher-z average
     z_vals = np.arctanh(np.clip(rhos, -0.9999, 0.9999))
     return float(np.tanh(np.mean(z_vals)))
 
 
-def _cost_breakeven(weights: pd.DataFrame, fx_ret: pd.DataFrame,
-                    gate: float, cost_bps: float = BASELINE_COST_BPS) -> float:
-    """Return highest cost (bps) where net Sharpe >= gate."""
-    sweep = list(COST_SWEEP_BPS)
-    extended = False
-    while True:
-        sharpes = [_sharpe(_net_returns(weights, fx_ret, cost_bps=bps)) for bps in sweep]
-        breakeven = max((c for c, s in zip(sweep, sharpes) if s >= gate), default=0.0)
-        if breakeven >= sweep[-1] and not extended:
-            sweep = sweep + list(COST_SWEEP_EXT)
-            extended = True
-        else:
-            break
-    return breakeven
+# ---------------------------------------------------------------------------
+# Carry income (applies to any portfolio holding G10 positions)
+# ---------------------------------------------------------------------------
+
+def _carry_income_df(carry_sig: pd.DataFrame) -> pd.DataFrame:
+    """
+    Monthly carry income in decimal per unit of currency position.
+    carry_sig is already shifted 1 month (rates from t-1); dividing by 12*100
+    gives (annualised_pct_differential / 12 / 100) = decimal monthly income.
+    """
+    return carry_sig / 12.0 / 100.0
 
 
 # ---------------------------------------------------------------------------
 # Experiments
 # ---------------------------------------------------------------------------
 
-def run_exp111(value_weights: pd.DataFrame, fx_ret: pd.DataFrame,
+def run_exp111(value_scaled_w: pd.DataFrame, fx_ret: pd.DataFrame,
+               carry_income: pd.DataFrame,
                cost_bps: float = BASELINE_COST_BPS) -> dict:
-    """Exp 11.1: Value standalone."""
-    net = _net_returns(value_weights, fx_ret, cost_bps=cost_bps)
-    sharpe = _sharpe(net)
-    subs = _subperiod_sharpes(net)
-    n_pos_sub = sum(1 for s in subs if s > 0)
-    long_ret, short_ret = _leg_contributions(value_weights, fx_ret.reindex(columns=value_weights.columns))
-    both_legs = long_ret > 0 and short_ret > 0
+    """Exp 11.1: Value standalone (vol-targeted)."""
+    net   = _backtest(value_scaled_w, fx_ret, cost_bps, "value", carry_income)
+    gross = _backtest(value_scaled_w, fx_ret, 0.0,      "value_gross", carry_income)
+    valid = net.dropna()
+
+    sharpe_net   = _sharpe(valid.values)
+    sharpe_gross = _sharpe(gross.loc[valid.index].dropna().values)
+    dd           = _max_dd(valid.values)
+    ann_ret      = _annualised_return(valid.values)
+
+    sp_idx  = _sub_period_indices(valid.index)
+    sp_wins = sum(_sharpe(valid.loc[sp].values) > 0 for sp in sp_idx if len(valid.loc[sp]) > 0)
+
+    long_r, short_r = _leg_returns(value_scaled_w, fx_ret.reindex(columns=value_scaled_w.columns))
+    long_ann  = float(long_r.loc[valid.index].mean() * 12)
+    short_ann = float(short_r.loc[valid.index].mean() * 12)
+    both_legs = long_ann > 0 and short_ann > 0
 
     pass111 = (
-        sharpe >= GATE_E111_SHARPE
-        and n_pos_sub >= GATE_E111_SUBPER
+        sharpe_net >= GATE_E111_SHARPE
+        and sp_wins >= GATE_E111_SUBPER
         and both_legs == GATE_E111_LEGS
     )
 
     return {
         "exp": "11.1",
-        "sharpe": sharpe,
-        "sub_sharpes": subs,
-        "n_pos_sub": n_pos_sub,
-        "long_leg_ann": long_ret,
-        "short_leg_ann": short_ret,
-        "both_legs_positive": both_legs,
-        "gate_sharpe": GATE_E111_SHARPE,
-        "gate_subper": GATE_E111_SUBPER,
-        "gate_legs": GATE_E111_LEGS,
+        "sharpe_gross": sharpe_gross,
+        "sharpe_net": sharpe_net,
+        "ann_ret_pct": ann_ret,
+        "max_dd": dd,
+        "sp_wins": sp_wins,
+        "long_ann": long_ann,
+        "short_ann": short_ann,
+        "both_legs": both_legs,
         "pass": pass111,
-        "net_returns": net,
+        "net_returns": valid,
     }
 
 
-def run_exp112a(value_weights: pd.DataFrame, carry_weights: pd.DataFrame,
-                fx_ret: pd.DataFrame, carry_sharpe: float,
+def run_exp112a(carry_scaled_w: pd.DataFrame, value_scaled_w: pd.DataFrame,
+                fx_ret: pd.DataFrame, carry_income: pd.DataFrame,
                 cost_bps: float = BASELINE_COST_BPS) -> dict:
-    """Exp 11.2a: Equal-weight blend (50/50 carry + value)."""
-    blend_w = 0.5 * carry_weights + 0.5 * value_weights
-    # Renormalize: long/short weights stay bounded
-    net = _net_returns(blend_w, fx_ret, cost_bps=cost_bps)
-    sharpe = _sharpe(net)
-    subs = _subperiod_sharpes(net)
-    n_pos_sub = sum(1 for s in subs if s > 0)
-    delta = sharpe - carry_sharpe
+    """
+    Exp 11.2a: Equal-weight blend (50/50) of independently vol-targeted legs.
+    Each leg is already at VOL_TARGET independently; blend will have lower vol
+    due to diversification.
+    """
+    blend_w = 0.5 * carry_scaled_w.reindex(columns=fx_ret.columns, fill_value=0.0) \
+            + 0.5 * value_scaled_w.reindex(columns=fx_ret.columns, fill_value=0.0)
+    # Align to columns that appear in either leg
+    all_cols = carry_scaled_w.columns.union(value_scaled_w.columns)
+    blend_w  = blend_w.reindex(columns=all_cols, fill_value=0.0)
+
+    net   = _backtest(blend_w, fx_ret, cost_bps, "blend_eq", carry_income)
+    valid = net.dropna()
+
+    sharpe = _sharpe(valid.values)
+    dd     = _max_dd(valid.values)
+    uw     = _longest_underwater(valid)
+    ann    = _annualised_return(valid.values)
+
+    sp_idx  = _sub_period_indices(valid.index)
+    sp_wins = sum(_sharpe(valid.loc[sp].values) > 0 for sp in sp_idx if len(valid.loc[sp]) > 0)
 
     pass112a = (
-        delta >= GATE_E112A_DELTA_SHARPE
-        and n_pos_sub >= GATE_E112A_SUBPER
+        sharpe >= GATE_E112_SHARPE
+        and sp_wins >= GATE_E112_SUBPER
+        and dd >= GATE_E112_MAXDD
+        and uw <= GATE_E112_UW
     )
 
     return {
         "exp": "11.2a",
         "sharpe": sharpe,
-        "carry_sharpe": carry_sharpe,
-        "delta_sharpe": delta,
-        "sub_sharpes": subs,
-        "n_pos_sub": n_pos_sub,
-        "gate_delta_sharpe": GATE_E112A_DELTA_SHARPE,
-        "gate_subper": GATE_E112A_SUBPER,
+        "ann_ret_pct": ann,
+        "max_dd": dd,
+        "longest_uw": uw,
+        "sp_wins": sp_wins,
         "pass": pass112a,
-        "net_returns": net,
-        "blend_weights": blend_w,
+        "net_returns": valid,
     }
 
 
-def run_exp112b(value_weights: pd.DataFrame, carry_weights: pd.DataFrame,
-                fx_ret: pd.DataFrame, eq_sharpe: float,
+def run_exp112b(carry_base_w: pd.DataFrame, value_base_w: pd.DataFrame,
+                fx_ret: pd.DataFrame, carry_income: pd.DataFrame,
+                eq_sharpe: float,
                 cost_bps: float = BASELINE_COST_BPS) -> dict:
     """
-    Exp 11.2b: Correlation-optimal blend.
-    In-sample period (2000-2014) used only to find the optimal carry weight alpha.
-    Out-of-sample period (2015 onward) used for evaluation.
+    Exp 11.2b: Portfolio-level vol-targeting of 50/50 blend.
+    Blend the BASE (unscaled) weights first, then vol-target the combined portfolio.
+    Comparison: does portfolio-level sizing beat leg-level sizing (11.2a)?
+    Gate: OOS Sharpe >= Exp 11.2a Sharpe.
     """
-    is_end = pd.Timestamp(BLEND_INSAMPLE_END)
-    carry_is = carry_weights.loc[:is_end]
-    value_is = value_weights.loc[:is_end]
-    fx_is    = fx_ret.loc[:is_end]
+    all_cols = carry_base_w.columns.union(value_base_w.columns)
+    blend_base = (
+        0.5 * carry_base_w.reindex(columns=all_cols, fill_value=0.0)
+        + 0.5 * value_base_w.reindex(columns=all_cols, fill_value=0.0)
+    )
+    blend_scaled = _vol_target_weights(blend_base, fx_ret.reindex(columns=all_cols))
 
-    # Grid search alpha in [0, 1] (alpha = carry weight)
-    best_alpha, best_sharpe_is = 0.5, -np.inf
-    for alpha in np.arange(0.0, 1.01, 0.05):
-        w = alpha * carry_is + (1 - alpha) * value_is
-        s = _sharpe(_net_returns(w, fx_is, cost_bps=cost_bps))
-        if np.isfinite(s) and s > best_sharpe_is:
-            best_sharpe_is, best_alpha = s, alpha
+    net   = _backtest(blend_scaled, fx_ret, cost_bps, "blend_port", carry_income)
+    valid = net.dropna()
 
-    # OOS evaluation with best_alpha
-    carry_oos = carry_weights.loc[is_end:]
-    value_oos = value_weights.loc[is_end:]
-    fx_oos    = fx_ret.loc[is_end:]
-    blend_oos_w = best_alpha * carry_oos + (1 - best_alpha) * value_oos
-    net_oos = _net_returns(blend_oos_w, fx_oos, cost_bps=cost_bps)
-    sharpe_oos = _sharpe(net_oos)
-    delta = sharpe_oos - eq_sharpe
+    sharpe = _sharpe(valid.values)
+    delta  = sharpe - eq_sharpe
 
     pass112b = delta >= GATE_E112B_DELTA_SHARPE
 
     return {
         "exp": "11.2b",
-        "best_alpha_carry": best_alpha,
-        "sharpe_is": best_sharpe_is,
-        "sharpe_oos": sharpe_oos,
-        "eq_weight_sharpe": eq_sharpe,
+        "sharpe": sharpe,
+        "eq_blend_sharpe": eq_sharpe,
         "delta_sharpe": delta,
-        "gate_delta_sharpe": GATE_E112B_DELTA_SHARPE,
         "pass": pass112b,
-        "net_returns_oos": net_oos,
+        "net_returns": valid,
     }
 
 
-def run_exp113(value_signal: pd.DataFrame, carry_signal: pd.DataFrame) -> dict:
+def run_exp113(value_signal: pd.DataFrame, carry_sig: pd.DataFrame) -> dict:
     """Exp 11.3: Diversification check via signal correlation."""
-    rho = _spearman_signal_corr(value_signal, carry_signal)
-    abs_rho = abs(rho)
-    pass113 = abs_rho < GATE_E113_MAX_CORR
+    rho     = _spearman_signal_corr(value_signal, carry_sig)
+    abs_rho = abs(rho) if np.isfinite(rho) else float("nan")
+    pass113 = np.isfinite(abs_rho) and abs_rho < GATE_E113_MAX_CORR
 
     return {
         "exp": "11.3",
         "spearman_rho": rho,
         "abs_rho": abs_rho,
-        "gate_max_corr": GATE_E113_MAX_CORR,
         "pass": pass113,
     }
 
 
-def run_exp114_breakeven(value_weights: pd.DataFrame, fx_ret: pd.DataFrame) -> dict:
+def run_exp114_breakeven(value_scaled_w: pd.DataFrame, fx_ret: pd.DataFrame,
+                         carry_income: pd.DataFrame) -> dict:
     """Exp 11.4: Cost break-even for value standalone."""
-    be = _cost_breakeven(value_weights, fx_ret, gate=GATE_E111_SHARPE)
-    at_endpoint = be >= COST_SWEEP_BPS[-1]
+    sweep = list(COST_SWEEP_BPS)
+    extended = False
+    sharpe_by_cost: dict[float, float] = {}
+    while True:
+        for bps in sweep:
+            if bps not in sharpe_by_cost:
+                net = _backtest(value_scaled_w, fx_ret, bps, f"be_{bps}", carry_income)
+                sharpe_by_cost[bps] = _sharpe(net.dropna().values)
+
+        be, at_end = _find_break_even(sweep, sharpe_by_cost, GATE_E111_SHARPE)
+        if at_end and not extended:
+            sweep = sweep + list(COST_SWEEP_EXT)
+            extended = True
+        else:
+            break
+
+    be_val = be if be is not None else 0.0
     return {
         "exp": "11.4",
-        "breakeven_bps": be,
-        "at_endpoint": at_endpoint,
+        "breakeven_bps": be_val,
+        "at_endpoint": at_end,
     }
 
 
 # ---------------------------------------------------------------------------
-# Report generation
+# Report generation (no hand-written numbers)
 # ---------------------------------------------------------------------------
 
-def _format_pass(p: bool) -> str:
+def _fp(p: bool) -> str:
     return "PASS" if p else "FAIL"
 
 
-def _write_findings(results: dict, out_dir: str = VALUE_OUT_DIR) -> str:
+def _write_findings(results: dict, carry_repro: dict,
+                    out_dir: str = VALUE_OUT_DIR) -> str:
     os.makedirs(out_dir, exist_ok=True)
     r111  = results["exp111"]
     r112a = results["exp112a"]
@@ -505,43 +494,60 @@ def _write_findings(results: dict, out_dir: str = VALUE_OUT_DIR) -> str:
     lines = [
         "# Study 11 — FX Value Factor (BIS REER, Path C)\n",
         f"Run date: {date.today()}\n\n",
-        "## Pre-committed gates\n\n",
+        "## Carry reproduction check\n\n",
+        f"Study 9 published carry net Sharpe: {STUDY9_CARRY_SHARPE_NET:.3f}\n",
+        f"Reproduced carry net Sharpe: {carry_repro['sharpe_net']:.3f}\n",
+        f"Tolerance: ±{CARRY_REPRO_TOL}\n",
+        f"Status: {'OK' if carry_repro['within_tol'] else 'DISCREPANCY — see below'}\n",
+    ]
+    if not carry_repro["within_tol"]:
+        lines.append(
+            f"\n**WARNING:** Carry reproduction discrepancy "
+            f"({carry_repro['sharpe_net']:.3f} vs {STUDY9_CARRY_SHARPE_NET:.3f}). "
+            f"This is a finding. Study 11 comparisons against Study 9's published "
+            f"figures use the reproduced carry, not the published number.\n"
+        )
+    lines += [
+        "\n## Pre-committed gates\n\n",
         "| Exp | Gate | Threshold | Achieved | Verdict |\n",
         "|-----|------|-----------|----------|---------|\n",
-        f"| 11.1 | Net Sharpe | ≥ {GATE_E111_SHARPE:.2f} | {r111['sharpe']:.3f} | {_format_pass(r111['sharpe'] >= GATE_E111_SHARPE)} |\n",
-        f"| 11.1 | Sub-periods positive | ≥ {GATE_E111_SUBPER}/3 | {r111['n_pos_sub']}/3 | {_format_pass(r111['n_pos_sub'] >= GATE_E111_SUBPER)} |\n",
-        f"| 11.1 | Both legs positive | {GATE_E111_LEGS} | {r111['both_legs_positive']} | {_format_pass(r111['both_legs_positive'] == GATE_E111_LEGS)} |\n",
-        f"| 11.1 | **All gates** | | | **{_format_pass(r111['pass'])}** |\n",
-        f"| 11.2a | Blend Δ Sharpe vs carry | ≥ {GATE_E112A_DELTA_SHARPE:.2f} | {r112a['delta_sharpe']:.3f} | {_format_pass(r112a['delta_sharpe'] >= GATE_E112A_DELTA_SHARPE)} |\n",
-        f"| 11.2a | Sub-periods positive | ≥ {GATE_E112A_SUBPER}/3 | {r112a['n_pos_sub']}/3 | {_format_pass(r112a['n_pos_sub'] >= GATE_E112A_SUBPER)} |\n",
-        f"| 11.2a | **All gates** | | | **{_format_pass(r112a['pass'])}** |\n",
-        f"| 11.2b | OOS Δ Sharpe vs eq-weight | ≥ {GATE_E112B_DELTA_SHARPE:.2f} | {r112b['delta_sharpe']:.3f} | {_format_pass(r112b['delta_sharpe'] >= GATE_E112B_DELTA_SHARPE)} |\n",
-        f"| 11.2b | **All gates** | | | **{_format_pass(r112b['pass'])}** |\n",
-        f"| 11.3 | |Spearman ρ| signal corr | < {GATE_E113_MAX_CORR:.2f} | {r113['abs_rho']:.3f} | {_format_pass(r113['pass'])} |\n",
-        f"| 11.4 | Break-even cost | not endpoint | {r114['breakeven_bps']:.1f} bps | {_format_pass(not r114['at_endpoint'])} |\n",
+        f"| 11.1 | Net Sharpe | ≥ {GATE_E111_SHARPE:.2f} | {r111['sharpe_net']:.3f} | {_fp(r111['sharpe_net'] >= GATE_E111_SHARPE)} |\n",
+        f"| 11.1 | Sub-periods positive | ≥ {GATE_E111_SUBPER}/3 | {r111['sp_wins']}/3 | {_fp(r111['sp_wins'] >= GATE_E111_SUBPER)} |\n",
+        f"| 11.1 | Both legs positive | True | {r111['both_legs']} | {_fp(r111['both_legs'] == GATE_E111_LEGS)} |\n",
+        f"| 11.1 | **All gates** | | | **{_fp(r111['pass'])}** |\n",
+        f"| 11.2a | Net Sharpe | ≥ {GATE_E112_SHARPE:.2f} | {r112a['sharpe']:.3f} | {_fp(r112a['sharpe'] >= GATE_E112_SHARPE)} |\n",
+        f"| 11.2a | Sub-periods positive | ≥ {GATE_E112_SUBPER}/3 | {r112a['sp_wins']}/3 | {_fp(r112a['sp_wins'] >= GATE_E112_SUBPER)} |\n",
+        f"| 11.2a | Max drawdown | ≥ {GATE_E112_MAXDD:.1f}% | {r112a['max_dd']:.1f}% | {_fp(r112a['max_dd'] >= GATE_E112_MAXDD)} |\n",
+        f"| 11.2a | Longest underwater | ≤ {GATE_E112_UW} months | {r112a['longest_uw']} months | {_fp(r112a['longest_uw'] <= GATE_E112_UW)} |\n",
+        f"| 11.2a | **All gates** | | | **{_fp(r112a['pass'])}** |\n",
+        f"| 11.2b | Δ Sharpe vs 11.2a | ≥ {GATE_E112B_DELTA_SHARPE:.2f} | {r112b['delta_sharpe']:+.3f} | {_fp(r112b['pass'])} |\n",
+        f"| 11.2b | **All gates** | | | **{_fp(r112b['pass'])}** |\n",
+        f"| 11.3 | |Spearman ρ| | < {GATE_E113_MAX_CORR:.2f} | {r113['abs_rho']:.3f} | {_fp(r113['pass'])} |\n",
+        f"| 11.4 | Break-even cost | not endpoint | {r114['breakeven_bps']:.1f} bps | {_fp(not r114['at_endpoint'])} |\n",
         "\n",
         "## Experiment detail\n\n",
-        f"### Exp 11.1 — Value standalone ({_format_pass(r111['pass'])})\n\n",
-        f"- Net Sharpe: {r111['sharpe']:.3f}  (gate ≥ {GATE_E111_SHARPE})\n",
-        f"- Sub-period Sharpes: {[f'{s:.3f}' for s in r111['sub_sharpes']]}\n",
-        f"- Long leg ann. return: {r111['long_leg_ann']:.2%}\n",
-        f"- Short leg ann. return: {r111['short_leg_ann']:.2%}\n\n",
-        f"### Exp 11.2a — Equal-weight blend 50/50 ({_format_pass(r112a['pass'])})\n\n",
-        f"- Blend Sharpe: {r112a['sharpe']:.3f}  |  Carry Sharpe: {r112a['carry_sharpe']:.3f}  |  Δ: {r112a['delta_sharpe']:+.3f}\n",
-        f"- Sub-period Sharpes: {[f'{s:.3f}' for s in r112a['sub_sharpes']]}\n\n",
-        f"### Exp 11.2b — Correlation-optimal blend ({_format_pass(r112b['pass'])})\n\n",
-        f"- In-sample optimal alpha (carry weight): {r112b['best_alpha_carry']:.2f}  (IS Sharpe {r112b['sharpe_is']:.3f})\n",
-        f"- OOS Sharpe: {r112b['sharpe_oos']:.3f}  |  Equal-weight Sharpe: {r112b['eq_weight_sharpe']:.3f}  |  Δ: {r112b['delta_sharpe']:+.3f}\n\n",
-        f"### Exp 11.3 — Signal correlation ({_format_pass(r113['pass'])})\n\n",
-        f"- Spearman ρ (Fisher-z averaged monthly): {r113['spearman_rho']:.3f}  |  |ρ|: {r113['abs_rho']:.3f}  (gate < {GATE_E113_MAX_CORR})\n\n",
-        f"### Exp 11.4 — Cost break-even ({_format_pass(not r114['at_endpoint'])})\n\n",
-        f"- Break-even: {r114['breakeven_bps']:.1f} bps  (baseline 2 bps/leg)\n",
-        "  Note: break-even at endpoint would require sweep extension.\n\n",
+        f"### Exp 11.1 — Value standalone ({_fp(r111['pass'])})\n\n",
+        f"- Gross Sharpe: {r111['sharpe_gross']:.3f}  |  Net Sharpe: {r111['sharpe_net']:.3f}  (gate ≥ {GATE_E111_SHARPE})\n",
+        f"- Ann. return: {r111['ann_ret_pct']:+.1f}%  |  Max DD: {r111['max_dd']:.1f}%\n",
+        f"- Sub-period wins: {r111['sp_wins']}/3\n",
+        f"- Long leg ann.: {r111['long_ann']:+.2%}  |  Short leg ann.: {r111['short_ann']:+.2%}\n\n",
+        f"### Exp 11.2a — Equal-weight blend, leg-level vol-targeting ({_fp(r112a['pass'])})\n\n",
+        f"- Net Sharpe: {r112a['sharpe']:.3f}  (gate ≥ {GATE_E112_SHARPE}; carry published {STUDY9_CARRY_SHARPE_NET})\n",
+        f"- Ann. return: {r112a['ann_ret_pct']:+.1f}%\n",
+        f"- Max drawdown: {r112a['max_dd']:.1f}%  (gate ≥ {GATE_E112_MAXDD}; carry {STUDY9_CARRY_MAXDD}%)\n",
+        f"- Longest underwater: {r112a['longest_uw']} months  (gate ≤ {GATE_E112_UW}; carry {STUDY9_CARRY_UW})\n",
+        f"- Sub-period wins: {r112a['sp_wins']}/3\n\n",
+        f"### Exp 11.2b — Portfolio-level vol-targeting ({_fp(r112b['pass'])})\n\n",
+        f"- Net Sharpe: {r112b['sharpe']:.3f}  |  Leg-level blend: {r112b['eq_blend_sharpe']:.3f}  |  Δ: {r112b['delta_sharpe']:+.3f}\n\n",
+        f"### Exp 11.3 — Signal correlation ({_fp(r113['pass'])})\n\n",
+        f"- Spearman ρ (Fisher-z averaged): {r113['spearman_rho']:.3f}  |  |ρ|: {r113['abs_rho']:.3f}  (gate < {GATE_E113_MAX_CORR})\n\n",
+        f"### Exp 11.4 — Cost break-even ({_fp(not r114['at_endpoint'])})\n\n",
+        f"- Break-even: {r114['breakeven_bps']:.1f} bps  (baseline {BASELINE_COST_BPS} bps/leg)\n\n",
         "## Limitations\n\n",
-        "1. REER is trade-weighted, not USD-specific; deviation captures mean-reversion but not USD-leg dynamics.\n",
-        "2. 60-month minimum lookback; effective signal start ~2005 (5-year burn).\n",
-        f"3. Publication lag = {REER_LAG_MONTHS} months (BIS typical); sensitivity to lag=1 and lag=3 not reported.\n",
-        "4. Universe restricted to carry-available currencies; value not evaluated independently for out-of-carry months.\n",
+        "1. REER is trade-weighted, not USD-specific.\n",
+        "2. 60-month burn-in; effective signal start ~2005.\n",
+        f"3. Publication lag = {REER_LAG_MONTHS} months; sensitivity to lag=1 and lag=3 not reported.\n",
+        "4. Universe restricted to carry-available currencies.\n",
     ]
 
     path = os.path.join(out_dir, "FINDINGS.md")
@@ -551,7 +557,7 @@ def _write_findings(results: dict, out_dir: str = VALUE_OUT_DIR) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Main entry point
+# Main
 # ---------------------------------------------------------------------------
 
 def main() -> None:
@@ -566,78 +572,105 @@ def main() -> None:
         if os.path.isdir(REER_DIR):
             shutil.rmtree(REER_DIR)
 
-    # --- Fetch BIS REER ---
+    # --- Load base data (Study 9 inputs) ---
+    print("Loading FX prices and FRED rates...")
+    fx_prices = _load_fx_monthly(DATA_DIR)
+    rates     = _load_rates(DATA_DIR)
+    fx_ret    = fx_prices.pct_change()   # monthly log-equivalent returns (simple; Study 9 uses same)
+
+    # --- Build carry leg exactly as Study 9 exp91_carry() ---
+    print("Building carry leg (Study 9 pipeline)...")
+    carry_sig   = _carry_signal(rates)          # rate diff, already .shift(1)
+    ccys        = [c for c in fx_ret.columns if c in carry_sig.columns]
+    carry_sig   = carry_sig[ccys]
+    ret_aligned = fx_ret[ccys]
+    carry_income_mat = _carry_income_df(carry_sig)
+
+    carry_base_w   = _form_weights(carry_sig)
+    carry_scaled_w = _vol_target_weights(carry_base_w, ret_aligned)
+
+    carry_net = _backtest(carry_scaled_w, ret_aligned, BASELINE_COST_BPS,
+                          "carry_repro", carry_income=carry_income_mat)
+    carry_repro_sharpe = _sharpe(carry_net.dropna().values)
+    within_tol = abs(carry_repro_sharpe - STUDY9_CARRY_SHARPE_NET) <= CARRY_REPRO_TOL
+
+    print(f"  Study 9 published carry Sharpe: {STUDY9_CARRY_SHARPE_NET:.3f}")
+    print(f"  Reproduced carry Sharpe:        {carry_repro_sharpe:.3f}")
+    if not within_tol:
+        print(f"  WARNING: discrepancy exceeds ±{CARRY_REPRO_TOL} — reporting as finding")
+    else:
+        print(f"  Reproduction check: OK (within ±{CARRY_REPRO_TOL})")
+
+    carry_repro = {
+        "sharpe_net": carry_repro_sharpe,
+        "within_tol": within_tol,
+    }
+
+    # --- Load BIS REER ---
     print("Loading BIS REER data...")
     reer = _load_reer_all()
 
     # --- Build value signal ---
-    raw_signal = _build_value_signal(reer)
+    # Shift convention: _apply_lag does .shift(REER_LAG_MONTHS); _backtest adds no shift.
+    raw_signal    = _build_value_signal(reer)
     lagged_signal = _apply_lag(raw_signal, REER_LAG_MONTHS)
     lagged_signal.index = lagged_signal.index.to_period("M").to_timestamp("M")
 
-    # --- Load Study 9 data (for universe restriction and carry weights/returns) ---
-    print("Loading Study 9 FX returns and rates...")
-    fx_prices = _load_fx_monthly(DATA_DIR)
-    rates     = _load_rates(DATA_DIR)
-
-    # Monthly returns from month-end prices
-    fx_ret = fx_prices.pct_change()
-
-    carry_avail = _carry_available_currencies(fx_ret, rates)
-
-    # Align indexes
-    common_idx = (lagged_signal.index
-                  .intersection(fx_ret.index)
-                  .intersection(carry_avail.index))
-    lagged_signal  = lagged_signal.loc[common_idx]
-    fx_ret_aligned = fx_ret.loc[common_idx]
-
-    # Restrict value signal universe
+    carry_avail      = _carry_available_currencies(fx_ret, rates)
     restricted_signal = _restrict_signal(lagged_signal, carry_avail)
 
-    # Build value weights
-    value_weights = _form_weights(restricted_signal)
+    # --- Align indexes ---
+    common_idx = (restricted_signal.index
+                  .intersection(fx_ret.index)
+                  .intersection(carry_scaled_w.index))
+    restricted_signal  = restricted_signal.loc[common_idx]
+    fx_ret_a           = fx_ret.reindex(index=common_idx)
+    carry_scaled_w_a   = carry_scaled_w.reindex(index=common_idx)
+    carry_base_w_a     = carry_base_w.reindex(index=common_idx)
+    carry_income_a     = carry_income_mat.reindex(index=common_idx)
 
-    # Carry signal: interest rate differential vs USD (same as Study 9 carry factor)
-    carry_signal_wide = (rates.sub(rates["USD"], axis=0)
-                         .drop(columns=["USD"], errors="ignore")
-                         .reindex(index=restricted_signal.index))
-    carry_weights = _form_weights(carry_signal_wide)
-
-    # Compute carry standalone Sharpe (Study 9 result, used as gate baseline)
-    carry_net = _net_returns(carry_weights, fx_ret_aligned)
-    carry_sharpe = _sharpe(carry_net)
+    # --- Build value weights ---
+    value_base_w   = _form_weights(restricted_signal)
+    value_scaled_w = _vol_target_weights(value_base_w, fx_ret_a)
 
     # --- Run experiments ---
-    print("Running Exp 11.1 (value standalone)...")
-    r111 = run_exp111(value_weights, fx_ret_aligned)
+    print("\nRunning Exp 11.1 (value standalone)...")
+    r111 = run_exp111(value_scaled_w, fx_ret_a, carry_income_a)
+    print(f"  Sharpe {r111['sharpe_net']:.3f}  Max DD {r111['max_dd']:.1f}%  "
+          f"{'PASS' if r111['pass'] else 'FAIL'}")
 
     print("Running Exp 11.2a (equal-weight blend)...")
-    r112a = run_exp112a(value_weights, carry_weights, fx_ret_aligned, carry_sharpe)
+    r112a = run_exp112a(carry_scaled_w_a, value_scaled_w, fx_ret_a, carry_income_a)
+    print(f"  Sharpe {r112a['sharpe']:.3f}  Max DD {r112a['max_dd']:.1f}%  "
+          f"UW {r112a['longest_uw']} months  {'PASS' if r112a['pass'] else 'FAIL'}")
 
-    print("Running Exp 11.2b (optimal blend)...")
-    r112b = run_exp112b(value_weights, carry_weights, fx_ret_aligned, r112a["sharpe"])
+    print("Running Exp 11.2b (portfolio-vol-targeted blend)...")
+    r112b = run_exp112b(carry_base_w_a, value_base_w, fx_ret_a, carry_income_a,
+                        r112a["sharpe"])
+    print(f"  Sharpe {r112b['sharpe']:.3f}  Δ vs 11.2a: {r112b['delta_sharpe']:+.3f}  "
+          f"{'PASS' if r112b['pass'] else 'FAIL'}")
 
     print("Running Exp 11.3 (signal correlation)...")
-    r113 = run_exp113(restricted_signal, carry_signal_wide)
+    r113 = run_exp113(restricted_signal, carry_sig.reindex(index=common_idx))
+    print(f"  |Spearman rho| = {r113['abs_rho']:.3f}  {'PASS' if r113['pass'] else 'FAIL'}")
 
     print("Running Exp 11.4 (cost break-even)...")
-    r114 = run_exp114_breakeven(value_weights, fx_ret_aligned)
+    r114 = run_exp114_breakeven(value_scaled_w, fx_ret_a, carry_income_a)
+    print(f"  Break-even: {r114['breakeven_bps']:.1f} bps  "
+          f"{'PASS' if not r114['at_endpoint'] else 'FAIL (at endpoint)'}")
 
     results = {
         "exp111": r111, "exp112a": r112a, "exp112b": r112b,
         "exp113": r113, "exp114": r114,
     }
 
-    path = _write_findings(results)
+    path = _write_findings(results, carry_repro)
     print(f"\nFindings written to {path}")
 
-    # --- Print gate summary ---
     print("\n=== Study 11 Gate Summary ===")
-    for exp_key, r in results.items():
+    for key, r in results.items():
         if "pass" in r:
-            verdict = "PASS" if r["pass"] else "FAIL"
-            print(f"  Exp {r['exp']}: {verdict}")
+            print(f"  Exp {r['exp']}: {'PASS' if r['pass'] else 'FAIL'}")
 
 
 if __name__ == "__main__":

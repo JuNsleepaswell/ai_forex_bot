@@ -1,21 +1,21 @@
 """
 Study 11 behavioral tests.
 
-Six tests covering the pre-committed requirements for fx_value.py.
-These run without network access (BIS fetch is mocked or overridden)
-and without the full Study 9 data on disk.
+Six test classes covering the pre-committed requirements for fx_value.py.
+Run without network access; BIS data fetching is replaced by tmp-path fixtures.
 
 Run with:  pytest tests/test_value_study.py -v
+
+Test-body audit column (required by standing rules):
+  Each test: what must fail for it to pass in error, and what exactly breaks it.
 """
 
 from __future__ import annotations
 
 import os
 import sys
-import tempfile
 from datetime import date
-from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
 import numpy as np
 import pandas as pd
@@ -29,16 +29,15 @@ from fx_value import (
     _restrict_signal,
     _carry_available_currencies,
     _fetch_reer,
-    _check_reer_staleness,
-    _net_returns,
-    _spearman_signal_corr,
+    _carry_income_df,
     REER_ROLLING_MONTHS,
     REER_LAG_MONTHS,
     MAX_REER_STALENESS_MONTHS,
     BASELINE_COST_BPS,
-    GATE_E111_SHARPE,
-    GATE_E113_MAX_CORR,
 )
+
+# _backtest imported directly so tests can patch or call it independently
+from lowfreq_carry_momentum import _backtest
 
 
 # ---------------------------------------------------------------------------
@@ -49,9 +48,8 @@ def _monthly_idx(start: str, periods: int) -> pd.DatetimeIndex:
     return pd.date_range(start, periods=periods, freq="ME")
 
 
-def _reer_df(n_months: int = 120, currencies: list[str] | None = None,
+def _reer_df(n_months: int = 120, currencies: list | None = None,
              start: str = "2000-01-31") -> pd.DataFrame:
-    """Synthetic REER DataFrame: mild trend + noise."""
     rng = np.random.default_rng(42)
     if currencies is None:
         currencies = ["EUR", "GBP", "AUD"]
@@ -61,27 +59,24 @@ def _reer_df(n_months: int = 120, currencies: list[str] | None = None,
 
 
 # ---------------------------------------------------------------------------
-# Test 1 — Temporal truncation: signal NaN for first REER_ROLLING_MONTHS rows
+# Test 1 — Temporal truncation
+# Breaks if: _build_value_signal returns non-NaN values before the 60m burn-in,
+# or if all values (including post-burn-in) are NaN.
 # ---------------------------------------------------------------------------
 
 class TestTemporalTruncation:
     def test_signal_nan_before_burn_in(self):
-        """
-        Value signal requires >= REER_ROLLING_MONTHS observations.
-        Rows before that threshold must all be NaN.
-        """
+        """First REER_ROLLING_MONTHS - 1 rows must all be NaN (insufficient history)."""
         reer = _reer_df(n_months=REER_ROLLING_MONTHS + 24)
         sig  = _build_value_signal(reer)
-
-        # First REER_ROLLING_MONTHS - 1 rows must be entirely NaN
         early = sig.iloc[: REER_ROLLING_MONTHS - 1]
         assert early.isna().all().all(), (
             f"Expected all NaN in first {REER_ROLLING_MONTHS - 1} rows; "
-            f"got non-NaN in {early.notna().sum().sum()} cells"
+            f"got {early.notna().sum().sum()} non-NaN cells"
         )
 
     def test_signal_non_nan_after_burn_in(self):
-        """Rows after the burn-in must have valid values."""
+        """Rows from REER_ROLLING_MONTHS onward must be fully non-NaN."""
         reer = _reer_df(n_months=REER_ROLLING_MONTHS + 24)
         sig  = _build_value_signal(reer)
         late = sig.iloc[REER_ROLLING_MONTHS:]
@@ -90,179 +85,215 @@ class TestTemporalTruncation:
 
 # ---------------------------------------------------------------------------
 # Test 2 — REER lag is applied
+# Breaks if: _apply_lag does not shift, or shifts by the wrong amount.
 # ---------------------------------------------------------------------------
 
 class TestReerLagApplied:
-    def test_lag_shifts_index_by_reer_lag_months(self):
+    def test_lag_shifts_by_reer_lag_months(self):
         """
-        After _apply_lag the value at position t originates from
-        the signal at position t - REER_LAG_MONTHS.
+        Row first_valid_unlagged in sig is non-NaN.
+        After lag, that data appears at position first_valid_unlagged + REER_LAG_MONTHS.
+        The row immediately before that position must be NaN (still in lag gap).
         """
-        reer = _reer_df(n_months=REER_ROLLING_MONTHS + 24)
-        sig  = _build_value_signal(reer)
+        reer   = _reer_df(n_months=REER_ROLLING_MONTHS + 24)
+        sig    = _build_value_signal(reer)
         lagged = _apply_lag(sig, REER_LAG_MONTHS)
 
-        # First REER_LAG_MONTHS rows of the lagged series must be NaN
-        # (the unlagged series itself is already NaN for burn-in; we check
-        # that a row which is non-NaN in sig becomes NaN after lag)
-        first_valid_unlagged = REER_ROLLING_MONTHS - 1   # 0-indexed
-        lagged_index = first_valid_unlagged + REER_LAG_MONTHS
-        # The row at first_valid_unlagged in sig is non-NaN
-        assert sig.iloc[first_valid_unlagged].notna().all()
-        # That row appears at lagged_index in lagged
-        assert lagged.iloc[lagged_index].notna().all()
-        # And rows before lagged_index are NaN (due to lag)
-        assert lagged.iloc[lagged_index - 1].isna().all()
+        first_valid = REER_ROLLING_MONTHS - 1   # 0-indexed; first non-NaN row of sig
+        lag_pos     = first_valid + REER_LAG_MONTHS
+
+        assert sig.iloc[first_valid].notna().all(), "Precondition: sig is valid here"
+        assert lagged.iloc[lag_pos].notna().all(), "Lagged data expected at lag_pos"
+        assert lagged.iloc[lag_pos - 1].isna().all(), "Row before lag_pos must still be NaN"
 
 
 # ---------------------------------------------------------------------------
-# Test 3 — Carry income is included (universe-restriction preserves carry cols)
+# Test 3 — Carry income is included
+# Breaks if: _backtest is not called with carry_income, or if carry_income
+# has no effect on the returned series (i.e. the term is silently dropped).
 # ---------------------------------------------------------------------------
 
 class TestCarryIncomeIncluded:
-    def test_universe_intersection_keeps_carry_columns(self):
+    def test_carry_income_changes_backtest_result(self):
         """
-        _restrict_signal must preserve all columns that are True in carry_avail
-        and NaN out columns that are False.
+        Given a value portfolio and rate differentials, running _backtest
+        WITH carry_income must produce a different (higher, for long positions
+        in high-rate currencies) net return than WITHOUT carry_income.
+        Breaks if: carry_income arg is ignored, set to None, or zeroed out.
         """
-        idx = _monthly_idx("2005-01-31", 24)
-        signal = pd.DataFrame({
-            "EUR": np.ones(24),
-            "GBP": np.ones(24),
-            "NZD": np.ones(24),
+        idx = _monthly_idx("2010-01-31", 36)
+        # EUR long (+1/3), GBP short (-1/3) — static position
+        weights = pd.DataFrame({
+            "EUR": [1 / 3] * 36,
+            "GBP": [-1 / 3] * 36,
+        }, index=idx)
+        # FX returns: small random moves
+        rng = np.random.default_rng(99)
+        fx_ret = pd.DataFrame({
+            "EUR": rng.normal(0, 0.01, 36),
+            "GBP": rng.normal(0, 0.01, 36),
+        }, index=idx)
+        # Rate differential: EUR at +4% p.a., GBP at -2% p.a. vs USD
+        # carry_income = rate_diff / 12 / 100 per unit position per month
+        carry_income = pd.DataFrame({
+            "EUR": [4.0 / 12 / 100] * 36,
+            "GBP": [-2.0 / 12 / 100] * 36,
         }, index=idx)
 
-        # NZD not available in carry from month 12 onward
-        carry_avail = pd.DataFrame({
-            "EUR": [True] * 24,
-            "GBP": [True] * 24,
-            "NZD": [True] * 12 + [False] * 12,
+        net_with    = _backtest(weights, fx_ret, 0.0, "with_ci", carry_income)
+        net_without = _backtest(weights, fx_ret, 0.0, "without_ci", None)
+
+        # With carry income, EUR long earns +4%/12/100 extra per month per unit.
+        # Portfolio is long EUR (+1/3) and short GBP (+1/3 * 2% = positive for short).
+        # Total extra income per month ≈ (1/3)(4/1200) + (1/3)(2/1200) = positive
+        assert (net_with > net_without).mean() > 0.8, (
+            "Expected carry income to increase returns in most months; "
+            f"only {(net_with > net_without).mean():.0%} were higher"
+        )
+
+    def test_carry_income_df_is_rate_differential_scaled(self):
+        """
+        _carry_income_df(carry_sig) must equal carry_sig / 12 / 100.
+        Breaks if the scaling formula is wrong (Bug #12 class: income omitted or wrong magnitude).
+        """
+        idx = _monthly_idx("2010-01-31", 12)
+        carry_sig = pd.DataFrame({
+            "EUR": [4.0] * 12,
+            "GBP": [-1.0] * 12,
         }, index=idx)
-
-        restricted = _restrict_signal(signal, carry_avail)
-
-        # EUR and GBP always present
-        assert restricted["EUR"].notna().all()
-        assert restricted["GBP"].notna().all()
-        # NZD NaN-d out from month 12
-        assert restricted["NZD"].iloc[:12].notna().all()
-        assert restricted["NZD"].iloc[12:].isna().all()
+        income = _carry_income_df(carry_sig)
+        expected = carry_sig / 12.0 / 100.0
+        pd.testing.assert_frame_equal(income, expected)
 
 
 # ---------------------------------------------------------------------------
 # Test 4 — Universe restriction is carry intersection
+# Breaks if: _restrict_signal allows non-carry-available currencies through,
+# or drops carry-available ones.
 # ---------------------------------------------------------------------------
 
-class TestUniverseRestrictionIsCarryIntersection:
-    def test_restricted_signal_uses_carry_available(self):
+class TestUniverseRestriction:
+    def test_unavailable_currencies_are_nan(self):
         """
-        Value signal for a currency is NaN whenever carry_available is False,
-        even if the raw REER signal is non-NaN.
+        Value signal must be NaN for (month, ccy) where carry_avail is False,
+        even when the raw REER signal is non-NaN.
+        Breaks if: _restrict_signal passes through columns regardless of carry_avail.
         """
-        idx = _monthly_idx("2005-01-31", 12)
-        signal = pd.DataFrame({
-            "EUR": np.ones(12),
-            "CHF": np.ones(12),
-        }, index=idx)
-
-        # CHF not available in carry (discontinued series)
-        carry_avail = pd.DataFrame({
-            "EUR": [True] * 12,
-            "CHF": [False] * 12,
-        }, index=idx)
+        idx    = _monthly_idx("2005-01-31", 12)
+        signal = pd.DataFrame({"EUR": np.ones(12), "CHF": np.ones(12)}, index=idx)
+        carry_avail = pd.DataFrame({"EUR": [True]*12, "CHF": [False]*12}, index=idx)
 
         restricted = _restrict_signal(signal, carry_avail)
-        assert restricted["CHF"].isna().all(), (
-            "CHF should be NaN-d out when not in carry universe"
-        )
+        assert restricted["CHF"].isna().all()
         assert restricted["EUR"].notna().all()
 
-    def test_carry_available_reflects_rate_and_fx_joint_availability(self):
+    def test_partial_availability_month_by_month(self):
         """
-        _carry_available_currencies returns True only where both FX and rate exist.
+        NZD unavailable from month 12 onward; earlier months must be preserved.
+        Breaks if: _restrict_signal uses column-level or all-or-nothing masking.
         """
-        idx = _monthly_idx("2005-01-31", 6)
-        fx_ret = pd.DataFrame({"EUR": [0.01] * 6, "GBP": [np.nan] + [0.01] * 5}, index=idx)
-        rates  = pd.DataFrame({"EUR": [0.05] * 6, "GBP": [0.04] * 6}, index=idx)
+        idx    = _monthly_idx("2005-01-31", 24)
+        signal = pd.DataFrame({"EUR": np.ones(24), "NZD": np.ones(24)}, index=idx)
+        carry_avail = pd.DataFrame({
+            "EUR": [True]*24,
+            "NZD": [True]*12 + [False]*12,
+        }, index=idx)
+        restricted = _restrict_signal(signal, carry_avail)
+        assert restricted["NZD"].iloc[:12].notna().all()
+        assert restricted["NZD"].iloc[12:].isna().all()
 
-        avail = _carry_available_currencies(fx_ret, rates)
-        # GBP month 0: FX NaN → not available
-        assert not avail.loc[idx[0], "GBP"]
-        assert avail.loc[idx[1], "GBP"]
-        assert avail.loc[idx[0], "EUR"]
+    def test_carry_available_requires_both_fx_and_rate(self):
+        """
+        _carry_available_currencies returns True only where both fx_ret and rate are non-NaN.
+        Breaks if: only one condition is checked.
+        """
+        idx    = _monthly_idx("2005-01-31", 6)
+        fx_ret = pd.DataFrame({"EUR": [0.01]*6, "GBP": [np.nan] + [0.01]*5}, index=idx)
+        rates  = pd.DataFrame({"EUR": [0.05]*6, "GBP": [0.04]*6}, index=idx)
+        avail  = _carry_available_currencies(fx_ret, rates)
+        assert not avail.loc[idx[0], "GBP"]   # FX NaN at t=0
+        assert avail.loc[idx[1], "GBP"]       # both non-NaN from t=1
 
 
 # ---------------------------------------------------------------------------
 # Test 5 — Cost assertion
+# Breaks if: _backtest is not used (Bug #10 assertion absent), or if cost is
+# charged at the wrong rate (wrong-magnitude cost deduction).
 # ---------------------------------------------------------------------------
 
 class TestCostAssertion:
-    def test_net_returns_deducts_turnover_cost(self):
+    def test_net_below_gross_when_turnover_exists(self):
         """
-        Net return must be strictly less than gross return whenever there is
-        non-zero weight change (turnover > 0).
+        Net returns must be strictly less than gross wherever weight changes occur.
+        Breaks if: cost_bps = 0 is used when BASELINE_COST_BPS > 0,
+        or if turnover is not computed correctly.
         """
         idx = _monthly_idx("2010-01-31", 24)
         rng = np.random.default_rng(7)
+        # Alternating long/short to guarantee turnover every month
+        sign = np.array([1, -1] * 12)
         weights = pd.DataFrame({
-            "EUR": rng.choice([-1/3, 0, 1/3], size=24),
-            "GBP": rng.choice([-1/3, 0, 1/3], size=24),
-            "AUD": rng.choice([-1/3, 0, 1/3], size=24),
+            "EUR": sign * (1/3),
+            "GBP": -sign * (1/3),
+            "AUD": np.zeros(24),
         }, index=idx)
-        fx_ret = pd.DataFrame({c: rng.normal(0, 0.02, 24) for c in ["EUR", "GBP", "AUD"]},
-                               index=idx)
+        fx_ret = pd.DataFrame({
+            "EUR": rng.normal(0, 0.02, 24),
+            "GBP": rng.normal(0, 0.02, 24),
+            "AUD": rng.normal(0, 0.02, 24),
+        }, index=idx)
 
-        net   = _net_returns(weights, fx_ret, cost_bps=BASELINE_COST_BPS)
-        gross = (weights.shift(1) * fx_ret).sum(axis=1)
-
-        # Wherever turnover > 0 (i.e. weight changes), net < gross
-        turnover = (weights - weights.shift(1).fillna(0)).abs().sum(axis=1)
-        has_turnover = turnover > 0
-        assert has_turnover.any(), "Synthetic weights must have some turnover"
-        assert (net[has_turnover] < gross[has_turnover]).all(), (
-            "Net returns must be below gross wherever turnover > 0"
+        net   = _backtest(weights, fx_ret, BASELINE_COST_BPS, "test")
+        gross = _backtest(weights, fx_ret, 0.0, "test_gross")
+        # Wherever turnover exists (from row 2 onward due to sign flip)
+        assert (net.iloc[1:] < gross.iloc[1:]).all(), (
+            "Net must be below gross when cost > 0 and turnover > 0"
         )
 
     def test_zero_cost_net_equals_gross(self):
-        idx = _monthly_idx("2010-01-31", 12)
-        weights = pd.DataFrame({"EUR": [1/3] * 12, "GBP": [-1/3] * 12}, index=idx)
-        fx_ret  = pd.DataFrame({"EUR": [0.01] * 12, "GBP": [-0.01] * 12}, index=idx)
-        net   = _net_returns(weights, fx_ret, cost_bps=0.0)
-        gross = (weights.shift(1) * fx_ret).sum(axis=1)
+        """
+        With cost_bps=0, _backtest must return identical series to zero-cost gross.
+        Breaks if: a non-zero cost is hardcoded.
+        """
+        idx     = _monthly_idx("2010-01-31", 12)
+        weights = pd.DataFrame({"EUR": [1/3]*12, "GBP": [-1/3]*12}, index=idx)
+        fx_ret  = pd.DataFrame({"EUR": [0.01]*12, "GBP": [-0.01]*12}, index=idx)
+        net   = _backtest(weights, fx_ret, 0.0, "test_zero")
+        gross = _backtest(weights, fx_ret, 0.0, "test_gross")
         pd.testing.assert_series_equal(net, gross, check_names=False)
 
 
 # ---------------------------------------------------------------------------
 # Test 6 — Stale cached BIS file must raise
+# Breaks if: staleness guard is missing, only on fetch path, or tolerance is wrong.
 # ---------------------------------------------------------------------------
 
 class TestStaleCachedFileRaises:
     def test_stale_cache_raises_on_load(self, tmp_path):
         """
-        If the cached REER file's most recent observation is more than
-        MAX_REER_STALENESS_MONTHS old, _fetch_reer must raise RuntimeError.
+        If cached REER's most recent observation is > MAX_REER_STALENESS_MONTHS old,
+        _fetch_reer must raise RuntimeError on the cache-load path.
+        Breaks if: staleness check is absent from the cache-load branch.
         """
-        # Write a CSV whose last date is 3 years ago
-        ccy = "EUR"
-        old_date = pd.Timestamp(date.today()) - pd.DateOffset(months=36)
-        idx = pd.date_range(old_date - pd.DateOffset(months=5), periods=6, freq="ME")
-        df = pd.DataFrame({"EUR": [100.0 + i for i in range(6)]}, index=idx)
-        cache_file = tmp_path / f"{ccy}_reer.csv"
-        df.to_csv(cache_file)
+        ccy     = "EUR"
+        old_end = pd.Timestamp(date.today()) - pd.DateOffset(months=36)
+        idx     = pd.date_range(old_end - pd.DateOffset(months=5), periods=6, freq="ME")
+        df      = pd.DataFrame({"EUR": [100.0 + i for i in range(6)]}, index=idx)
+        (tmp_path / f"{ccy}_reer.csv").write_text(df.to_csv())
 
         with pytest.raises(RuntimeError, match="months before today"):
             _fetch_reer(ccy, cache_dir=str(tmp_path))
 
     def test_fresh_cache_does_not_raise(self, tmp_path):
-        """A recent cached file loads without error."""
-        ccy = "GBP"
-        # Last date = last month (fresh)
+        """
+        A cached file whose last date is within MAX_REER_STALENESS_MONTHS must load cleanly.
+        Breaks if: threshold is set too tight or compared with wrong sign.
+        """
+        ccy   = "GBP"
         today = pd.Timestamp(date.today())
-        idx = pd.date_range(today - pd.DateOffset(months=5), periods=6, freq="ME")
-        df = pd.DataFrame({"GBP": [100.0 + i for i in range(6)]}, index=idx)
-        cache_file = tmp_path / f"{ccy}_reer.csv"
-        df.to_csv(cache_file)
+        idx   = pd.date_range(today - pd.DateOffset(months=5), periods=6, freq="ME")
+        df    = pd.DataFrame({"GBP": [100.0 + i for i in range(6)]}, index=idx)
+        (tmp_path / f"{ccy}_reer.csv").write_text(df.to_csv())
 
-        # Should not raise
         s = _fetch_reer(ccy, cache_dir=str(tmp_path))
         assert len(s) == 6
