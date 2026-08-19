@@ -38,7 +38,7 @@ Three crash filters were tested independently (trailing-vol hysteresis exit, 6-m
 
 ---
 
-**Summary:** Ten studies, 50 distinct configurations evaluated, 2 study-level passes (vol forecast and ETF trend, both clearing all pre-committed gates) — consistent with chance at 31 formal gate comparisons. The H1 directional path is closed by 3.3% of execution headroom. The carry path is closed by drawdown duration, not by the absence of a premium.
+**Summary:** Ten studies, 50 distinct configurations evaluated, 2 study-level passes (vol forecast and ETF trend, both clearing all pre-committed gates) — consistent with chance at 31 formal gate comparisons. Exp 4b (exposure-matched sizing) shows a passing gate result but is **not counted** as a study-level pass: it is a diagnostic experiment explicitly marked non-tradeable, and its sub-period 1 gate clearance (+0.007 above threshold) was enabled by a gap-masking step that was specified during the Stage 1 audit after the initial results were known (pre-masking SP1 delta was +0.145, missing the gate; post-masking +0.157, clearing it). A gate cleared by a post-hoc cleaning step is not a robust finding. The H1 directional path is closed by 3.3% of execution headroom. The carry path is closed by drawdown duration, not by the absence of a premium.
 
 ---
 
@@ -52,7 +52,7 @@ The process is the product.
 
 **Five-stage pipeline audit.** Stages: reproducibility, data integrity, feature leakage, train/test discipline, backtest mechanics, and reporting integrity. Every step is documented in [results/AUDIT.md](results/AUDIT.md). 225 permanent regression tests cover gap detection, cost accounting in every P&L function, FINDINGS.md auto-generation, and README/FINDINGS cross-checks.
 
-**Multiple-testing exposure reported against my own interest.** 31 formal gate comparisons across the pipeline. By the 1-in-20 heuristic (illustrative, not a p-value), roughly 1–2 false positives are expected. Five studies contain at least one passing gate (vol forecast, execution Exp 4b, ETF trend, bond BNDX, crypto ETH); two studies pass all their pre-committed gates (vol forecast and ETF trend). The most marginal pass (Exp 4b, exposure-matched vol-forecast sizing) cleared its tightest sub-period gate by 4.8% of threshold on a diagnostic experiment explicitly marked non-tradeable.
+**Multiple-testing exposure reported against my own interest.** 31 formal gate comparisons across the pipeline. By the 1-in-20 heuristic (illustrative, not a p-value), roughly 1–2 false positives are expected. Five studies contain at least one passing gate (vol forecast, execution Exp 4b, ETF trend, bond BNDX, crypto ETH); two studies pass all their pre-committed gates (vol forecast and ETF trend). The most marginal pass (Exp 4b, exposure-matched vol-forecast sizing) cleared its tightest sub-period gate by 4.8% of threshold on a diagnostic experiment explicitly marked non-tradeable. **Post-hoc disclosure:** the gap-masking step that moved the verdict was specified after the initial results were known (pre-masking SP1 delta +0.145, missing the gate by 0.005; post-masking +0.157, clearing it by 0.007). Threshold sensitivity results are in `results/AUDIT.md`.
 
 See [results/AUDIT_SUMMARY.md](results/AUDIT_SUMMARY.md) for the full bug log and audit detail.
 
@@ -195,7 +195,7 @@ Since Sharpe is well above the gate at low cost, the loop set `breakeven_cost = 
 
 ## Methodology Notes
 
-**Pre-committed gates.** Every script states its acceptance criteria at the top before any results are shown. The gate is not adjusted after seeing the numbers. Where results are borderline (within 10% of a gate), they are labelled near-misses rather than quietly passed or failed.
+**Pre-committed gates.** Every script states its acceptance criteria at the top before any results are shown. The gate is not adjusted after seeing the numbers. Where results are borderline (within 10% of a gate), they are labelled near-misses or marginal passes rather than quietly accepted. Exception disclosed: Exp 4b's gap-masking step (`GAP_MASK_MIN_H = 200h`) was specified during the Stage 1 audit after the initial sub-period 1 result was known to miss the gate; it is documented as post-hoc in `results/AUDIT.md` Stage 1 Correction 3.
 
 **Gross and net side-by-side.** All tables show both. A gross edge with negative net is a research finding — the signal exists, execution is the bottleneck — not a failure to be buried.
 

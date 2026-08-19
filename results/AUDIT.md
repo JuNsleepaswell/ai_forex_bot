@@ -380,6 +380,38 @@ Sub-period 1's Sharpe delta moved from +0.145 (−0.005 below gate, FAIL) to +0.
 
 The Exp 5 fleet T3 Sharpe moved from −0.217 to −0.220 (delta −0.003) — within rounding noise. The hypothesis that the +4.44% gap return was inflating T3 Sharpe is not confirmed by the data at fleet level: 50 bars from one pair's one fold represent too small a fraction of the aggregate signal pool to be measurable. Gate verdict does not change.
 
+#### Threshold sensitivity: GAP_MASK_MIN_H at 150h / 200h / 250h / 300h (2026-08-19)
+
+`GAP_MASK_MIN_H = 200.0` is a free parameter chosen after inspecting NZDCAD and US500 gap sizes. To test whether the Exp 4b pass is an artifact of this specific threshold, the study was re-run at all four candidate values.
+
+**Gap inventory (NZDCAD and US500 only — no other ticker has a gap > 150h):**
+
+| Ticker | Gap size | Position | Gap period |
+|--------|----------|----------|------------|
+| NZDCAD | 430h | bar 11830 | Jan 2012 |
+| NZDCAD | 445h | bar 16749 | Nov 2012 |
+| NZDCAD | 217h | bar 43375 | Mar 2017 |
+| US500  | 1324h | bar 56984 | Jul–Sep 2025 |
+
+**Bars removed and Exp 4b SP1 gate result at each threshold:**
+
+| Threshold | NZDCAD bars removed | US500 bars removed | Total | SP1 delta | Gate (≥0.150) | Verdict |
+|-----------|--------------------|--------------------|-------|-----------|---------------|---------|
+| 150h | 150 (3 gaps) | 50 (1 gap) | 200 | +0.157 | PASS | **PASS** |
+| 200h | 150 (3 gaps) | 50 (1 gap) | 200 | +0.157 | PASS | **PASS** *(baseline)* |
+| 250h | 100 (2 gaps; 217h excluded) | 50 (1 gap) | 150 | +0.157 | PASS | **PASS** |
+| 300h | 100 (2 gaps; 217h excluded) | 50 (1 gap) | 150 | +0.157 | PASS | **PASS** |
+
+Note: 150h = 200h (same 3 gaps masked) and 250h = 300h (same 2 gaps masked). Only two distinct data scenarios exist.
+
+**Why SP1 delta is identical across all thresholds:** The 217h NZDCAD gap (bar 43375, ~34,700 bars into the OOS period) falls in sub-period 2 of the walk-forward OOS. Sub-period 1 covers the first third of OOS bars (~30,000). Masking or unmasking the 217h gap has zero effect on sub-period 1 Sharpe. The critical 430h (bar 11830) and 445h (bar 16749) gaps — which do fall in or near sub-period 1 — are masked at every threshold tested (all are > 300h).
+
+**Conclusion:** The Exp 4b pass is not an artifact of the 200h threshold specifically. It survives at every threshold in the tested range. The pass is robust to threshold variation.
+
+The post-hoc disclosure stands regardless: the gap-masking step as a whole was specified after the pre-masking SP1 delta (+0.145) was known to miss the gate. The question "which threshold?" is answered by this sensitivity analysis; the question "should any masking be applied?" was answered after seeing the initial results. A pass that required a post-hoc data cleaning step to clear the gate — even one that holds across a range of threshold values — is not as strong as a pre-specified pass.
+
+**Script:** `scripts/exp4b_threshold_sensitivity.py` — reproduces these results; run takes ~25 min (one NZDCAD re-fit at 250h threshold).
+
 ---
 
 ## Stage 2 — Feature Construction and Leakage
