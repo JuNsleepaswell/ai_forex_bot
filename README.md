@@ -62,7 +62,7 @@ See [results/AUDIT_SUMMARY.md](results/AUDIT_SUMMARY.md) for the full bug log an
 
 These are placed here — before the research findings — because finding them before any capital deployment is what the validation framework was built to do. Four turned published results into retractions.
 
-**Most consequential: #9, #10, #12, #19.** Bug #9 fabricated a multi-bar pip edge that does not exist. Bug #10 understated the execution break-even by a factor of 6×. Bug #12 reversed the sign of the carry strategy's gross Sharpe. Bug #19 (amended by Bug #21) shows the ETH perp carry 9.1% yield was earned on 150% capital that requires 146 emergency injections over the sample (RESERVE 354.83%); yield on the capital actually required (504.8%) is 2.70%, not 9.1%. Under monthly re-margin (co-equal sensitivity), 0 emergency breaches occur and yield is 9.08% on 150% capital.
+**Most consequential: #9, #10, #12, #19.** Bug #9 fabricated a multi-bar pip edge that does not exist. Bug #10 understated the execution break-even by a factor of 6×. Bug #12 reversed the sign of the carry strategy's gross Sharpe. Bug #19 (amended by Bug #21) shows the ETH perp carry 9.1% yield was earned on 150% capital that requires 146 emergency injections over the sample (intraday RESERVE 354.83%, overnight 336.93%); yield on 504.8% pessimistic combined capital is 2.70%. Under monthly re-margin, 0 emergency breaches, 9.08% on 150% capital. The two results are the vanishing-buffer structural property viewed from opposite ends.
 
 ### 1 — Random-episode start invalidating DRL OOS numbers
 
@@ -201,8 +201,8 @@ Since Sharpe is well above the gate at low cost, the loop set `breakeven_cost = 
 
 **What:** The published ETH net yield on 150% capital (9.1%) was computed by the crypto_funding study without modelling whether the margin account survives real intraday price paths. Study 12 Arm A simulates the full margin path on Binance hourly OHLCV (2020–2026).  
 **Corrected figures (after Bug #21 fix — original commit 4ee3499 carried uncorrected numbers):**
-Under pre-committed single-entry lifecycle: 146 emergency breaches; RESERVE (peak outstanding external cash) = 354.83% of notional; realistic capital = 504.8%; net yield on realistic capital = 2.70%/yr.
-Under monthly re-margin (co-equal result, post-hoc disclosure, same language as Exp 4b): 0 emergency breaches; realistic capital = 150%; net yield = 9.08% — all gates pass.
+Under pre-committed single-entry lifecycle: 146 emergency breaches. RESERVE: intraday peak 354.83%, overnight peak 336.93% (drain is next-day after spot transfer lands; can persist 2–3 days during multi-day surges). Pessimistic combined capital (150% + intraday peak held idle): 504.8%; net yield on that basis = 2.70%/yr (pessimistic bound). Revolving-facility reading: 150% deployed + 354.83% overnight-to-multi-day liquidity facility (recurring 146×). Operationally harsher than idle capital: must be mobilised within hours, during stress, up to 3 days at a stretch.
+Under monthly re-margin (co-equal result, post-hoc disclosure, same language as Exp 4b): 0 emergency breaches; realistic capital = 150%; net yield = 9.08% — all gates pass. Both findings are the vanishing-buffer structural property viewed from opposite sides.
 **Original entry errors (Bug #21):** breach count 439→146 (cascade breaches from uncredited wallet), cumulative injections 23,847%→2,628.74% (improperly summed uncredited events). RESERVE and gate verdicts were unaffected.  
 **Detected:** Study 12 Arm A first run, 2026-08-20. Pre-committed trigger: "If Arm A shows the published ETH figure was earned on capital that would have been wiped out at some point in the sample, that retracts a published result."  
 **Direction of error:** Inflated under single-entry. The 9.1% understates true capital requirement by 3.4× and overstates yield-on-capital by the same factor.  

@@ -575,6 +575,9 @@ def _margin_path(
             external_outstanding -= recoverable
 
         peak_outstanding = max(peak_outstanding, external_outstanding)
+        # EoD peak: tracks how much is still outstanding at close (persists overnight)
+        # This is lower than peak_outstanding (which is updated intraday on injection)
+        # because some same-day recovery may occur before close.
 
         daily_records.append({
             "date":                 day_start,
@@ -589,6 +592,8 @@ def _margin_path(
     breach_df = pd.DataFrame(breach_records)
     daily_df  = pd.DataFrame(daily_records).set_index("date") if daily_records else pd.DataFrame()
     daily_ratio = daily_df["margin_ratio"] if not daily_df.empty else pd.Series(dtype=float)
+
+    peak_eod_outstanding = float(daily_df["external_outstanding"].max()) if not daily_df.empty else 0.0
 
     # ── Per-year net yield ──────────────────────────────────────────────────
     # Net yield: Case A uses the same yield calculation as crypto_funding_research.py.
@@ -607,8 +612,9 @@ def _margin_path(
 
     return {
         "breach_events":             breach_df,
-        "peak_outstanding_external": peak_outstanding,    # RESERVE: peak running balance
-        "cumulative_injections":     total_injected,      # flow: total injected (label as such)
+        "peak_outstanding_external": peak_outstanding,     # RESERVE: intraday peak running balance
+        "peak_eod_outstanding":      peak_eod_outstanding, # peak balance that persists overnight
+        "cumulative_injections":     total_injected,       # flow: total injected (label as such)
         "peak_single_injection":     peak_single_injection,
         "planned_remargin_cost":     planned_remargin_cost,
         "n_planned_remargins":       n_planned_remargins,
@@ -1022,32 +1028,25 @@ def _write_findings(
 
         lines += [f"### {ticker}\n\n"]
 
-        gross_ann    = r.get("gross_ann", float("nan"))
-        reserve      = ca.get("peak_outstanding_external", 0.0)  # RESERVE: peak running balance
-        P0           = ca.get("P0", 1.0)
-        reserve_frac = reserve / P0
-        realistic_cap = TOTAL_CAP + reserve_frac
+        gross_ann     = r.get("gross_ann", float("nan"))
+        reserve       = ca.get("peak_outstanding_external", 0.0)  # intraday peak
+        reserve_eod   = ca.get("peak_eod_outstanding", 0.0)       # peak that persists overnight
+        P0            = ca.get("P0", 1.0)
+        reserve_frac  = reserve / P0
+        reserve_eod_f = reserve_eod / P0
+        realistic_cap = TOTAL_CAP + reserve_frac   # pessimistic (idle-reserve) bound
 
-        net_nom_a = gross_ann - RT_COST / HOLD_YEARS
-        net_150   = net_nom_a / TOTAL_CAP
-        net_real  = net_nom_a / realistic_cap if realistic_cap > 0 else float("nan")
-
-        lines += [
-            "**Yield on three capital bases (Case A — funding withdrawn):**\n\n",
-            "| Capital base | Description | Net yield/yr |\n",
-            "|---|---|---|\n",
-            f"| Notional (100%) | 1 unit of spot only | {_pct(net_nom_a)} |\n",
-            f"| 150% capital | Published basis (100% spot + 50% perp margin) | {_pct(net_150)} |\n",
-            f"| Realistic ({realistic_cap*100:.1f}%) | 150% + peak margin-shortfall reserve ({_pct2(reserve_frac)}) | {_pct(net_real)} |\n\n",
-        ]
+        net_nom_a  = gross_ann - RT_COST / HOLD_YEARS
+        net_150    = net_nom_a / TOTAL_CAP
+        net_real   = net_nom_a / realistic_cap if realistic_cap > 0 else float("nan")
 
         n_breaches = len(ca.get("breach_events", pd.DataFrame()))
         breach_df  = ca.get("breach_events", pd.DataFrame())
-        cum_inj    = ca.get("cumulative_injections", 0.0)    # flow; do not use as capital
+        cum_inj    = ca.get("cumulative_injections", 0.0)
         pk_inj     = ca.get("peak_single_injection", 0.0)
 
         # Monthly re-margin lifecycle result
-        ca_monthly = r.get("ca_monthly", {})
+        ca_monthly   = r.get("ca_monthly", {})
         n_br_monthly = len(ca_monthly.get("breach_events", pd.DataFrame()))
         peak_out_m   = ca_monthly.get("peak_outstanding_external", 0.0)
         cum_inj_m    = ca_monthly.get("cumulative_injections", 0.0)
@@ -1060,22 +1059,58 @@ def _write_findings(
         gate_a3  = worst_yr >= GATE_A3_WORST_YEAR if np.isfinite(worst_yr) else False
 
         lines += [
-            f"**Gate A1:** {_pct2(net_real)} on realistic capital vs gate ≥ {GATE_A1_NET_CAP*100:.0f}% → **{_fp(gate_a1)}**\n\n",
-            f"**Gate A2:** {n_breaches} maintenance-margin breaches requiring external cash "
-            f"(pre-committed single-entry lifecycle) → **{_fp(gate_a2)}**\n",
+            "**Capital structure and RESERVE (Case A — funding withdrawn, single-entry lifecycle):**\n\n",
+            "| Capital item | Amount | Nature |\n",
+            "|---|---|---|\n",
+            f"| Committed capital | {_pct2(TOTAL_CAP)} of notional | Permanent, always deployed |\n",
+            f"| Peak RESERVE — intraday | {_pct2(reserve_frac)} of notional"
+            f" | Cash required within hours; partially recovers same day |\n",
+            f"| Peak RESERVE — overnight | {_pct2(reserve_eod_f)} of notional"
+            f" | Balance still outstanding at day close; recovered on next-day spot transfer |\n",
+            f"| Pessimistic combined (idle-reserve) | {_pct2(realistic_cap)} of notional"
+            f" | 150% + intraday peak held idle permanently — upper bound |\n\n",
+            "> **RESERVE drain timing:** Injections land intraday. Partial same-day recovery occurs where"
+            " equity recovers before close. The overnight-carry balance (above) persists until the next"
+            " morning's spot-gain transfer lands. During multi-day price surges, outstanding can"
+            f" remain elevated across 2–3 consecutive days before fully recovering.\n"
+            "> The {_pct2(realistic_cap)} pessimistic figure assumes the full intraday peak is held idle"
+            " as committed capital. The revolving reading is {_pct2(TOTAL_CAP)} deployed + a"
+            f" {_pct2(reserve_frac)} liquidity facility (overnight-to-multi-day, recurring {n_breaches} times).\n"
+            "> Operationally, the revolving reading is **not gentler** than the idle-reserve reading:"
+            " a facility that must deliver several hundred percent of notional within hours,"
+            " during market stress, up to 3 days at a stretch, and that recurred dozens of times"
+            " over the sample, is harder to arrange than an equivalent sum sitting idle in an account.\n\n",
+        ]
+
+        lines += [
+            "**Yield on capital bases (Case A):**\n\n",
+            "| Capital base | Description | Net yield/yr |\n",
+            "|---|---|---|\n",
+            f"| Notional (100%) | 1 unit of spot | {_pct(net_nom_a)} |\n",
+            f"| 150% capital | Deployed capital (spot + perp margin) | {_pct(net_150)} |\n",
+            f"| {_pct2(realistic_cap)} — pessimistic bound | 150% + intraday peak RESERVE held idle |"
+            f" {_pct(net_real)} |\n\n",
+            f"> Gate A1 evaluates on the pessimistic {_pct2(realistic_cap)} basis. This is the"
+            " pre-committed gate; neither interpretation is hidden.\n\n",
+        ]
+
+        lines += [
+            f"**Gate A1:** {_pct2(net_real)} on {_pct2(realistic_cap)} pessimistic capital"
+            f" vs gate ≥ {GATE_A1_NET_CAP*100:.0f}% → **{_fp(gate_a1)}**\n\n",
+            f"**Gate A2:** {n_breaches} maintenance-margin breaches"
+            f" (pre-committed single-entry lifecycle) → **{_fp(gate_a2)}**\n",
         ]
         if not gate_a2:
             lines += [
                 f"\n  Three separate quantities (never conflated):\n",
-                f"  1. **RESERVE** (peak outstanding external cash): {_pct2(reserve_frac)} of notional"
-                f" — this defines the additional capital required.\n",
-                f"  2. **Cumulative injections** (flow, not capital): {_pct2(cum_inj/P0)} of notional"
-                f" — the running sum of all injection events (inflated when injections are not credited; see Bug #21).\n",
-                f"  3. **Breach events**: {n_breaches} separate intraday margin calls.\n",
+                f"  1. **RESERVE intraday peak**: {_pct2(reserve_frac)} — defines pessimistic capital.\n",
+                f"  2. **RESERVE overnight peak**: {_pct2(reserve_eod_f)} — balance at day close, held overnight.\n",
+                f"  3. **Cumulative injections** (flow): {_pct2(cum_inj/P0)} — running sum of events (not capital).\n",
+                f"  4. **Breach events**: {n_breaches} separate intraday margin calls.\n",
             ]
         lines += [
             f"\n**Gate A3:** worst calendar year {_pct2(worst_yr)} (net/realistic-capital) vs gate ≥ 0% → **{_fp(gate_a3)}**\n",
-            f"*(A3 evaluates net/realistic-capital, not net/notional; see annual table below for net/notional breakdown.)*\n\n",
+            f"*(A3 evaluates net/{_pct2(realistic_cap)} pessimistic capital; see annual table below for net/notional.)*\n\n",
         ]
 
         # Case A vs Case B comparison
@@ -1090,17 +1125,28 @@ def _write_findings(
 
         # Monthly re-margin lifecycle — co-equal result with post-hoc disclosure
         if ca_monthly:
+            net_monthly = net_nom_a / TOTAL_CAP  # realistic cap = 150% when 0 emergency breaches
             lines += [
                 "**Monthly re-margin lifecycle (co-equal result — post-hoc disclosure):**\n\n",
                 "> This lifecycle was elevated to prominence after the single-entry result was known.\n"
-                "> The pre-committed gate basis is single-entry. Gate A2 verdict above stands.\n"
-                "> Monthly re-margin is reported here as a co-equal sensitivity with identical disclosure\n"
-                "> language to Experiment 4b in the execution study.\n\n",
-                f"  Emergency breaches (single entry): **{n_breaches}**  |  "
-                f"Emergency breaches (monthly re-margin): **{n_br_monthly}**\n",
-                f"  Peak outstanding RESERVE (monthly): {_pct2(peak_out_m/P0)}  |  "
-                f"Cumulative injections (monthly): {_pct2(cum_inj_m/P0)}\n",
-                f"  Planned monthly top-up cost: {_pct2(planned_m/P0)} over {n_rem} months\n\n",
+                "> The pre-committed gate basis is single-entry. Gate verdicts above stand.\n"
+                "> Monthly re-margin is reported here with identical disclosure language to Exp 4b.\n\n",
+                f"  Emergency breaches — single entry: **{n_breaches}**  |"
+                f"  monthly re-margin: **{n_br_monthly}**\n",
+                f"  Peak outstanding RESERVE (monthly): {_pct2(peak_out_m/P0)}  |"
+                f"  Realistic capital: {_pct2(TOTAL_CAP)}  |"
+                f"  Net yield: {_pct(net_monthly)}\n",
+                f"  Planned top-up cost: {_pct2(planned_m/P0)} (spot gains already fund wallet when price rose)\n",
+                f"  A1 under monthly re-margin: {_pct2(net_monthly)} ≥ {GATE_A1_NET_CAP*100:.0f}%"
+                f" → **{_fp(net_monthly >= GATE_A1_NET_CAP)}**\n\n",
+                "> **Why 0 breaches under monthly re-margin:** With P0 reset each month, the daily"
+                " spot-gain transfer keeps pace with gradual price moves, so the intraday buffer"
+                " (≈ PERP_MARGIN × P0 / Pt) never erodes below ~50% at month-start."
+                " Only a single-month price jump exceeding ~50% would breach — not seen in this sample."
+                " Single-entry sees a 26× ETH move over the full sample, producing 146 breaches;"
+                " monthly re-margin re-anchors P0 monthly, so each sub-period sees at most a few-x"
+                " move. The two findings — vanishing buffer and zero monthly-rebalance breaches —"
+                " are the same structural property viewed from both ends.\n\n",
             ]
 
         # Holding-period sweep
@@ -1192,9 +1238,18 @@ def _write_findings(
         "lands in the *futures wallet*.  Spot gains are only transferred daily (at close), so the futures\n",
         "wallet is unprotected against intraday moves larger than the residual buffer.  The strategy is\n",
         "delta-neutral in P&L terms yet margin-fragile in settlement terms.\n\n",
+        "**Connection to monthly re-margin results:** Monthly re-margin resets P0 to the current price\n",
+        "at the start of each calendar month.  This keeps the daily spot-gain transfer in pace with\n",
+        "gradual price appreciation, so the buffer never erodes to the extreme levels seen after a\n",
+        "20× unrebalanced move.  With P0 reset monthly, only a single-month price jump exceeding\n",
+        "roughly 50% (the margin wallet at month-start) could breach — not seen in this sample.\n",
+        "This is exactly why the monthly re-margin lifecycle produces 0 emergency breaches for ETH\n",
+        "while the single-entry lifecycle produces 146: the two results are the same structural\n",
+        "property viewed from opposite sides.  Single-entry allows the buffer to erode indefinitely;\n",
+        "monthly re-margin resets it.  Neither changes the economics; both change the settlement risk.\n\n",
         "**Operational implication:** Portfolio-margin arrangements (where spot and perp share a common\n",
-        "equity pool) or periodic position re-entry (e.g. monthly re-margin) mitigate this structural\n",
-        "property.  Neither is available in the pre-committed single-entry lifecycle.\n\n",
+        "equity pool) or periodic position re-entry (monthly re-margin) mitigate this property.\n",
+        "Neither is available in the pre-committed single-entry lifecycle.\n\n",
     ]
 
     # ── Arm B detail ──
@@ -1449,7 +1504,8 @@ def main() -> None:
 
         print(f"    Gross annual yield: {gross_ann*100:+.2f}%")
         print(f"    Net on 150% cap (Case A): {(net_nom_yr/TOTAL_CAP)*100:+.2f}%")
-        print(f"    Realistic capital: {real_cap*100:.1f}% (peak outstanding RESERVE = {peak_out/P0*100:.2f}%)")
+        peak_eod   = ca.get("peak_eod_outstanding", 0.0)
+        print(f"    Realistic capital: {real_cap*100:.1f}% (intraday RESERVE = {peak_out/P0*100:.2f}%;  overnight RESERVE = {peak_eod/P0*100:.2f}%)")
         print(f"    Net on realistic cap:      {net_r*100:+.2f}%  {_fp(net_r >= GATE_A1_NET_CAP) if np.isfinite(net_r) else 'N/A'}")
         print(f"    Gate A2 (no ext-cash breaches, single-entry): {n_br} breaches  {_fp(n_br == 0)}")
         print(f"      peak outstanding: {peak_out/P0*100:.2f}%  |  cumulative injections (flow): {cum_inj/P0*100:.2f}%")

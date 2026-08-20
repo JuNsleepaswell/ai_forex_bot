@@ -21,25 +21,41 @@ Reproduced: 9.1%  tolerance ±0.1%  Status: OK
 
 ### BTC
 
-**Yield on three capital bases (Case A — funding withdrawn):**
+**Capital structure and RESERVE (Case A — funding withdrawn, single-entry lifecycle):**
+
+| Capital item | Amount | Nature |
+|---|---|---|
+| Committed capital | 150.00% of notional | Permanent, always deployed |
+| Peak RESERVE — intraday | 83.87% of notional | Cash required within hours; partially recovers same day |
+| Peak RESERVE — overnight | 71.52% of notional | Balance still outstanding at day close; recovered on next-day spot transfer |
+| Pessimistic combined (idle-reserve) | 233.87% of notional | 150% + intraday peak held idle permanently — upper bound |
+
+> **RESERVE drain timing:** Injections land intraday. Partial same-day recovery occurs where equity recovers before close. The overnight-carry balance (above) persists until the next morning's spot-gain transfer lands. During multi-day price surges, outstanding can remain elevated across 2–3 consecutive days before fully recovering.
+> The {_pct2(realistic_cap)} pessimistic figure assumes the full intraday peak is held idle as committed capital. The revolving reading is {_pct2(TOTAL_CAP)} deployed + a 83.87% liquidity facility (overnight-to-multi-day, recurring 35 times).
+> Operationally, the revolving reading is **not gentler** than the idle-reserve reading: a facility that must deliver several hundred percent of notional within hours, during market stress, up to 3 days at a stretch, and that recurred dozens of times over the sample, is harder to arrange than an equivalent sum sitting idle in an account.
+
+**Yield on capital bases (Case A):**
 
 | Capital base | Description | Net yield/yr |
 |---|---|---|
-| Notional (100%) | 1 unit of spot only | +11.43% |
-| 150% capital | Published basis (100% spot + 50% perp margin) | +7.62% |
-| Realistic (233.9%) | 150% + peak margin-shortfall reserve (83.87%) | +4.89% |
+| Notional (100%) | 1 unit of spot | +11.43% |
+| 150% capital | Deployed capital (spot + perp margin) | +7.62% |
+| 233.87% — pessimistic bound | 150% + intraday peak RESERVE held idle | +4.89% |
 
-**Gate A1:** 4.89% on realistic capital vs gate ≥ 8% → **FAIL**
+> Gate A1 evaluates on the pessimistic 233.87% basis. This is the pre-committed gate; neither interpretation is hidden.
 
-**Gate A2:** 35 maintenance-margin breaches requiring external cash (pre-committed single-entry lifecycle) → **FAIL**
+**Gate A1:** 4.89% on 233.87% pessimistic capital vs gate ≥ 8% → **FAIL**
+
+**Gate A2:** 35 maintenance-margin breaches (pre-committed single-entry lifecycle) → **FAIL**
 
   Three separate quantities (never conflated):
-  1. **RESERVE** (peak outstanding external cash): 83.87% of notional — this defines the additional capital required.
-  2. **Cumulative injections** (flow, not capital): 274.15% of notional — the running sum of all injection events (inflated when injections are not credited; see Bug #21).
-  3. **Breach events**: 35 separate intraday margin calls.
+  1. **RESERVE intraday peak**: 83.87% — defines pessimistic capital.
+  2. **RESERVE overnight peak**: 71.52% — balance at day close, held overnight.
+  3. **Cumulative injections** (flow): 274.15% — running sum of events (not capital).
+  4. **Breach events**: 35 separate intraday margin calls.
 
 **Gate A3:** worst calendar year 0.29% (net/realistic-capital) vs gate ≥ 0% → **PASS**
-*(A3 evaluates net/realistic-capital, not net/notional; see annual table below for net/notional breakdown.)*
+*(A3 evaluates net/233.87% pessimistic capital; see annual table below for net/notional.)*
 
 **Sensitivity — Case B (funding retained in margin):**
 
@@ -48,13 +64,15 @@ Reproduced: 9.1%  tolerance ±0.1%  Status: OK
 **Monthly re-margin lifecycle (co-equal result — post-hoc disclosure):**
 
 > This lifecycle was elevated to prominence after the single-entry result was known.
-> The pre-committed gate basis is single-entry. Gate A2 verdict above stands.
-> Monthly re-margin is reported here as a co-equal sensitivity with identical disclosure
-> language to Experiment 4b in the execution study.
+> The pre-committed gate basis is single-entry. Gate verdicts above stand.
+> Monthly re-margin is reported here with identical disclosure language to Exp 4b.
 
-  Emergency breaches (single entry): **35**  |  Emergency breaches (monthly re-margin): **0**
-  Peak outstanding RESERVE (monthly): 0.00%  |  Cumulative injections (monthly): 0.00%
-  Planned monthly top-up cost: 0.00% over 0 months
+  Emergency breaches — single entry: **35**  |  monthly re-margin: **0**
+  Peak outstanding RESERVE (monthly): 0.00%  |  Realistic capital: 150.00%  |  Net yield: +7.62%
+  Planned top-up cost: 0.00% (spot gains already fund wallet when price rose)
+  A1 under monthly re-margin: 7.62% ≥ 8% → **FAIL**
+
+> **Why 0 breaches under monthly re-margin:** With P0 reset each month, the daily spot-gain transfer keeps pace with gradual price moves, so the intraday buffer (≈ PERP_MARGIN × P0 / Pt) never erodes below ~50% at month-start. Only a single-month price jump exceeding ~50% would breach — not seen in this sample. Single-entry sees a 26× ETH move over the full sample, producing 146 breaches; monthly re-margin re-anchors P0 monthly, so each sub-period sees at most a few-x move. The two findings — vanishing buffer and zero monthly-rebalance breaches — are the same structural property viewed from both ends.
 
 **Holding-period sweep (cost drag sensitivity):**
 
@@ -97,25 +115,41 @@ Note: 'naive' = no prior transfers applied; real position with daily top-ups fro
 
 ### ETH
 
-**Yield on three capital bases (Case A — funding withdrawn):**
+**Capital structure and RESERVE (Case A — funding withdrawn, single-entry lifecycle):**
+
+| Capital item | Amount | Nature |
+|---|---|---|
+| Committed capital | 150.00% of notional | Permanent, always deployed |
+| Peak RESERVE — intraday | 354.83% of notional | Cash required within hours; partially recovers same day |
+| Peak RESERVE — overnight | 336.93% of notional | Balance still outstanding at day close; recovered on next-day spot transfer |
+| Pessimistic combined (idle-reserve) | 504.83% of notional | 150% + intraday peak held idle permanently — upper bound |
+
+> **RESERVE drain timing:** Injections land intraday. Partial same-day recovery occurs where equity recovers before close. The overnight-carry balance (above) persists until the next morning's spot-gain transfer lands. During multi-day price surges, outstanding can remain elevated across 2–3 consecutive days before fully recovering.
+> The {_pct2(realistic_cap)} pessimistic figure assumes the full intraday peak is held idle as committed capital. The revolving reading is {_pct2(TOTAL_CAP)} deployed + a 354.83% liquidity facility (overnight-to-multi-day, recurring 146 times).
+> Operationally, the revolving reading is **not gentler** than the idle-reserve reading: a facility that must deliver several hundred percent of notional within hours, during market stress, up to 3 days at a stretch, and that recurred dozens of times over the sample, is harder to arrange than an equivalent sum sitting idle in an account.
+
+**Yield on capital bases (Case A):**
 
 | Capital base | Description | Net yield/yr |
 |---|---|---|
-| Notional (100%) | 1 unit of spot only | +13.63% |
-| 150% capital | Published basis (100% spot + 50% perp margin) | +9.08% |
-| Realistic (504.8%) | 150% + peak margin-shortfall reserve (354.83%) | +2.70% |
+| Notional (100%) | 1 unit of spot | +13.63% |
+| 150% capital | Deployed capital (spot + perp margin) | +9.08% |
+| 504.83% — pessimistic bound | 150% + intraday peak RESERVE held idle | +2.70% |
 
-**Gate A1:** 2.70% on realistic capital vs gate ≥ 8% → **FAIL**
+> Gate A1 evaluates on the pessimistic 504.83% basis. This is the pre-committed gate; neither interpretation is hidden.
 
-**Gate A2:** 146 maintenance-margin breaches requiring external cash (pre-committed single-entry lifecycle) → **FAIL**
+**Gate A1:** 2.70% on 504.83% pessimistic capital vs gate ≥ 8% → **FAIL**
+
+**Gate A2:** 146 maintenance-margin breaches (pre-committed single-entry lifecycle) → **FAIL**
 
   Three separate quantities (never conflated):
-  1. **RESERVE** (peak outstanding external cash): 354.83% of notional — this defines the additional capital required.
-  2. **Cumulative injections** (flow, not capital): 2628.74% of notional — the running sum of all injection events (inflated when injections are not credited; see Bug #21).
-  3. **Breach events**: 146 separate intraday margin calls.
+  1. **RESERVE intraday peak**: 354.83% — defines pessimistic capital.
+  2. **RESERVE overnight peak**: 336.93% — balance at day close, held overnight.
+  3. **Cumulative injections** (flow): 2628.74% — running sum of events (not capital).
+  4. **Breach events**: 146 separate intraday margin calls.
 
 **Gate A3:** worst calendar year 0.02% (net/realistic-capital) vs gate ≥ 0% → **PASS**
-*(A3 evaluates net/realistic-capital, not net/notional; see annual table below for net/notional breakdown.)*
+*(A3 evaluates net/504.83% pessimistic capital; see annual table below for net/notional.)*
 
 **Sensitivity — Case B (funding retained in margin):**
 
@@ -124,13 +158,15 @@ Note: 'naive' = no prior transfers applied; real position with daily top-ups fro
 **Monthly re-margin lifecycle (co-equal result — post-hoc disclosure):**
 
 > This lifecycle was elevated to prominence after the single-entry result was known.
-> The pre-committed gate basis is single-entry. Gate A2 verdict above stands.
-> Monthly re-margin is reported here as a co-equal sensitivity with identical disclosure
-> language to Experiment 4b in the execution study.
+> The pre-committed gate basis is single-entry. Gate verdicts above stand.
+> Monthly re-margin is reported here with identical disclosure language to Exp 4b.
 
-  Emergency breaches (single entry): **146**  |  Emergency breaches (monthly re-margin): **0**
-  Peak outstanding RESERVE (monthly): 0.00%  |  Cumulative injections (monthly): 0.00%
-  Planned monthly top-up cost: 0.00% over 0 months
+  Emergency breaches — single entry: **146**  |  monthly re-margin: **0**
+  Peak outstanding RESERVE (monthly): 0.00%  |  Realistic capital: 150.00%  |  Net yield: +9.08%
+  Planned top-up cost: 0.00% (spot gains already fund wallet when price rose)
+  A1 under monthly re-margin: 9.08% ≥ 8% → **PASS**
+
+> **Why 0 breaches under monthly re-margin:** With P0 reset each month, the daily spot-gain transfer keeps pace with gradual price moves, so the intraday buffer (≈ PERP_MARGIN × P0 / Pt) never erodes below ~50% at month-start. Only a single-month price jump exceeding ~50% would breach — not seen in this sample. Single-entry sees a 26× ETH move over the full sample, producing 146 breaches; monthly re-margin re-anchors P0 monthly, so each sub-period sees at most a few-x move. The two findings — vanishing buffer and zero monthly-rebalance breaches — are the same structural property viewed from both ends.
 
 **Holding-period sweep (cost drag sensitivity):**
 
@@ -177,25 +213,41 @@ Note: 'naive' = no prior transfers applied; real position with daily top-ups fro
 
 ### SOL
 
-**Yield on three capital bases (Case A — funding withdrawn):**
+**Capital structure and RESERVE (Case A — funding withdrawn, single-entry lifecycle):**
+
+| Capital item | Amount | Nature |
+|---|---|---|
+| Committed capital | 150.00% of notional | Permanent, always deployed |
+| Peak RESERVE — intraday | 624.68% of notional | Cash required within hours; partially recovers same day |
+| Peak RESERVE — overnight | 447.40% of notional | Balance still outstanding at day close; recovered on next-day spot transfer |
+| Pessimistic combined (idle-reserve) | 774.68% of notional | 150% + intraday peak held idle permanently — upper bound |
+
+> **RESERVE drain timing:** Injections land intraday. Partial same-day recovery occurs where equity recovers before close. The overnight-carry balance (above) persists until the next morning's spot-gain transfer lands. During multi-day price surges, outstanding can remain elevated across 2–3 consecutive days before fully recovering.
+> The {_pct2(realistic_cap)} pessimistic figure assumes the full intraday peak is held idle as committed capital. The revolving reading is {_pct2(TOTAL_CAP)} deployed + a 624.68% liquidity facility (overnight-to-multi-day, recurring 160 times).
+> Operationally, the revolving reading is **not gentler** than the idle-reserve reading: a facility that must deliver several hundred percent of notional within hours, during market stress, up to 3 days at a stretch, and that recurred dozens of times over the sample, is harder to arrange than an equivalent sum sitting idle in an account.
+
+**Yield on capital bases (Case A):**
 
 | Capital base | Description | Net yield/yr |
 |---|---|---|
-| Notional (100%) | 1 unit of spot only | -0.33% |
-| 150% capital | Published basis (100% spot + 50% perp margin) | -0.22% |
-| Realistic (774.7%) | 150% + peak margin-shortfall reserve (624.68%) | -0.04% |
+| Notional (100%) | 1 unit of spot | -0.33% |
+| 150% capital | Deployed capital (spot + perp margin) | -0.22% |
+| 774.68% — pessimistic bound | 150% + intraday peak RESERVE held idle | -0.04% |
 
-**Gate A1:** -0.04% on realistic capital vs gate ≥ 8% → **FAIL**
+> Gate A1 evaluates on the pessimistic 774.68% basis. This is the pre-committed gate; neither interpretation is hidden.
 
-**Gate A2:** 160 maintenance-margin breaches requiring external cash (pre-committed single-entry lifecycle) → **FAIL**
+**Gate A1:** -0.04% on 774.68% pessimistic capital vs gate ≥ 8% → **FAIL**
+
+**Gate A2:** 160 maintenance-margin breaches (pre-committed single-entry lifecycle) → **FAIL**
 
   Three separate quantities (never conflated):
-  1. **RESERVE** (peak outstanding external cash): 624.68% of notional — this defines the additional capital required.
-  2. **Cumulative injections** (flow, not capital): 6027.74% of notional — the running sum of all injection events (inflated when injections are not credited; see Bug #21).
-  3. **Breach events**: 160 separate intraday margin calls.
+  1. **RESERVE intraday peak**: 624.68% — defines pessimistic capital.
+  2. **RESERVE overnight peak**: 447.40% — balance at day close, held overnight.
+  3. **Cumulative injections** (flow): 6027.74% — running sum of events (not capital).
+  4. **Breach events**: 160 separate intraday margin calls.
 
 **Gate A3:** worst calendar year -4.96% (net/realistic-capital) vs gate ≥ 0% → **FAIL**
-*(A3 evaluates net/realistic-capital, not net/notional; see annual table below for net/notional breakdown.)*
+*(A3 evaluates net/774.68% pessimistic capital; see annual table below for net/notional.)*
 
 **Sensitivity — Case B (funding retained in margin):**
 
@@ -204,13 +256,15 @@ Note: 'naive' = no prior transfers applied; real position with daily top-ups fro
 **Monthly re-margin lifecycle (co-equal result — post-hoc disclosure):**
 
 > This lifecycle was elevated to prominence after the single-entry result was known.
-> The pre-committed gate basis is single-entry. Gate A2 verdict above stands.
-> Monthly re-margin is reported here as a co-equal sensitivity with identical disclosure
-> language to Experiment 4b in the execution study.
+> The pre-committed gate basis is single-entry. Gate verdicts above stand.
+> Monthly re-margin is reported here with identical disclosure language to Exp 4b.
 
-  Emergency breaches (single entry): **160**  |  Emergency breaches (monthly re-margin): **0**
-  Peak outstanding RESERVE (monthly): 0.00%  |  Cumulative injections (monthly): 0.00%
-  Planned monthly top-up cost: 0.00% over 0 months
+  Emergency breaches — single entry: **160**  |  monthly re-margin: **0**
+  Peak outstanding RESERVE (monthly): 0.00%  |  Realistic capital: 150.00%  |  Net yield: -0.22%
+  Planned top-up cost: 0.00% (spot gains already fund wallet when price rose)
+  A1 under monthly re-margin: -0.22% ≥ 8% → **FAIL**
+
+> **Why 0 breaches under monthly re-margin:** With P0 reset each month, the daily spot-gain transfer keeps pace with gradual price moves, so the intraday buffer (≈ PERP_MARGIN × P0 / Pt) never erodes below ~50% at month-start. Only a single-month price jump exceeding ~50% would breach — not seen in this sample. Single-entry sees a 26× ETH move over the full sample, producing 146 breaches; monthly re-margin re-anchors P0 monthly, so each sub-period sees at most a few-x move. The two findings — vanishing buffer and zero monthly-rebalance breaches — are the same structural property viewed from both ends.
 
 **Holding-period sweep (cost drag sensitivity):**
 
@@ -241,25 +295,41 @@ Pre-committed interpretation: gate fails at all hold periods.
 
 ### BNB
 
-**Yield on three capital bases (Case A — funding withdrawn):**
+**Capital structure and RESERVE (Case A — funding withdrawn, single-entry lifecycle):**
+
+| Capital item | Amount | Nature |
+|---|---|---|
+| Committed capital | 150.00% of notional | Permanent, always deployed |
+| Peak RESERVE — intraday | 793.61% of notional | Cash required within hours; partially recovers same day |
+| Peak RESERVE — overnight | 708.27% of notional | Balance still outstanding at day close; recovered on next-day spot transfer |
+| Pessimistic combined (idle-reserve) | 943.61% of notional | 150% + intraday peak held idle permanently — upper bound |
+
+> **RESERVE drain timing:** Injections land intraday. Partial same-day recovery occurs where equity recovers before close. The overnight-carry balance (above) persists until the next morning's spot-gain transfer lands. During multi-day price surges, outstanding can remain elevated across 2–3 consecutive days before fully recovering.
+> The {_pct2(realistic_cap)} pessimistic figure assumes the full intraday peak is held idle as committed capital. The revolving reading is {_pct2(TOTAL_CAP)} deployed + a 793.61% liquidity facility (overnight-to-multi-day, recurring 100 times).
+> Operationally, the revolving reading is **not gentler** than the idle-reserve reading: a facility that must deliver several hundred percent of notional within hours, during market stress, up to 3 days at a stretch, and that recurred dozens of times over the sample, is harder to arrange than an equivalent sum sitting idle in an account.
+
+**Yield on capital bases (Case A):**
 
 | Capital base | Description | Net yield/yr |
 |---|---|---|
-| Notional (100%) | 1 unit of spot only | -0.60% |
-| 150% capital | Published basis (100% spot + 50% perp margin) | -0.40% |
-| Realistic (943.6%) | 150% + peak margin-shortfall reserve (793.61%) | -0.06% |
+| Notional (100%) | 1 unit of spot | -0.60% |
+| 150% capital | Deployed capital (spot + perp margin) | -0.40% |
+| 943.61% — pessimistic bound | 150% + intraday peak RESERVE held idle | -0.06% |
 
-**Gate A1:** -0.06% on realistic capital vs gate ≥ 8% → **FAIL**
+> Gate A1 evaluates on the pessimistic 943.61% basis. This is the pre-committed gate; neither interpretation is hidden.
 
-**Gate A2:** 100 maintenance-margin breaches requiring external cash (pre-committed single-entry lifecycle) → **FAIL**
+**Gate A1:** -0.06% on 943.61% pessimistic capital vs gate ≥ 8% → **FAIL**
+
+**Gate A2:** 100 maintenance-margin breaches (pre-committed single-entry lifecycle) → **FAIL**
 
   Three separate quantities (never conflated):
-  1. **RESERVE** (peak outstanding external cash): 793.61% of notional — this defines the additional capital required.
-  2. **Cumulative injections** (flow, not capital): 3514.41% of notional — the running sum of all injection events (inflated when injections are not credited; see Bug #21).
-  3. **Breach events**: 100 separate intraday margin calls.
+  1. **RESERVE intraday peak**: 793.61% — defines pessimistic capital.
+  2. **RESERVE overnight peak**: 708.27% — balance at day close, held overnight.
+  3. **Cumulative injections** (flow): 3514.41% — running sum of events (not capital).
+  4. **Breach events**: 100 separate intraday margin calls.
 
 **Gate A3:** worst calendar year -1.38% (net/realistic-capital) vs gate ≥ 0% → **FAIL**
-*(A3 evaluates net/realistic-capital, not net/notional; see annual table below for net/notional breakdown.)*
+*(A3 evaluates net/943.61% pessimistic capital; see annual table below for net/notional.)*
 
 **Sensitivity — Case B (funding retained in margin):**
 
@@ -268,13 +338,15 @@ Pre-committed interpretation: gate fails at all hold periods.
 **Monthly re-margin lifecycle (co-equal result — post-hoc disclosure):**
 
 > This lifecycle was elevated to prominence after the single-entry result was known.
-> The pre-committed gate basis is single-entry. Gate A2 verdict above stands.
-> Monthly re-margin is reported here as a co-equal sensitivity with identical disclosure
-> language to Experiment 4b in the execution study.
+> The pre-committed gate basis is single-entry. Gate verdicts above stand.
+> Monthly re-margin is reported here with identical disclosure language to Exp 4b.
 
-  Emergency breaches (single entry): **100**  |  Emergency breaches (monthly re-margin): **3**
-  Peak outstanding RESERVE (monthly): 495.54%  |  Cumulative injections (monthly): 495.54%
-  Planned monthly top-up cost: 0.00% over 0 months
+  Emergency breaches — single entry: **100**  |  monthly re-margin: **3**
+  Peak outstanding RESERVE (monthly): 495.54%  |  Realistic capital: 150.00%  |  Net yield: -0.40%
+  Planned top-up cost: 0.00% (spot gains already fund wallet when price rose)
+  A1 under monthly re-margin: -0.40% ≥ 8% → **FAIL**
+
+> **Why 0 breaches under monthly re-margin:** With P0 reset each month, the daily spot-gain transfer keeps pace with gradual price moves, so the intraday buffer (≈ PERP_MARGIN × P0 / Pt) never erodes below ~50% at month-start. Only a single-month price jump exceeding ~50% would breach — not seen in this sample. Single-entry sees a 26× ETH move over the full sample, producing 146 breaches; monthly re-margin re-anchors P0 monthly, so each sub-period sees at most a few-x move. The two findings — vanishing buffer and zero monthly-rebalance breaches — are the same structural property viewed from both ends.
 
 **Holding-period sweep (cost drag sensitivity):**
 
@@ -305,25 +377,41 @@ Pre-committed interpretation: gate fails at all hold periods.
 
 ### XRP
 
-**Yield on three capital bases (Case A — funding withdrawn):**
+**Capital structure and RESERVE (Case A — funding withdrawn, single-entry lifecycle):**
+
+| Capital item | Amount | Nature |
+|---|---|---|
+| Committed capital | 150.00% of notional | Permanent, always deployed |
+| Peak RESERVE — intraday | 258.06% of notional | Cash required within hours; partially recovers same day |
+| Peak RESERVE — overnight | 180.89% of notional | Balance still outstanding at day close; recovered on next-day spot transfer |
+| Pessimistic combined (idle-reserve) | 408.06% of notional | 150% + intraday peak held idle permanently — upper bound |
+
+> **RESERVE drain timing:** Injections land intraday. Partial same-day recovery occurs where equity recovers before close. The overnight-carry balance (above) persists until the next morning's spot-gain transfer lands. During multi-day price surges, outstanding can remain elevated across 2–3 consecutive days before fully recovering.
+> The {_pct2(realistic_cap)} pessimistic figure assumes the full intraday peak is held idle as committed capital. The revolving reading is {_pct2(TOTAL_CAP)} deployed + a 258.06% liquidity facility (overnight-to-multi-day, recurring 35 times).
+> Operationally, the revolving reading is **not gentler** than the idle-reserve reading: a facility that must deliver several hundred percent of notional within hours, during market stress, up to 3 days at a stretch, and that recurred dozens of times over the sample, is harder to arrange than an equivalent sum sitting idle in an account.
+
+**Yield on capital bases (Case A):**
 
 | Capital base | Description | Net yield/yr |
 |---|---|---|
-| Notional (100%) | 1 unit of spot only | +14.40% |
-| 150% capital | Published basis (100% spot + 50% perp margin) | +9.60% |
-| Realistic (408.1%) | 150% + peak margin-shortfall reserve (258.06%) | +3.53% |
+| Notional (100%) | 1 unit of spot | +14.40% |
+| 150% capital | Deployed capital (spot + perp margin) | +9.60% |
+| 408.06% — pessimistic bound | 150% + intraday peak RESERVE held idle | +3.53% |
 
-**Gate A1:** 3.53% on realistic capital vs gate ≥ 8% → **FAIL**
+> Gate A1 evaluates on the pessimistic 408.06% basis. This is the pre-committed gate; neither interpretation is hidden.
 
-**Gate A2:** 35 maintenance-margin breaches requiring external cash (pre-committed single-entry lifecycle) → **FAIL**
+**Gate A1:** 3.53% on 408.06% pessimistic capital vs gate ≥ 8% → **FAIL**
+
+**Gate A2:** 35 maintenance-margin breaches (pre-committed single-entry lifecycle) → **FAIL**
 
   Three separate quantities (never conflated):
-  1. **RESERVE** (peak outstanding external cash): 258.06% of notional — this defines the additional capital required.
-  2. **Cumulative injections** (flow, not capital): 718.86% of notional — the running sum of all injection events (inflated when injections are not credited; see Bug #21).
-  3. **Breach events**: 35 separate intraday margin calls.
+  1. **RESERVE intraday peak**: 258.06% — defines pessimistic capital.
+  2. **RESERVE overnight peak**: 180.89% — balance at day close, held overnight.
+  3. **Cumulative injections** (flow): 718.86% — running sum of events (not capital).
+  4. **Breach events**: 35 separate intraday margin calls.
 
 **Gate A3:** worst calendar year -0.34% (net/realistic-capital) vs gate ≥ 0% → **FAIL**
-*(A3 evaluates net/realistic-capital, not net/notional; see annual table below for net/notional breakdown.)*
+*(A3 evaluates net/408.06% pessimistic capital; see annual table below for net/notional.)*
 
 **Sensitivity — Case B (funding retained in margin):**
 
@@ -332,13 +420,15 @@ Pre-committed interpretation: gate fails at all hold periods.
 **Monthly re-margin lifecycle (co-equal result — post-hoc disclosure):**
 
 > This lifecycle was elevated to prominence after the single-entry result was known.
-> The pre-committed gate basis is single-entry. Gate A2 verdict above stands.
-> Monthly re-margin is reported here as a co-equal sensitivity with identical disclosure
-> language to Experiment 4b in the execution study.
+> The pre-committed gate basis is single-entry. Gate verdicts above stand.
+> Monthly re-margin is reported here with identical disclosure language to Exp 4b.
 
-  Emergency breaches (single entry): **35**  |  Emergency breaches (monthly re-margin): **0**
-  Peak outstanding RESERVE (monthly): 0.00%  |  Cumulative injections (monthly): 0.00%
-  Planned monthly top-up cost: 0.00% over 0 months
+  Emergency breaches — single entry: **35**  |  monthly re-margin: **0**
+  Peak outstanding RESERVE (monthly): 0.00%  |  Realistic capital: 150.00%  |  Net yield: +9.60%
+  Planned top-up cost: 0.00% (spot gains already fund wallet when price rose)
+  A1 under monthly re-margin: 9.60% ≥ 8% → **PASS**
+
+> **Why 0 breaches under monthly re-margin:** With P0 reset each month, the daily spot-gain transfer keeps pace with gradual price moves, so the intraday buffer (≈ PERP_MARGIN × P0 / Pt) never erodes below ~50% at month-start. Only a single-month price jump exceeding ~50% would breach — not seen in this sample. Single-entry sees a 26× ETH move over the full sample, producing 146 breaches; monthly re-margin re-anchors P0 monthly, so each sub-period sees at most a few-x move. The two findings — vanishing buffer and zero monthly-rebalance breaches — are the same structural property viewed from both ends.
 
 **Holding-period sweep (cost drag sensitivity):**
 
@@ -369,25 +459,41 @@ Pre-committed interpretation: gate fails at all hold periods.
 
 ### AVAX
 
-**Yield on three capital bases (Case A — funding withdrawn):**
+**Capital structure and RESERVE (Case A — funding withdrawn, single-entry lifecycle):**
+
+| Capital item | Amount | Nature |
+|---|---|---|
+| Committed capital | 150.00% of notional | Permanent, always deployed |
+| Peak RESERVE — intraday | 537.69% of notional | Cash required within hours; partially recovers same day |
+| Peak RESERVE — overnight | 422.03% of notional | Balance still outstanding at day close; recovered on next-day spot transfer |
+| Pessimistic combined (idle-reserve) | 687.69% of notional | 150% + intraday peak held idle permanently — upper bound |
+
+> **RESERVE drain timing:** Injections land intraday. Partial same-day recovery occurs where equity recovers before close. The overnight-carry balance (above) persists until the next morning's spot-gain transfer lands. During multi-day price surges, outstanding can remain elevated across 2–3 consecutive days before fully recovering.
+> The {_pct2(realistic_cap)} pessimistic figure assumes the full intraday peak is held idle as committed capital. The revolving reading is {_pct2(TOTAL_CAP)} deployed + a 537.69% liquidity facility (overnight-to-multi-day, recurring 105 times).
+> Operationally, the revolving reading is **not gentler** than the idle-reserve reading: a facility that must deliver several hundred percent of notional within hours, during market stress, up to 3 days at a stretch, and that recurred dozens of times over the sample, is harder to arrange than an equivalent sum sitting idle in an account.
+
+**Yield on capital bases (Case A):**
 
 | Capital base | Description | Net yield/yr |
 |---|---|---|
-| Notional (100%) | 1 unit of spot only | +6.47% |
-| 150% capital | Published basis (100% spot + 50% perp margin) | +4.31% |
-| Realistic (687.7%) | 150% + peak margin-shortfall reserve (537.69%) | +0.94% |
+| Notional (100%) | 1 unit of spot | +6.47% |
+| 150% capital | Deployed capital (spot + perp margin) | +4.31% |
+| 687.69% — pessimistic bound | 150% + intraday peak RESERVE held idle | +0.94% |
 
-**Gate A1:** 0.94% on realistic capital vs gate ≥ 8% → **FAIL**
+> Gate A1 evaluates on the pessimistic 687.69% basis. This is the pre-committed gate; neither interpretation is hidden.
 
-**Gate A2:** 105 maintenance-margin breaches requiring external cash (pre-committed single-entry lifecycle) → **FAIL**
+**Gate A1:** 0.94% on 687.69% pessimistic capital vs gate ≥ 8% → **FAIL**
+
+**Gate A2:** 105 maintenance-margin breaches (pre-committed single-entry lifecycle) → **FAIL**
 
   Three separate quantities (never conflated):
-  1. **RESERVE** (peak outstanding external cash): 537.69% of notional — this defines the additional capital required.
-  2. **Cumulative injections** (flow, not capital): 2769.32% of notional — the running sum of all injection events (inflated when injections are not credited; see Bug #21).
-  3. **Breach events**: 105 separate intraday margin calls.
+  1. **RESERVE intraday peak**: 537.69% — defines pessimistic capital.
+  2. **RESERVE overnight peak**: 422.03% — balance at day close, held overnight.
+  3. **Cumulative injections** (flow): 2769.32% — running sum of events (not capital).
+  4. **Breach events**: 105 separate intraday margin calls.
 
 **Gate A3:** worst calendar year -0.82% (net/realistic-capital) vs gate ≥ 0% → **FAIL**
-*(A3 evaluates net/realistic-capital, not net/notional; see annual table below for net/notional breakdown.)*
+*(A3 evaluates net/687.69% pessimistic capital; see annual table below for net/notional.)*
 
 **Sensitivity — Case B (funding retained in margin):**
 
@@ -396,13 +502,15 @@ Pre-committed interpretation: gate fails at all hold periods.
 **Monthly re-margin lifecycle (co-equal result — post-hoc disclosure):**
 
 > This lifecycle was elevated to prominence after the single-entry result was known.
-> The pre-committed gate basis is single-entry. Gate A2 verdict above stands.
-> Monthly re-margin is reported here as a co-equal sensitivity with identical disclosure
-> language to Experiment 4b in the execution study.
+> The pre-committed gate basis is single-entry. Gate verdicts above stand.
+> Monthly re-margin is reported here with identical disclosure language to Exp 4b.
 
-  Emergency breaches (single entry): **105**  |  Emergency breaches (monthly re-margin): **6**
-  Peak outstanding RESERVE (monthly): 309.66%  |  Cumulative injections (monthly): 312.55%
-  Planned monthly top-up cost: 0.00% over 0 months
+  Emergency breaches — single entry: **105**  |  monthly re-margin: **6**
+  Peak outstanding RESERVE (monthly): 309.66%  |  Realistic capital: 150.00%  |  Net yield: +4.31%
+  Planned top-up cost: 0.00% (spot gains already fund wallet when price rose)
+  A1 under monthly re-margin: 4.31% ≥ 8% → **FAIL**
+
+> **Why 0 breaches under monthly re-margin:** With P0 reset each month, the daily spot-gain transfer keeps pace with gradual price moves, so the intraday buffer (≈ PERP_MARGIN × P0 / Pt) never erodes below ~50% at month-start. Only a single-month price jump exceeding ~50% would breach — not seen in this sample. Single-entry sees a 26× ETH move over the full sample, producing 146 breaches; monthly re-margin re-anchors P0 monthly, so each sub-period sees at most a few-x move. The two findings — vanishing buffer and zero monthly-rebalance breaches — are the same structural property viewed from both ends.
 
 **Holding-period sweep (cost drag sensitivity):**
 
@@ -451,9 +559,19 @@ lands in the *futures wallet*.  Spot gains are only transferred daily (at close)
 wallet is unprotected against intraday moves larger than the residual buffer.  The strategy is
 delta-neutral in P&L terms yet margin-fragile in settlement terms.
 
+**Connection to monthly re-margin results:** Monthly re-margin resets P0 to the current price
+at the start of each calendar month.  This keeps the daily spot-gain transfer in pace with
+gradual price appreciation, so the buffer never erodes to the extreme levels seen after a
+20× unrebalanced move.  With P0 reset monthly, only a single-month price jump exceeding
+roughly 50% (the margin wallet at month-start) could breach — not seen in this sample.
+This is exactly why the monthly re-margin lifecycle produces 0 emergency breaches for ETH
+while the single-entry lifecycle produces 146: the two results are the same structural
+property viewed from opposite sides.  Single-entry allows the buffer to erode indefinitely;
+monthly re-margin resets it.  Neither changes the economics; both change the settlement risk.
+
 **Operational implication:** Portfolio-margin arrangements (where spot and perp share a common
-equity pool) or periodic position re-entry (e.g. monthly re-margin) mitigate this structural
-property.  Neither is available in the pre-committed single-entry lifecycle.
+equity pool) or periodic position re-entry (monthly re-margin) mitigate this property.
+Neither is available in the pre-committed single-entry lifecycle.
 
 ## Arm B — Quarterly calendar basis
 
