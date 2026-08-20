@@ -236,9 +236,8 @@ def _load_ohlcv(base_url: str, symbol: str, interval: str,
     cached = None
     if os.path.exists(cache):
         try:
-            cached = pd.read_csv(cache, index_col=0, parse_dates=True)
-            if cached.index.tz is None:
-                cached.index = cached.index.tz_localize("UTC")
+            cached = pd.read_csv(cache, index_col=0)
+            cached.index = pd.to_datetime(cached.index, utc=True)
         except Exception:
             cached = None
 
@@ -293,9 +292,8 @@ def load_funding(symbol: str) -> "pd.Series | None":
     if not os.path.exists(cache):
         return None
     try:
-        df = pd.read_csv(cache, index_col=0, parse_dates=True)
-        if df.index.tz is None:
-            df.index = df.index.tz_localize("UTC")
+        df = pd.read_csv(cache, index_col=0)
+        df.index = pd.to_datetime(df.index, utc=True, format="ISO8601")
         return df["rate"].sort_index()
     except Exception:
         return None
@@ -341,9 +339,8 @@ def _load_quarterly_ohlcv(contract_symbol: str,
 
     if os.path.exists(cache):
         try:
-            df = pd.read_csv(cache, index_col=0, parse_dates=True)
-            if df.index.tz is None:
-                df.index = df.index.tz_localize("UTC")
+            df = pd.read_csv(cache, index_col=0)
+            df.index = pd.to_datetime(df.index, utc=True, format="ISO8601")
             return df
         except Exception:
             pass
@@ -385,7 +382,8 @@ def _reproduce_eth_yield() -> float:
             f"ETH funding cache not found at {cache}. "
             "Run crypto_funding_research.py first to populate the cache."
         )
-    df    = pd.read_csv(cache, index_col=0, parse_dates=True)
+    df    = pd.read_csv(cache, index_col=0)
+    df.index = pd.to_datetime(df.index, utc=True, format="ISO8601")
     rates = df["rate"].dropna().sort_index()
 
     elapsed_days = (rates.index[-1] - rates.index[0]).total_seconds() / 86400
@@ -795,7 +793,11 @@ def run_arm_b(base_ticker: str, base_symbol: str, spot_daily: pd.DataFrame) -> d
         basis_ann      = _annualised_basis(f_entry, s_entry, days_to_expiry)
         # Realised P&L: basis at entry converges to ~0 at settlement (fundamental of futures)
         # Realised basis = (f_entry - s_expiry) / s_entry (convergence in spot-price terms)
-        realised_raw   = (f_entry - s_expiry) / s_entry
+        # Correct basis-trade P&L: long spot gain + short futures gain.
+        # At delivery f_expiry → s_expiry (convergence), so this reduces to
+        # the locked basis at entry.  Formula: NOT (f_entry − s_expiry)/s_entry
+        # which spuriously includes the full spot price move as a futures loss.
+        realised_raw   = (s_expiry - s_entry + f_entry - f_expiry) / s_entry
         realised_ann   = realised_raw * 365.0 / days_to_expiry
         # Cost: RT_COST charged once per roll
         cost_per_roll  = RT_COST
@@ -1235,13 +1237,17 @@ def _write_findings(
 
     with open(FINDINGS_PATH, "w", encoding="utf-8") as fh:
         fh.writelines(lines)
-    print(f"\n  [FINDINGS] written → {FINDINGS_PATH}")
+    print(f"\n  [FINDINGS] written: {FINDINGS_PATH}")
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 def main() -> None:
+    import sys
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
     print("=" * 80)
-    print("STUDY 12 — CRYPTO BASIS, TERM STRUCTURE, AND LIQUIDATION RISK")
+    print("STUDY 12 -- CRYPTO BASIS, TERM STRUCTURE, AND LIQUIDATION RISK")
     print(f"Data:  data.binance.vision (spot hourly + UM perp hourly + UM quarterly)")
     print(f"Arm A: delta-neutral perp carry stress test (6 instruments)")
     print(f"Arm B: quarterly calendar basis — BTC and ETH, UM linear futures")
@@ -1337,9 +1343,9 @@ def main() -> None:
         print(f"    Net on 150% cap (Case A): {(net_nom_yr/TOTAL_CAP)*100:+.2f}%")
         print(f"    Realistic capital: {real_cap*100:.1f}% (RESERVE = {reserve/P0*100:.2f}% of notional)")
         print(f"    Net on realistic cap:      {net_r*100:+.2f}%  {_fp(net_r >= GATE_A1_NET_CAP) if np.isfinite(net_r) else 'N/A'}")
-        print(f"    Gate A2 (no ext-cash breaches): {n_br} breaches → {_fp(n_br == 0)}")
+        print(f"    Gate A2 (no ext-cash breaches): {n_br} breaches  {_fp(n_br == 0)}")
         if np.isfinite(worst_yr):
-            print(f"    Gate A3 (no neg year):          worst {worst_yr*100:+.2f}% → {_fp(worst_yr >= GATE_A3_WORST_YEAR)}")
+            print(f"    Gate A3 (no neg year):          worst {worst_yr*100:+.2f}%  {_fp(worst_yr >= GATE_A3_WORST_YEAR)}")
 
     # ── Arm B — quarterly calendar basis ──────────────────────────────────
     print("\n" + "=" * 80)
@@ -1376,7 +1382,7 @@ def main() -> None:
 
     # ── Console gate summary ───────────────────────────────────────────────
     print("\n" + "=" * 80)
-    print("GATE SUMMARY  (6 gates; pipeline 42 → 48)")
+    print("GATE SUMMARY  (6 gates; pipeline 42 -> 48)")
     print("=" * 80)
     pass_count = 0
     total_gates = 0

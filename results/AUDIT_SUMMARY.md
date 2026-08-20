@@ -22,7 +22,7 @@ Five audit stages, covering the full pipeline from raw data to published numbers
 
 ## Bugs Found and Fixed
 
-18 findings. 13 produced materially wrong published numbers. 5 were correctness, disclosure, or reporting-integrity gaps that did not change a gate verdict (#14: dead code; #15: disclosure only; #16: annotation asymmetry; #17: wrong audit narrative, gate correct throughout; #18: sentinel-as-value in Exp 11.4, gate verdict corrected from PASS→N/A).
+20 findings. 14 produced materially wrong published numbers. 6 were correctness, disclosure, or reporting-integrity gaps that did not change a gate verdict (#14: dead code; #15: disclosure only; #16: annotation asymmetry; #17: wrong audit narrative, gate correct throughout; #18: sentinel-as-value in Exp 11.4, gate verdict corrected from PASS→N/A; #20: formula error caught before first commit).
 
 | Bug | Severity | Published number affected | Direction of error |
 |---|---|---|---|
@@ -44,6 +44,8 @@ Five audit stages, covering the full pipeline from raw data to published numbers
 | #16 — Near-miss annotation applied only to failures | Low | None — no gate verdicts changed | Asymmetry in reporting: equally marginal passes were unlabelled |
 | #17 — AUDIT.md hand-entered Exp 5 delta with fabricated causal explanation | High | Narrative only — Exp 5 gate verdict unchanged | Wrong delta (−0.141 vs true −0.003); mechanism invented to explain non-existent effect |
 | #18 — Exp 11.4 sentinel-as-value: None break-even encoded as 0.0 bps PASS | Low | Study 11 gate tally: 3 pass → 2 pass (Exp 11.4 is N/A, not PASS) | Inflated (PASS when no break-even exists) |
+| #19 — ETH 9.1% yield earned on capital that would have been liquidated 439 times | Critical | Study 12 Arm A ETH: published 9.1% net/150% retracted; realistic capital is 504.8% (not 150%); net on realistic capital is 2.70% | Inflated (understates capital required by 3.4×; overstates yield-on-capital by 3.4×) |
+| #20 — Arm B `realised_raw` omitted spot leg in basis P&L formula | Medium | None committed — caught before first commit; first-run Arm B gate verdicts (all FAIL) were wrong; corrected verdicts: BTC 3/3 PASS, ETH 1/3 PASS | Deflated (erroneous –20% avg would have understated Arm B return) |
 
 ---
 
@@ -57,14 +59,15 @@ Five audit stages, covering the full pipeline from raw data to published numbers
 | Exec study Exp 5 fleet Sharpe | −1.854 | **−0.220** | execution_study (Bug #8) |
 | vol_forecast XAUUSD Spearman | claimed 0.46 | **0.444** | vol_forecast (Bug #13) |
 | Exp 4b verdict (README) | FAILS (1/3 sub-period wins) | **PASSES near-miss (2/3)** | Stage 1 gap-masking + Stage 5 fix |
+| ETH perp carry net yield (retracted) | **9.1% on 150% capital** | **2.70% on realistic capital (504.8%)** | crypto_funding / Study 12 Arm A (Bug #19) |
 
-All gate verdicts are unchanged from the last committed run except Exp 4b, which flipped from FAIL to PASS when the Stage 1 data cleaning removed 200 contaminated bars. That pass is a **near-miss** (SP1 delta +0.157 vs gate 0.150; margin 4.8%) on a diagnostic experiment explicitly marked non-tradeable.
+All gate verdicts are unchanged from the last committed run except Exp 4b, which flipped from FAIL to PASS when the Stage 1 data cleaning removed 200 contaminated bars. That pass is a **near-miss** (SP1 delta +0.157 vs gate 0.150; margin 4.8%) on a diagnostic experiment explicitly marked non-tradeable. The ETH 9.1% retraction (Bug #19) is a new change in this commit: the 150% capital basis does not survive the 2020–2026 sample without 439 external top-ups; the realistic capital required is 504.8% of notional.
 
 ---
 
 ## Multiple-Testing Context
 
-48 formal gate comparisons across 12 studies. By the 1-in-20 heuristic (illustrative, not a p-value), roughly 2–3 false positives are expected among passing gates. 5 studies pass at least one gate; the near-miss Exp 4b is the most marginal. Study 11 (FX value) passed 2 of 11 gates (Exp 11.3 return correlation, Exp 11.5 signal rank correlation); Exp 11.4 is N/A (no break-even exists — Bug #18); standalone value and all blend gates failed. Study 12 (crypto basis and liquidation risk): 6 new gates pre-committed (A1–A3 perp carry stress test; B1–B3 quarterly calendar basis); results pending first run.
+48 formal gate comparisons across 12 studies. By the 1-in-20 heuristic (illustrative, not a p-value), roughly 2–3 false positives are expected among passing gates. 5 studies pass at least one gate; the near-miss Exp 4b is the most marginal. Study 11 (FX value) passed 2 of 11 gates (Exp 11.3 return correlation, Exp 11.5 signal rank correlation); Exp 11.4 is N/A (no break-even exists — Bug #18); standalone value and all blend gates failed. Study 12 (crypto basis and liquidation risk): 6/24 gates pass. Arm A: only BTC and ETH pass A3 (no negative calendar year on notional); all A1 (realistic-capital yield) and A2 (zero breaches) fail across all 6 instruments. ETH Arm A retracts the published 9.1% yield (Bug #19). Arm B: BTC passes all 3 gates (marginal — B1 8.38% vs gate 8%, B2 77% vs gate 75%, B3 worst year +1.16%); ETH passes B1 (9.21%) only; B2 (68% positive rolls) and B3 (worst year –5.61%) fail.
 
 ---
 
