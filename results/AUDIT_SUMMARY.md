@@ -64,7 +64,7 @@ All gate verdicts are unchanged from the last committed run except Exp 4b, which
 
 ## Multiple-Testing Context
 
-42 formal gate comparisons across 11 studies. By the 1-in-20 heuristic (illustrative, not a p-value), roughly 2 false positives are expected among passing gates. 5 studies pass at least one gate; the near-miss Exp 4b is the most marginal. Study 11 (FX value) passed 2 of 11 gates (Exp 11.3 return correlation, Exp 11.5 signal rank correlation); Exp 11.4 is N/A (no break-even exists — Bug #18); standalone value and all blend gates failed.
+48 formal gate comparisons across 12 studies. By the 1-in-20 heuristic (illustrative, not a p-value), roughly 2–3 false positives are expected among passing gates. 5 studies pass at least one gate; the near-miss Exp 4b is the most marginal. Study 11 (FX value) passed 2 of 11 gates (Exp 11.3 return correlation, Exp 11.5 signal rank correlation); Exp 11.4 is N/A (no break-even exists — Bug #18); standalone value and all blend gates failed. Study 12 (crypto basis and liquidation risk): 6 new gates pre-committed (A1–A3 perp carry stress test; B1–B3 quarterly calendar basis); results pending first run.
 
 ---
 
@@ -88,5 +88,6 @@ All gate verdicts are unchanged from the last committed run except Exp 4b, which
 | `tests/test_reproducibility.py` | 14 | Study 9 byte-identical re-run, environment capture |
 
 | `tests/test_value_study.py` | 14 | Study 11 temporal truncation, REER lag, carry income, universe restriction, BIS area mapping, staleness guards |
+| `tests/test_crypto_basis.py` | 14 | Study 12 margin ratio formula, liquidation threshold, funding-treatment branching, hourly-high breach detection, sentinel-as-value guard for no-data rolls, contract calendar last-Friday, basis formula, ETH repro arithmetic, Arm B per-roll cost, hold-period cost ordering, staleness guard, price sanity, realistic-capital reserve, event-study window completeness |
 
-**Total: 72 test functions, 249 pass (pytest, last verified 2026-08-19), 5 skipped (slow integration tests requiring full re-run).**
+**Total: 86 test functions, 263 pass (pytest, last verified 2026-08-20), 5 skipped (slow integration tests requiring full re-run).**

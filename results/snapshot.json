@@ -33,6 +33,18 @@
     "gate_carry": "FAILS",
     "gate_momentum": "FAILS"
   },
+  "study12_crypto_basis": {
+    "_status": "code_committed_pending_run",
+    "_last_verified": null,
+    "_note": "Gates pre-committed 2026-08-20. Run src/crypto_basis.py to populate. Reproduction check must pass (ETH 9.1% ±0.001) before any gate is evaluated.",
+    "gates_total": 6,
+    "gate_A1_threshold": 0.08,
+    "gate_A2_threshold": 0,
+    "gate_A3_threshold": 0.0,
+    "gate_B1_threshold": 0.08,
+    "gate_B2_threshold": 0.75,
+    "gate_B3_threshold": 0.0
+  },
   "study11_fx_value": {
     "_last_verified": "2026-08-19",
     "carry_repro_sharpe": 0.406,
