@@ -11,7 +11,7 @@ Reproduced: 9.1%  tolerance ±0.1%  Status: OK
 | Gate | Description | Threshold | Arm | Achieved | Verdict |
 |------|-------------|-----------|-----|----------|---------|
 | A1 | Net yield on realistic capital | ≥ 8% | BTC Arm A | 4.89% | FAIL |
-| A2 | Zero MM breaches (ext. cash) | 0 | BTC Arm A | 90 breaches | FAIL |
+| A2 | Zero MM breaches (ext. cash) | 0 | BTC Arm A | 35 breaches | FAIL |
 | A3 | No negative calendar year | ≥ 0%/yr | BTC Arm A | 0.29% worst | PASS |
 | B1 | Net annualised basis yield | ≥ 8% | BTC Arm B | 8.38% [marginal-pass] | PASS |
 | B2 | Rolls positive | ≥ 75% | BTC Arm B | 77.27% [marginal-pass] | PASS |
@@ -31,18 +31,30 @@ Reproduced: 9.1%  tolerance ±0.1%  Status: OK
 
 **Gate A1:** 4.89% on realistic capital vs gate ≥ 8% → **FAIL**
 
-**Gate A2:** 90 maintenance-margin breaches requiring external cash → **FAIL**
-  Total external cash required: 1210.83% of notional.  Peak single event: 83.87%.
+**Gate A2:** 35 maintenance-margin breaches requiring external cash (pre-committed single-entry lifecycle) → **FAIL**
 
-**Gate A3:** worst calendar year 0.29% vs gate ≥ 0% → **PASS**
+  Three separate quantities (never conflated):
+  1. **RESERVE** (peak outstanding external cash): 83.87% of notional — this defines the additional capital required.
+  2. **Cumulative injections** (flow, not capital): 274.15% of notional — the running sum of all injection events (inflated when injections are not credited; see Bug #21).
+  3. **Breach events**: 35 separate intraday margin calls.
+
+**Gate A3:** worst calendar year 0.29% (net/realistic-capital) vs gate ≥ 0% → **PASS**
+*(A3 evaluates net/realistic-capital, not net/notional; see annual table below for net/notional breakdown.)*
 
 **Sensitivity — Case B (funding retained in margin):**
 
-  Margin breaches: 2  |  External cash required: 28.98% of notional  (vs Case A: 90 breaches, 1210.83%)
+  Margin breaches: 2  |  Cumulative injections (flow): 28.98%  (vs Case A: 35 breaches, 274.15%)
 
-**Sensitivity — monthly re-margin:**
+**Monthly re-margin lifecycle (co-equal result — post-hoc disclosure):**
 
-  Top-up events: 35  |  Total additional capital: 1421.96% of notional
+> This lifecycle was elevated to prominence after the single-entry result was known.
+> The pre-committed gate basis is single-entry. Gate A2 verdict above stands.
+> Monthly re-margin is reported here as a co-equal sensitivity with identical disclosure
+> language to Experiment 4b in the execution study.
+
+  Emergency breaches (single entry): **35**  |  Emergency breaches (monthly re-margin): **0**
+  Peak outstanding RESERVE (monthly): 0.00%  |  Cumulative injections (monthly): 0.00%
+  Planned monthly top-up cost: 0.00% over 0 months
 
 **Holding-period sweep (cost drag sensitivity):**
 
@@ -67,17 +79,21 @@ Pre-committed interpretation: gate fails at all hold periods.
 
 Note: 'naive' = no prior transfers applied; real position with daily top-ups from spot gains may fare better. See margin-path model for full account.
 
-**Annual gross yield and net on notional (Case A):**
+**Annual gross yield and net yield (Case A):**
 
-| Year | Gross yield | Cost drag | Net/notional | Negative? |
-|---|---|---|---|---|
-| 2020 | +17.24% | -0.44% | +16.80% | no |
-| 2021 | +30.61% | -0.44% | +30.17% | no |
-| 2022 | +4.16% | -0.44% | +3.72% | no |
-| 2023 | +7.87% | -0.44% | +7.43% | no |
-| 2024 | +11.96% | -0.44% | +11.52% | no |
-| 2025 | +5.13% | -0.44% | +4.69% | no |
-| 2026 | +1.12% | -0.44% | +0.68% | no |
+> **Table shows net/notional** (per unit of spot).  Gate A3 evaluates
+> net/realistic-capital (÷ 233.9%), not net/notional.
+> Worst year on realistic-capital basis: 0.29%.
+
+| Year | Gross yield | Cost drag | Net/notional | Net/realistic-cap | Negative (real-cap)? |
+|---|---|---|---|---|---|
+| 2020 | +17.24% | -0.44% | +16.80% | +7.18% | no |
+| 2021 | +30.61% | -0.44% | +30.17% | +12.90% | no |
+| 2022 | +4.16% | -0.44% | +3.72% | +1.59% | no |
+| 2023 | +7.87% | -0.44% | +7.43% | +3.18% | no |
+| 2024 | +11.96% | -0.44% | +11.52% | +4.92% | no |
+| 2025 | +5.13% | -0.44% | +4.69% | +2.00% | no |
+| 2026 | +1.12% | -0.44% | +0.68% | +0.29% | no |
 
 ### ETH
 
@@ -91,18 +107,30 @@ Note: 'naive' = no prior transfers applied; real position with daily top-ups fro
 
 **Gate A1:** 2.70% on realistic capital vs gate ≥ 8% → **FAIL**
 
-**Gate A2:** 439 maintenance-margin breaches requiring external cash → **FAIL**
-  Total external cash required: 23847.10% of notional.  Peak single event: 354.83%.
+**Gate A2:** 146 maintenance-margin breaches requiring external cash (pre-committed single-entry lifecycle) → **FAIL**
 
-**Gate A3:** worst calendar year 0.02% vs gate ≥ 0% → **PASS**
+  Three separate quantities (never conflated):
+  1. **RESERVE** (peak outstanding external cash): 354.83% of notional — this defines the additional capital required.
+  2. **Cumulative injections** (flow, not capital): 2628.74% of notional — the running sum of all injection events (inflated when injections are not credited; see Bug #21).
+  3. **Breach events**: 146 separate intraday margin calls.
+
+**Gate A3:** worst calendar year 0.02% (net/realistic-capital) vs gate ≥ 0% → **PASS**
+*(A3 evaluates net/realistic-capital, not net/notional; see annual table below for net/notional breakdown.)*
 
 **Sensitivity — Case B (funding retained in margin):**
 
-  Margin breaches: 176  |  External cash required: 9310.14% of notional  (vs Case A: 439 breaches, 23847.10%)
+  Margin breaches: 71  |  Cumulative injections (flow): 1387.25%  (vs Case A: 146 breaches, 2628.74%)
 
-**Sensitivity — monthly re-margin:**
+**Monthly re-margin lifecycle (co-equal result — post-hoc disclosure):**
 
-  Top-up events: 37  |  Total additional capital: 4576.13% of notional
+> This lifecycle was elevated to prominence after the single-entry result was known.
+> The pre-committed gate basis is single-entry. Gate A2 verdict above stands.
+> Monthly re-margin is reported here as a co-equal sensitivity with identical disclosure
+> language to Experiment 4b in the execution study.
+
+  Emergency breaches (single entry): **146**  |  Emergency breaches (monthly re-margin): **0**
+  Peak outstanding RESERVE (monthly): 0.00%  |  Cumulative injections (monthly): 0.00%
+  Planned monthly top-up cost: 0.00% over 0 months
 
 **Holding-period sweep (cost drag sensitivity):**
 
@@ -131,17 +159,21 @@ Pre-committed interpretation: gate fails at all hold periods.
 
 Note: 'naive' = no prior transfers applied; real position with daily top-ups from spot gains may fare better. See margin-path model for full account.
 
-**Annual gross yield and net on notional (Case A):**
+**Annual gross yield and net yield (Case A):**
 
-| Year | Gross yield | Cost drag | Net/notional | Negative? |
-|---|---|---|---|---|
-| 2020 | +27.49% | -0.44% | +27.05% | no |
-| 2021 | +37.54% | -0.44% | +37.10% | no |
-| 2022 | +0.79% | -0.44% | +0.35% | no |
-| 2023 | +8.26% | -0.44% | +7.82% | no |
-| 2024 | +13.00% | -0.44% | +12.56% | no |
-| 2025 | +4.93% | -0.44% | +4.49% | no |
-| 2026 | +0.56% | -0.44% | +0.12% | no |
+> **Table shows net/notional** (per unit of spot).  Gate A3 evaluates
+> net/realistic-capital (÷ 504.8%), not net/notional.
+> Worst year on realistic-capital basis: 0.02%.
+
+| Year | Gross yield | Cost drag | Net/notional | Net/realistic-cap | Negative (real-cap)? |
+|---|---|---|---|---|---|
+| 2020 | +27.49% | -0.44% | +27.05% | +5.36% | no |
+| 2021 | +37.54% | -0.44% | +37.10% | +7.35% | no |
+| 2022 | +0.79% | -0.44% | +0.35% | +0.07% | no |
+| 2023 | +8.26% | -0.44% | +7.82% | +1.55% | no |
+| 2024 | +13.00% | -0.44% | +12.56% | +2.49% | no |
+| 2025 | +4.93% | -0.44% | +4.49% | +0.89% | no |
+| 2026 | +0.56% | -0.44% | +0.12% | +0.02% | no |
 
 ### SOL
 
@@ -155,18 +187,30 @@ Note: 'naive' = no prior transfers applied; real position with daily top-ups fro
 
 **Gate A1:** -0.04% on realistic capital vs gate ≥ 8% → **FAIL**
 
-**Gate A2:** 559 maintenance-margin breaches requiring external cash → **FAIL**
-  Total external cash required: 78665.89% of notional.  Peak single event: 624.68%.
+**Gate A2:** 160 maintenance-margin breaches requiring external cash (pre-committed single-entry lifecycle) → **FAIL**
 
-**Gate A3:** worst calendar year -4.96% vs gate ≥ 0% → **FAIL**
+  Three separate quantities (never conflated):
+  1. **RESERVE** (peak outstanding external cash): 624.68% of notional — this defines the additional capital required.
+  2. **Cumulative injections** (flow, not capital): 6027.74% of notional — the running sum of all injection events (inflated when injections are not credited; see Bug #21).
+  3. **Breach events**: 160 separate intraday margin calls.
+
+**Gate A3:** worst calendar year -4.96% (net/realistic-capital) vs gate ≥ 0% → **FAIL**
+*(A3 evaluates net/realistic-capital, not net/notional; see annual table below for net/notional breakdown.)*
 
 **Sensitivity — Case B (funding retained in margin):**
 
-  Margin breaches: 493  |  External cash required: 69618.09% of notional  (vs Case A: 559 breaches, 78665.89%)
+  Margin breaches: 142  |  Cumulative injections (flow): 5600.77%  (vs Case A: 160 breaches, 6027.74%)
 
-**Sensitivity — monthly re-margin:**
+**Monthly re-margin lifecycle (co-equal result — post-hoc disclosure):**
 
-  Top-up events: 29  |  Total additional capital: 6542.17% of notional
+> This lifecycle was elevated to prominence after the single-entry result was known.
+> The pre-committed gate basis is single-entry. Gate A2 verdict above stands.
+> Monthly re-margin is reported here as a co-equal sensitivity with identical disclosure
+> language to Experiment 4b in the execution study.
+
+  Emergency breaches (single entry): **160**  |  Emergency breaches (monthly re-margin): **0**
+  Peak outstanding RESERVE (monthly): 0.00%  |  Cumulative injections (monthly): 0.00%
+  Planned monthly top-up cost: 0.00% over 0 months
 
 **Holding-period sweep (cost drag sensitivity):**
 
@@ -179,17 +223,21 @@ Note: 'naive' = no prior transfers applied; real position with daily top-ups fro
 
 Pre-committed interpretation: gate fails at all hold periods.
 
-**Annual gross yield and net on notional (Case A):**
+**Annual gross yield and net yield (Case A):**
 
-| Year | Gross yield | Cost drag | Net/notional | Negative? |
-|---|---|---|---|---|
-| 2020 | -3.75% | -0.44% | -4.19% ! | YES |
-| 2021 | +28.59% | -0.44% | +28.15% | no |
-| 2022 | -38.00% | -0.44% | -38.44% ! | YES |
-| 2023 | +1.30% | -0.44% | +0.86% | no |
-| 2024 | +13.66% | -0.44% | +13.22% | no |
-| 2025 | +0.35% | -0.44% | -0.09% ! | YES |
-| 2026 | -1.51% | -0.44% | -1.95% ! | YES |
+> **Table shows net/notional** (per unit of spot).  Gate A3 evaluates
+> net/realistic-capital (÷ 774.7%), not net/notional.
+> Worst year on realistic-capital basis: -4.96%.
+
+| Year | Gross yield | Cost drag | Net/notional | Net/realistic-cap | Negative (real-cap)? |
+|---|---|---|---|---|---|
+| 2020 | -3.75% | -0.44% | -4.19% | -0.54% ! | YES |
+| 2021 | +28.59% | -0.44% | +28.15% | +3.63% | no |
+| 2022 | -38.00% | -0.44% | -38.44% | -4.96% ! | YES |
+| 2023 | +1.30% | -0.44% | +0.86% | +0.11% | no |
+| 2024 | +13.66% | -0.44% | +13.22% | +1.71% | no |
+| 2025 | +0.35% | -0.44% | -0.09% | -0.01% ! | YES |
+| 2026 | -1.51% | -0.44% | -1.95% | -0.25% ! | YES |
 
 ### BNB
 
@@ -203,18 +251,30 @@ Pre-committed interpretation: gate fails at all hold periods.
 
 **Gate A1:** -0.06% on realistic capital vs gate ≥ 8% → **FAIL**
 
-**Gate A2:** 399 maintenance-margin breaches requiring external cash → **FAIL**
-  Total external cash required: 46169.56% of notional.  Peak single event: 793.61%.
+**Gate A2:** 100 maintenance-margin breaches requiring external cash (pre-committed single-entry lifecycle) → **FAIL**
 
-**Gate A3:** worst calendar year -1.38% vs gate ≥ 0% → **FAIL**
+  Three separate quantities (never conflated):
+  1. **RESERVE** (peak outstanding external cash): 793.61% of notional — this defines the additional capital required.
+  2. **Cumulative injections** (flow, not capital): 3514.41% of notional — the running sum of all injection events (inflated when injections are not credited; see Bug #21).
+  3. **Breach events**: 100 separate intraday margin calls.
+
+**Gate A3:** worst calendar year -1.38% (net/realistic-capital) vs gate ≥ 0% → **FAIL**
+*(A3 evaluates net/realistic-capital, not net/notional; see annual table below for net/notional breakdown.)*
 
 **Sensitivity — Case B (funding retained in margin):**
 
-  Margin breaches: 356  |  External cash required: 40821.86% of notional  (vs Case A: 399 breaches, 46169.56%)
+  Margin breaches: 86  |  Cumulative injections (flow): 3252.13%  (vs Case A: 100 breaches, 3514.41%)
 
-**Sensitivity — monthly re-margin:**
+**Monthly re-margin lifecycle (co-equal result — post-hoc disclosure):**
 
-  Top-up events: 35  |  Total additional capital: 5078.39% of notional
+> This lifecycle was elevated to prominence after the single-entry result was known.
+> The pre-committed gate basis is single-entry. Gate A2 verdict above stands.
+> Monthly re-margin is reported here as a co-equal sensitivity with identical disclosure
+> language to Experiment 4b in the execution study.
+
+  Emergency breaches (single entry): **100**  |  Emergency breaches (monthly re-margin): **3**
+  Peak outstanding RESERVE (monthly): 495.54%  |  Cumulative injections (monthly): 495.54%
+  Planned monthly top-up cost: 0.00% over 0 months
 
 **Holding-period sweep (cost drag sensitivity):**
 
@@ -227,17 +287,21 @@ Pre-committed interpretation: gate fails at all hold periods.
 
 Pre-committed interpretation: gate fails at all hold periods.
 
-**Annual gross yield and net on notional (Case A):**
+**Annual gross yield and net yield (Case A):**
 
-| Year | Gross yield | Cost drag | Net/notional | Negative? |
-|---|---|---|---|---|
-| 2020 | +2.26% | -0.44% | +1.82% | no |
-| 2021 | +21.72% | -0.44% | +21.28% | no |
-| 2022 | -12.62% | -0.44% | -13.06% ! | YES |
-| 2023 | -8.35% | -0.44% | -8.79% ! | YES |
-| 2024 | -3.33% | -0.44% | -3.77% ! | YES |
-| 2025 | -2.08% | -0.44% | -2.52% ! | YES |
-| 2026 | +1.40% | -0.44% | +0.96% | no |
+> **Table shows net/notional** (per unit of spot).  Gate A3 evaluates
+> net/realistic-capital (÷ 943.6%), not net/notional.
+> Worst year on realistic-capital basis: -1.38%.
+
+| Year | Gross yield | Cost drag | Net/notional | Net/realistic-cap | Negative (real-cap)? |
+|---|---|---|---|---|---|
+| 2020 | +2.26% | -0.44% | +1.82% | +0.19% | no |
+| 2021 | +21.72% | -0.44% | +21.28% | +2.25% | no |
+| 2022 | -12.62% | -0.44% | -13.06% | -1.38% ! | YES |
+| 2023 | -8.35% | -0.44% | -8.79% | -0.93% ! | YES |
+| 2024 | -3.33% | -0.44% | -3.77% | -0.40% ! | YES |
+| 2025 | -2.08% | -0.44% | -2.52% | -0.27% ! | YES |
+| 2026 | +1.40% | -0.44% | +0.96% | +0.10% | no |
 
 ### XRP
 
@@ -251,18 +315,30 @@ Pre-committed interpretation: gate fails at all hold periods.
 
 **Gate A1:** 3.53% on realistic capital vs gate ≥ 8% → **FAIL**
 
-**Gate A2:** 111 maintenance-margin breaches requiring external cash → **FAIL**
-  Total external cash required: 6973.23% of notional.  Peak single event: 258.06%.
+**Gate A2:** 35 maintenance-margin breaches requiring external cash (pre-committed single-entry lifecycle) → **FAIL**
 
-**Gate A3:** worst calendar year -0.34% vs gate ≥ 0% → **FAIL**
+  Three separate quantities (never conflated):
+  1. **RESERVE** (peak outstanding external cash): 258.06% of notional — this defines the additional capital required.
+  2. **Cumulative injections** (flow, not capital): 718.86% of notional — the running sum of all injection events (inflated when injections are not credited; see Bug #21).
+  3. **Breach events**: 35 separate intraday margin calls.
+
+**Gate A3:** worst calendar year -0.34% (net/realistic-capital) vs gate ≥ 0% → **FAIL**
+*(A3 evaluates net/realistic-capital, not net/notional; see annual table below for net/notional breakdown.)*
 
 **Sensitivity — Case B (funding retained in margin):**
 
-  Margin breaches: 41  |  External cash required: 2450.14% of notional  (vs Case A: 111 breaches, 6973.23%)
+  Margin breaches: 19  |  Cumulative injections (flow): 415.38%  (vs Case A: 35 breaches, 718.86%)
 
-**Sensitivity — monthly re-margin:**
+**Monthly re-margin lifecycle (co-equal result — post-hoc disclosure):**
 
-  Top-up events: 30  |  Total additional capital: 1460.20% of notional
+> This lifecycle was elevated to prominence after the single-entry result was known.
+> The pre-committed gate basis is single-entry. Gate A2 verdict above stands.
+> Monthly re-margin is reported here as a co-equal sensitivity with identical disclosure
+> language to Experiment 4b in the execution study.
+
+  Emergency breaches (single entry): **35**  |  Emergency breaches (monthly re-margin): **0**
+  Peak outstanding RESERVE (monthly): 0.00%  |  Cumulative injections (monthly): 0.00%
+  Planned monthly top-up cost: 0.00% over 0 months
 
 **Holding-period sweep (cost drag sensitivity):**
 
@@ -275,17 +351,21 @@ Pre-committed interpretation: gate fails at all hold periods.
 
 Pre-committed interpretation: gate fails at all hold periods.
 
-**Annual gross yield and net on notional (Case A):**
+**Annual gross yield and net yield (Case A):**
 
-| Year | Gross yield | Cost drag | Net/notional | Negative? |
-|---|---|---|---|---|
-| 2020 | +24.30% | -0.44% | +23.86% | no |
-| 2021 | +48.14% | -0.44% | +47.70% | no |
-| 2022 | +0.01% | -0.44% | -0.43% ! | YES |
-| 2023 | +8.20% | -0.44% | +7.76% | no |
-| 2024 | +14.23% | -0.44% | +13.79% | no |
-| 2025 | +3.53% | -0.44% | +3.09% | no |
-| 2026 | -0.93% | -0.44% | -1.37% ! | YES |
+> **Table shows net/notional** (per unit of spot).  Gate A3 evaluates
+> net/realistic-capital (÷ 408.1%), not net/notional.
+> Worst year on realistic-capital basis: -0.34%.
+
+| Year | Gross yield | Cost drag | Net/notional | Net/realistic-cap | Negative (real-cap)? |
+|---|---|---|---|---|---|
+| 2020 | +24.30% | -0.44% | +23.86% | +5.85% | no |
+| 2021 | +48.14% | -0.44% | +47.70% | +11.69% | no |
+| 2022 | +0.01% | -0.44% | -0.43% | -0.10% ! | YES |
+| 2023 | +8.20% | -0.44% | +7.76% | +1.90% | no |
+| 2024 | +14.23% | -0.44% | +13.79% | +3.38% | no |
+| 2025 | +3.53% | -0.44% | +3.09% | +0.76% | no |
+| 2026 | -0.93% | -0.44% | -1.37% | -0.34% ! | YES |
 
 ### AVAX
 
@@ -299,18 +379,30 @@ Pre-committed interpretation: gate fails at all hold periods.
 
 **Gate A1:** 0.94% on realistic capital vs gate ≥ 8% → **FAIL**
 
-**Gate A2:** 334 maintenance-margin breaches requiring external cash → **FAIL**
-  Total external cash required: 33811.91% of notional.  Peak single event: 537.69%.
+**Gate A2:** 105 maintenance-margin breaches requiring external cash (pre-committed single-entry lifecycle) → **FAIL**
 
-**Gate A3:** worst calendar year -0.82% vs gate ≥ 0% → **FAIL**
+  Three separate quantities (never conflated):
+  1. **RESERVE** (peak outstanding external cash): 537.69% of notional — this defines the additional capital required.
+  2. **Cumulative injections** (flow, not capital): 2769.32% of notional — the running sum of all injection events (inflated when injections are not credited; see Bug #21).
+  3. **Breach events**: 105 separate intraday margin calls.
+
+**Gate A3:** worst calendar year -0.82% (net/realistic-capital) vs gate ≥ 0% → **FAIL**
+*(A3 evaluates net/realistic-capital, not net/notional; see annual table below for net/notional breakdown.)*
 
 **Sensitivity — Case B (funding retained in margin):**
 
-  Margin breaches: 282  |  External cash required: 28624.65% of notional  (vs Case A: 334 breaches, 33811.91%)
+  Margin breaches: 92  |  Cumulative injections (flow): 2442.79%  (vs Case A: 105 breaches, 2769.32%)
 
-**Sensitivity — monthly re-margin:**
+**Monthly re-margin lifecycle (co-equal result — post-hoc disclosure):**
 
-  Top-up events: 23  |  Total additional capital: 2707.50% of notional
+> This lifecycle was elevated to prominence after the single-entry result was known.
+> The pre-committed gate basis is single-entry. Gate A2 verdict above stands.
+> Monthly re-margin is reported here as a co-equal sensitivity with identical disclosure
+> language to Experiment 4b in the execution study.
+
+  Emergency breaches (single entry): **105**  |  Emergency breaches (monthly re-margin): **6**
+  Peak outstanding RESERVE (monthly): 309.66%  |  Cumulative injections (monthly): 312.55%
+  Planned monthly top-up cost: 0.00% over 0 months
 
 **Holding-period sweep (cost drag sensitivity):**
 
@@ -323,17 +415,45 @@ Pre-committed interpretation: gate fails at all hold periods.
 
 Pre-committed interpretation: gate fails at all hold periods.
 
-**Annual gross yield and net on notional (Case A):**
+**Annual gross yield and net yield (Case A):**
 
-| Year | Gross yield | Cost drag | Net/notional | Negative? |
-|---|---|---|---|---|
-| 2020 | -3.48% | -0.44% | -3.92% ! | YES |
-| 2021 | +31.05% | -0.44% | +30.61% | no |
-| 2022 | -5.18% | -0.44% | -5.62% ! | YES |
-| 2023 | +7.45% | -0.44% | +7.01% | no |
-| 2024 | +10.56% | -0.44% | +10.12% | no |
-| 2025 | +0.11% | -0.44% | -0.33% ! | YES |
-| 2026 | -0.09% | -0.44% | -0.53% ! | YES |
+> **Table shows net/notional** (per unit of spot).  Gate A3 evaluates
+> net/realistic-capital (÷ 687.7%), not net/notional.
+> Worst year on realistic-capital basis: -0.82%.
+
+| Year | Gross yield | Cost drag | Net/notional | Net/realistic-cap | Negative (real-cap)? |
+|---|---|---|---|---|---|
+| 2020 | -3.48% | -0.44% | -3.92% | -0.57% ! | YES |
+| 2021 | +31.05% | -0.44% | +30.61% | +4.45% | no |
+| 2022 | -5.18% | -0.44% | -5.62% | -0.82% ! | YES |
+| 2023 | +7.45% | -0.44% | +7.01% | +1.02% | no |
+| 2024 | +10.56% | -0.44% | +10.12% | +1.47% | no |
+| 2025 | +0.11% | -0.44% | -0.33% | -0.05% ! | YES |
+| 2026 | -0.09% | -0.44% | -0.53% | -0.08% ! | YES |
+
+## Structural finding: vanishing intraday buffer
+
+Initial margin is fixed in **entry-price terms** while notional grows with spot price.
+The unprotected intraday buffer (margin headroom before liquidation) is approximately:
+
+```
+Intraday buffer ≈ PERP_MARGIN × P0 / Pt_current
+```
+
+At entry (Pt = P0): buffer = PERP_MARGIN (50% of initial notional).  
+After a 20× price move (Pt = 20 × P0): buffer ≈ 50% / 20 = 2.5% of *current* notional.  
+Any intraday adverse move beyond 2.5% from the prior close triggers a margin call before
+the daily spot-gain transfer can land.
+
+**Why this matters:** The delta-neutral position is economically hedged at all times — long spot
+exactly offsets short perp.  But the hedge lives in the *spot wallet*, while the margin call
+lands in the *futures wallet*.  Spot gains are only transferred daily (at close), so the futures
+wallet is unprotected against intraday moves larger than the residual buffer.  The strategy is
+delta-neutral in P&L terms yet margin-fragile in settlement terms.
+
+**Operational implication:** Portfolio-margin arrangements (where spot and perp share a common
+equity pool) or periodic position re-entry (e.g. monthly re-margin) mitigate this structural
+property.  Neither is available in the pre-committed single-entry lifecycle.
 
 ## Arm B — Quarterly calendar basis
 
@@ -349,11 +469,16 @@ Comparison with Arm A is on matched 150% capital base.
 - Worst calendar year: 1.16%
 - Margin liquidation events (naive — no prior transfers): 6
 
-**Gate B1:** 8.38% vs gate ≥ 8% → **PASS**
+**Gate B1:** 8.38% [marginal-pass] vs gate ≥ 8% → **PASS**
 
-**Gate B2:** 77.27% positive rolls vs gate ≥ 75% → **PASS**
+**Gate B2:** 77.27% [marginal-pass] positive rolls vs gate ≥ 75% → **PASS**
 
-**Gate B3:** worst year 1.16% vs gate ≥ 0% → **PASS**
+**Gate B3:** worst year 1.16% [marginal-pass] vs gate ≥ 0% → **PASS**
+
+
+> **Sample limitation:** 22 rolls, sample starts Q3 2020; no March 2020 data
+> (first two contracts returned no data and were skipped). **This is the most
+> marginal pass in the pipeline and should not be treated as deployable on this sample.**
 
 **Roll-by-roll detail:**
 
@@ -450,22 +575,22 @@ Comparison with Arm A is on matched 150% capital base.
 | Gate | Threshold | Result | Verdict |
 |---|---|---|---|
 | A1 (BTC) | ≥ 8% realistic capital | 4.89% | FAIL |
-| A2 (BTC) | 0 breaches | 90 | FAIL |
+| A2 (BTC) | 0 breaches | 35 | FAIL |
 | A3 (BTC) | ≥ 0%/yr | 0.29% | PASS |
 | A1 (ETH) | ≥ 8% realistic capital | 2.70% | FAIL |
-| A2 (ETH) | 0 breaches | 439 | FAIL |
+| A2 (ETH) | 0 breaches | 146 | FAIL |
 | A3 (ETH) | ≥ 0%/yr | 0.02% | PASS |
 | A1 (SOL) | ≥ 8% realistic capital | -0.04% | FAIL |
-| A2 (SOL) | 0 breaches | 559 | FAIL |
+| A2 (SOL) | 0 breaches | 160 | FAIL |
 | A3 (SOL) | ≥ 0%/yr | -4.96% | FAIL |
 | A1 (BNB) | ≥ 8% realistic capital | -0.06% | FAIL |
-| A2 (BNB) | 0 breaches | 399 | FAIL |
+| A2 (BNB) | 0 breaches | 100 | FAIL |
 | A3 (BNB) | ≥ 0%/yr | -1.38% | FAIL |
 | A1 (XRP) | ≥ 8% realistic capital | 3.53% | FAIL |
-| A2 (XRP) | 0 breaches | 111 | FAIL |
+| A2 (XRP) | 0 breaches | 35 | FAIL |
 | A3 (XRP) | ≥ 0%/yr | -0.34% | FAIL |
 | A1 (AVAX) | ≥ 8% realistic capital | 0.94% | FAIL |
-| A2 (AVAX) | 0 breaches | 334 | FAIL |
+| A2 (AVAX) | 0 breaches | 105 | FAIL |
 | A3 (AVAX) | ≥ 0%/yr | -0.82% | FAIL |
 | B1 (BTC) | ≥ 8% | 8.38% | PASS |
 | B2 (BTC) | ≥ 75% | 77.27% | PASS |
@@ -482,5 +607,5 @@ Comparison with Arm A is on matched 150% capital base.
 4. **Margin top-ups assumed available and timely.** Real margin calls arrive during the market conditions when moving capital is hardest. The daily-close transfer model understates execution difficulty relative to real-time liquidation.
 5. **Intraday resolution limit.** Hourly OHLCV highs are used for the breach check. Sub-hourly spikes that resolve within a candle are not captured.
 6. **Arm B data starts ~2020-09 for UM quarterly contracts.** The March 2020 stress event is absent from the Arm B sample — it was not available, not avoided.
-7. **Realistic-capital RESERVE is backward-looking.** It equals the historical peak single-event margin shortfall, not a forward-looking risk budget. The yield on realistic capital is therefore optimistic; the 2× RESERVE figure is less so.
+7. **Realistic-capital RESERVE is backward-looking.** It equals the historical peak outstanding external-cash balance (peak running balance of injected-but-not-yet-recovered external capital), not a forward-looking risk budget. The yield on realistic capital is therefore optimistic; the 2× RESERVE figure is less so.
 

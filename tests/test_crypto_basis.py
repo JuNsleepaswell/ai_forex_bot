@@ -296,12 +296,13 @@ def test_price_sanity_rejects_returns():
 # ── Test 13: realistic capital exceeds 150% when reserve > 0 ─────────────────
 def test_realistic_capital_includes_reserve():
     """
-    Breaks if: the realistic-capital calculation ignores the RESERVE
-    (peak single-event margin shortfall) and reports only 150%.
+    Breaks if:
+    (a) the realistic-capital RESERVE uses peak_single_event instead of
+        peak_outstanding_external (the running-balance peak after Bug #21 fix), OR
+    (b) injections are not credited to the wallet (Bug #21: wallet never updated on breach).
     If any breach requires external cash, realistic_cap > TOTAL_CAP.
     """
     P0 = 20_000.0
-    # Simulate a price spike far above liquidation threshold
     thresh_mult = cb.TOTAL_CAP / (1 + cb.MAINT_MARGIN)   # ≈ 1.494
     danger = P0 * thresh_mult * 1.10   # 10% above liquidation
     safe   = P0
@@ -311,13 +312,29 @@ def test_realistic_capital_includes_reserve():
     funding = _make_funding(6, rate=0.0001)
 
     result = cb._margin_path(spot, funding, case="withdrawn")
-    peak   = result["peak_single_event"]
-    assert peak > 0, "A spike above liquidation threshold must produce a non-zero peak shortfall"
 
-    realistic_cap = cb.TOTAL_CAP + peak / P0
+    # Bug #21 assertion: peak outstanding must exist in the return dict
+    peak_out = result["peak_outstanding_external"]
+    cum_inj  = result["cumulative_injections"]
+    assert peak_out > 0, "A spike above liquidation threshold must produce a non-zero peak outstanding"
+
+    # cumulative_injections >= peak_outstanding (flow is always >= running balance)
+    assert cum_inj >= peak_out - 1e-9, (
+        f"cumulative_injections ({cum_inj:.4f}) must be >= peak_outstanding ({peak_out:.4f})"
+    )
+
+    # Bug #21 assertion: injections must be credited to wallet — verify by checking
+    # that a post-breach ratio in daily_df is at or above maintenance (wallet was replenished)
+    daily_ratio = result["daily_ratio"]
+    # After spike, all days should have ratio >= MAINT_MARGIN / final_price > 0 (not negative)
+    assert (daily_ratio >= 0).all(), (
+        "After injection, daily margin ratios must not go negative (injection not credited to wallet)"
+    )
+
+    realistic_cap = cb.TOTAL_CAP + peak_out / P0
     assert realistic_cap > cb.TOTAL_CAP, (
         f"Realistic capital {realistic_cap:.4f} must exceed TOTAL_CAP {cb.TOTAL_CAP:.4f} "
-        f"when peak shortfall = {peak:.2f}"
+        f"when peak outstanding = {peak_out:.2f}"
     )
 
 

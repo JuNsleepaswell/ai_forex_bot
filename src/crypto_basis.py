@@ -426,6 +426,7 @@ def _margin_path(
     spot_hourly: pd.DataFrame,
     funding_8h: pd.Series,
     case: str = "withdrawn",
+    lifecycle: str = "single_entry",
 ) -> dict:
     """
     Simulate the perp-margin path for the short-perp leg.
@@ -435,123 +436,158 @@ def _margin_path(
     spot_hourly : DataFrame with 'high', 'close' at UTC hourly frequency.
     funding_8h  : Series of 8h funding rates (positive = short perp receives).
     case        : 'withdrawn' (base) or 'retained' (sensitivity).
+    lifecycle   : 'single_entry' (pre-committed base) or 'monthly_remargin' (sensitivity).
+                  Under monthly_remargin, at the start of each calendar month the short-perp
+                  position is re-opened at current price: wallet is topped up to
+                  PERP_MARGIN * current_price (planned capital, not emergency injection),
+                  and the reference price P0 resets.  Emergency injections within the month
+                  are still tracked as external_outstanding.
 
     Returns
     -------
     dict with keys:
-        breach_events          : DataFrame[date, Pt_high, margin_ratio, external_cash_needed]
-        total_external_cash    : float  total USDT required from external sources
-        peak_single_event      : float  largest single external-cash requirement
-        daily_ratio            : Series day-end margin ratios
-        cumulative_funding_out : float  total funding received (and withdrawn) Case A
-        year_df                : DataFrame per-year yield on notional / realistic capital
+        breach_events            : DataFrame per-breach, with external_cash column
+                                   (injection credited to wallet at each breach — Bug #21 fix)
+        peak_outstanding_external: float  peak running balance of outstanding external cash
+                                   (RESERVE: rises on injection, falls as position recovers)
+        cumulative_injections    : float  total USDT injected (flow; NOT a capital figure)
+        peak_single_injection    : float  largest single injection event
+        planned_remargin_cost    : float  monthly_remargin lifecycle only — total planned top-ups
+        n_planned_remargins      : int    monthly_remargin lifecycle only — number of top-up events
+        daily_ratio              : Series day-end margin ratios
+        cumulative_funding_out   : float  total funding received (and withdrawn) Case A
+        year_df                  : DataFrame per-year yield on notional
+        P0                       : float  entry price (initial)
     """
     spot_hourly = spot_hourly.copy()
     spot_hourly = spot_hourly.sort_index()
-    # Align spot and funding; use spot sample range
     t0 = spot_hourly.index[0]
-    P0 = float(spot_hourly["close"].iloc[0])   # entry price
+    P0_initial = float(spot_hourly["close"].iloc[0])
 
-    # ── Build daily-close series ──
-    spot_daily_close = (
-        spot_hourly["close"]
-        .resample("D")
-        .last()
-        .dropna()
-    )
-    spot_daily_high = (
-        spot_hourly["high"]
-        .resample("D")
-        .max()
-        .dropna()
-    )
-
-    # ── Align funding to the same date range ──
+    spot_daily_close = spot_hourly["close"].resample("D").last().dropna()
+    spot_daily_high  = spot_hourly["high"].resample("D").max().dropna()
     funding = funding_8h.loc[t0:].copy()
 
-    # ── Simulation ──────────────────────────────────────────────────────────
-    # Margin wallet balance (USDT per unit notional, at entry = PERP_MARGIN * P0)
-    wallet = PERP_MARGIN * P0
-    cumulative_transfers = 0.0          # cumulative spot-gain transfers executed
-    cumulative_funding   = 0.0          # total funding received
+    # ── Simulation state ─────────────────────────────────────────────────────
+    current_P0         = P0_initial
+    wallet             = PERP_MARGIN * current_P0
+    cumulative_transfers = 0.0
+    cumulative_funding   = 0.0
+    transfer_applied_yesterday = 0.0
 
-    breach_records:  list[dict] = []
-    daily_records:   list[dict] = []
-    transfer_applied_yesterday = 0.0   # transfer from previous day's spot close
+    # External-cash tracking (Bug #21 fix):
+    # Injections are credited to the wallet immediately; the outstanding balance
+    # decreases when the position recovers enough margin to return the cash.
+    external_outstanding  = 0.0   # running balance of injected-but-not-yet-recovered
+    total_injected        = 0.0   # cumulative injections (flow; label as such in reports)
+    peak_outstanding      = 0.0   # max of external_outstanding at any point in time
+    peak_single_injection = 0.0   # largest single injection amount
+
+    # Monthly re-margin tracking
+    planned_remargin_cost = 0.0
+    n_planned_remargins   = 0
+    prev_month_key: tuple | None = None
+
+    breach_records: list[dict] = []
+    daily_records:  list[dict] = []
 
     days = sorted(spot_daily_close.index)
 
     for day in days:
-        # At start of this day: apply the transfer computed at end of YESTERDAY
-        wallet += transfer_applied_yesterday
-
-        day_str = str(day.date()) if hasattr(day, "date") else str(day)[:10]
-
-        # Collect funding payments during this day (retained or withdrawn)
-        day_funding = float(funding.loc[str(day_str):str(day_str)].sum()) if str(day_str) in str(funding.index) else 0.0
-        # More precise: select funding in [day, day+1)
+        day_ts  = pd.Timestamp(day) if not isinstance(day, pd.Timestamp) else day
+        day_str = str(day_ts.date())
         day_start = pd.Timestamp(day_str, tz="UTC")
         day_end   = day_start + pd.Timedelta(days=1)
-        day_funding_vals = funding.loc[
-            (funding.index >= day_start) & (funding.index < day_end)
-        ]
-        day_funding_total = float(day_funding_vals.sum()) if len(day_funding_vals) > 0 else 0.0
+        month_key = (day_ts.year, day_ts.month)
 
+        # Monthly re-margin: at the start of a new calendar month, reset position
+        if lifecycle == "monthly_remargin" and prev_month_key is not None and month_key != prev_month_key:
+            Pt_rem = float(spot_daily_close.iloc[
+                spot_daily_close.index.get_indexer([day_start], method="nearest")[0]
+            ]) if len(spot_daily_close) > 0 else current_P0
+            top_up = max(0.0, PERP_MARGIN * Pt_rem - wallet)
+            wallet      += top_up           # planned capital, not emergency injection
+            current_P0   = Pt_rem
+            cumulative_transfers      = 0.0  # reset spot-gain tracking for new P0
+            transfer_applied_yesterday = 0.0
+            planned_remargin_cost += top_up
+            if top_up > 0:
+                n_planned_remargins += 1
+
+        prev_month_key = month_key
+
+        # Apply yesterday's spot-gain transfer
+        wallet += transfer_applied_yesterday
+
+        # Funding
+        day_funding_vals = funding.loc[(funding.index >= day_start) & (funding.index < day_end)]
+        day_funding_total = float(day_funding_vals.sum()) if len(day_funding_vals) > 0 else 0.0
         if case == "retained":
-            wallet += day_funding_total * P0   # funding accrues in USDT at entry price equiv.
+            wallet += day_funding_total * current_P0
         cumulative_funding += day_funding_total
 
-        # Check hourly highs during this day for margin breaches
-        day_hours = spot_hourly.loc[
-            (spot_hourly.index >= day_start) & (spot_hourly.index < day_end)
-        ]
+        # ── Hourly breach check ────────────────────────────────────────────
+        day_hours = spot_hourly.loc[(spot_hourly.index >= day_start) & (spot_hourly.index < day_end)]
         for hour_ts, row in day_hours.iterrows():
-            Pt = float(row["high"])
-            # Margin ratio: Binance formula against current notional
-            equity          = wallet + (P0 - Pt)   # wallet + unrealised PnL
-            margin_ratio    = equity / Pt           # = TOTAL_CAP * P0 / Pt - 1 approximately
+            Pt              = float(row["high"])
+            equity          = wallet + (current_P0 - Pt)
+            margin_ratio    = equity / Pt if Pt > 0 else 0.0
             maintenance_req = MAINT_MARGIN * Pt
+
             if equity < maintenance_req:
-                # Breach: compute how much external cash needed
-                # Available spot gain (from previous day's close) was already applied as wallet top-up;
-                # no further same-day transfer available (daily-close-only rule).
-                needed_to_restore = maintenance_req - equity + 0.001 * Pt   # restore to MM + 0.1% buffer
-                external_cash = max(0.0, needed_to_restore)
+                needed = maintenance_req - equity + 0.001 * Pt   # restore to MM + 0.1% buffer
+                injection = max(0.0, needed)
+                # Credit injection to wallet (Bug #21 fix — previously unrecorded)
+                wallet               += injection
+                external_outstanding += injection
+                total_injected       += injection
+                peak_outstanding      = max(peak_outstanding, external_outstanding)
+                peak_single_injection = max(peak_single_injection, injection)
                 breach_records.append({
-                    "date":             day_start,
-                    "hour":             hour_ts,
-                    "Pt_high":          Pt,
-                    "equity":           equity,
-                    "margin_ratio":     margin_ratio,
-                    "external_cash":    external_cash,
-                    "case":             case,
+                    "date":          day_start,
+                    "hour":          hour_ts,
+                    "Pt_high":       Pt,
+                    "equity_before": equity,
+                    "margin_ratio":  margin_ratio,
+                    "external_cash": injection,
+                    "case":          case,
                 })
 
-        # End-of-day: compute available transfer from TODAY's spot close for use TOMORROW
-        Pt_close  = float(spot_daily_close.get(day, P0))
-        spot_gain = max(0.0, Pt_close - P0)
+        # ── End-of-day ────────────────────────────────────────────────────
+        Pt_close  = float(spot_daily_close.get(day, current_P0))
+        spot_gain = max(0.0, Pt_close - current_P0)
         new_transfer = max(0.0, spot_gain - cumulative_transfers)
         transfer_applied_yesterday = new_transfer
         cumulative_transfers += new_transfer
 
-        # Day-end margin ratio (using close price)
-        equity_close   = wallet + (P0 - Pt_close)
+        equity_close   = wallet + (current_P0 - Pt_close)
+        maintenance_close = MAINT_MARGIN * Pt_close
         ratio_close    = equity_close / Pt_close if Pt_close > 0 else 0.0
+
+        # Recover external cash that is no longer needed:
+        # if the position is now healthy enough, return the surplus back to the operator.
+        if external_outstanding > 0 and equity_close > maintenance_close + 0.001 * Pt_close:
+            recoverable = min(
+                external_outstanding,
+                max(0.0, equity_close - maintenance_close - 0.001 * Pt_close),
+            )
+            wallet               -= recoverable
+            external_outstanding -= recoverable
+
+        peak_outstanding = max(peak_outstanding, external_outstanding)
+
         daily_records.append({
-            "date":          day_start,
-            "Pt_close":      Pt_close,
-            "wallet":        wallet,
-            "equity":        equity_close,
-            "margin_ratio":  ratio_close,
-            "cum_transfers": cumulative_transfers,
+            "date":                 day_start,
+            "Pt_close":             Pt_close,
+            "wallet":               wallet,
+            "equity":               equity_close,
+            "margin_ratio":         ratio_close,
+            "cum_transfers":        cumulative_transfers,
+            "external_outstanding": external_outstanding,
         })
 
     breach_df = pd.DataFrame(breach_records)
     daily_df  = pd.DataFrame(daily_records).set_index("date") if daily_records else pd.DataFrame()
-
-    total_external = float(breach_df["external_cash"].sum()) if not breach_df.empty else 0.0
-    peak_event     = float(breach_df["external_cash"].max()) if not breach_df.empty else 0.0
-
     daily_ratio = daily_df["margin_ratio"] if not daily_df.empty else pd.Series(dtype=float)
 
     # ── Per-year net yield ──────────────────────────────────────────────────
@@ -570,13 +606,16 @@ def _margin_path(
     year_df = pd.DataFrame(year_records).set_index("year") if year_records else pd.DataFrame()
 
     return {
-        "breach_events":          breach_df,
-        "total_external_cash":    total_external,
-        "peak_single_event":      peak_event,
-        "daily_ratio":            daily_ratio,
-        "cumulative_funding_out": cumulative_funding if case == "withdrawn" else 0.0,
-        "year_df":                year_df,
-        "P0":                     P0,
+        "breach_events":             breach_df,
+        "peak_outstanding_external": peak_outstanding,    # RESERVE: peak running balance
+        "cumulative_injections":     total_injected,      # flow: total injected (label as such)
+        "peak_single_injection":     peak_single_injection,
+        "planned_remargin_cost":     planned_remargin_cost,
+        "n_planned_remargins":       n_planned_remargins,
+        "daily_ratio":               daily_ratio,
+        "cumulative_funding_out":    cumulative_funding if case == "withdrawn" else 0.0,
+        "year_df":                   year_df,
+        "P0":                        P0_initial,
     }
 
 # ── Arm A — monthly re-margin sensitivity ────────────────────────────────────
@@ -926,8 +965,8 @@ def _write_findings(
         if not ca:
             continue
 
-        # Realistic capital = TOTAL_CAP + RESERVE (peak single event)
-        reserve         = ca.get("peak_single_event", 0.0)
+        # Realistic capital = TOTAL_CAP + RESERVE (peak outstanding external cash, Bug #21 fix)
+        reserve         = ca.get("peak_outstanding_external", 0.0)
         realistic_cap   = TOTAL_CAP + reserve / ca.get("P0", 1.0)  # as fraction of notional P0
         # Net yield on realistic capital (Case A: same gross as published)
         gross_ann_ticker = r.get("gross_ann", float("nan"))
@@ -980,13 +1019,12 @@ def _write_findings(
         cb      = r.get("case_b", {})
         events  = r.get("events", [])
         sweep   = r.get("sweep", {})
-        remargin = r.get("remargin", {})
 
         lines += [f"### {ticker}\n\n"]
 
-        gross_ann = r.get("gross_ann", float("nan"))
-        reserve   = ca.get("peak_single_event", 0.0)
-        P0        = ca.get("P0", 1.0)
+        gross_ann    = r.get("gross_ann", float("nan"))
+        reserve      = ca.get("peak_outstanding_external", 0.0)  # RESERVE: peak running balance
+        P0           = ca.get("P0", 1.0)
         reserve_frac = reserve / P0
         realistic_cap = TOTAL_CAP + reserve_frac
 
@@ -1005,7 +1043,16 @@ def _write_findings(
 
         n_breaches = len(ca.get("breach_events", pd.DataFrame()))
         breach_df  = ca.get("breach_events", pd.DataFrame())
-        ext_total  = ca.get("total_external_cash", 0.0)
+        cum_inj    = ca.get("cumulative_injections", 0.0)    # flow; do not use as capital
+        pk_inj     = ca.get("peak_single_injection", 0.0)
+
+        # Monthly re-margin lifecycle result
+        ca_monthly = r.get("ca_monthly", {})
+        n_br_monthly = len(ca_monthly.get("breach_events", pd.DataFrame()))
+        peak_out_m   = ca_monthly.get("peak_outstanding_external", 0.0)
+        cum_inj_m    = ca_monthly.get("cumulative_injections", 0.0)
+        planned_m    = ca_monthly.get("planned_remargin_cost", 0.0)
+        n_rem        = ca_monthly.get("n_planned_remargins", 0)
 
         gate_a1 = net_real >= GATE_A1_NET_CAP if np.isfinite(net_real) else False
         gate_a2 = n_breaches == 0
@@ -1014,33 +1061,46 @@ def _write_findings(
 
         lines += [
             f"**Gate A1:** {_pct2(net_real)} on realistic capital vs gate ≥ {GATE_A1_NET_CAP*100:.0f}% → **{_fp(gate_a1)}**\n\n",
-            f"**Gate A2:** {n_breaches} maintenance-margin breaches requiring external cash → **{_fp(gate_a2)}**\n",
+            f"**Gate A2:** {n_breaches} maintenance-margin breaches requiring external cash "
+            f"(pre-committed single-entry lifecycle) → **{_fp(gate_a2)}**\n",
         ]
         if not gate_a2:
-            lines.append(
-                f"  Total external cash required: {_pct2(ext_total/P0)} of notional.  "
-                f"Peak single event: {_pct2(reserve_frac)}.\n"
-            )
+            lines += [
+                f"\n  Three separate quantities (never conflated):\n",
+                f"  1. **RESERVE** (peak outstanding external cash): {_pct2(reserve_frac)} of notional"
+                f" — this defines the additional capital required.\n",
+                f"  2. **Cumulative injections** (flow, not capital): {_pct2(cum_inj/P0)} of notional"
+                f" — the running sum of all injection events (inflated when injections are not credited; see Bug #21).\n",
+                f"  3. **Breach events**: {n_breaches} separate intraday margin calls.\n",
+            ]
         lines += [
-            f"\n**Gate A3:** worst calendar year {_pct2(worst_yr)} vs gate ≥ 0% → **{_fp(gate_a3)}**\n\n",
+            f"\n**Gate A3:** worst calendar year {_pct2(worst_yr)} (net/realistic-capital) vs gate ≥ 0% → **{_fp(gate_a3)}**\n",
+            f"*(A3 evaluates net/realistic-capital, not net/notional; see annual table below for net/notional breakdown.)*\n\n",
         ]
 
         # Case A vs Case B comparison
         if cb:
-            ext_cb = cb.get("total_external_cash", 0.0)
+            cum_cb    = cb.get("cumulative_injections", 0.0)
             breach_cb = len(cb.get("breach_events", pd.DataFrame()))
             lines += [
                 "**Sensitivity — Case B (funding retained in margin):**\n\n",
-                f"  Margin breaches: {breach_cb}  |  External cash required: {_pct2(ext_cb/P0)} of notional  "
-                f"(vs Case A: {n_breaches} breaches, {_pct2(ext_total/P0)})\n\n",
+                f"  Margin breaches: {breach_cb}  |  Cumulative injections (flow): {_pct2(cum_cb/P0)}"
+                f"  (vs Case A: {n_breaches} breaches, {_pct2(cum_inj/P0)})\n\n",
             ]
 
-        # Monthly re-margin sensitivity
-        if remargin:
+        # Monthly re-margin lifecycle — co-equal result with post-hoc disclosure
+        if ca_monthly:
             lines += [
-                "**Sensitivity — monthly re-margin:**\n\n",
-                f"  Top-up events: {remargin.get('n_events', 0)}  |  "
-                f"Total additional capital: {_pct2(remargin.get('total_topup', 0.0)/P0)} of notional\n\n",
+                "**Monthly re-margin lifecycle (co-equal result — post-hoc disclosure):**\n\n",
+                "> This lifecycle was elevated to prominence after the single-entry result was known.\n"
+                "> The pre-committed gate basis is single-entry. Gate A2 verdict above stands.\n"
+                "> Monthly re-margin is reported here as a co-equal sensitivity with identical disclosure\n"
+                "> language to Experiment 4b in the execution study.\n\n",
+                f"  Emergency breaches (single entry): **{n_breaches}**  |  "
+                f"Emergency breaches (monthly re-margin): **{n_br_monthly}**\n",
+                f"  Peak outstanding RESERVE (monthly): {_pct2(peak_out_m/P0)}  |  "
+                f"Cumulative injections (monthly): {_pct2(cum_inj_m/P0)}\n",
+                f"  Planned monthly top-up cost: {_pct2(planned_m/P0)} over {n_rem} months\n\n",
             ]
 
         # Holding-period sweep
@@ -1095,21 +1155,47 @@ def _write_findings(
                 "top-ups from spot gains may fare better. See margin-path model for full account.\n\n"
             )
 
-        # Annual yield table
+        # Annual yield table — net/notional; A3 gate evaluates net/realistic-capital separately
         year_df = ca.get("year_df", pd.DataFrame())
         if not year_df.empty:
             lines += [
-                "**Annual gross yield and net on notional (Case A):**\n\n",
-                "| Year | Gross yield | Cost drag | Net/notional | Negative? |\n",
-                "|---|---|---|---|---|\n",
+                "**Annual gross yield and net yield (Case A):**\n\n",
+                "> **Table shows net/notional** (per unit of spot).  Gate A3 evaluates\n"
+                f"> net/realistic-capital (÷ {realistic_cap*100:.1f}%), not net/notional.\n"
+                f"> Worst year on realistic-capital basis: {_pct2(worst_yr)}.\n\n",
+                "| Year | Gross yield | Cost drag | Net/notional | Net/realistic-cap | Negative (real-cap)? |\n",
+                "|---|---|---|---|---|---|\n",
             ]
             for yr, row in year_df.iterrows():
-                neg = " !" if row["net_nom"] < 0 else ""
+                net_rc = row["net_nom"] / realistic_cap if realistic_cap > 0 else float("nan")
+                neg = " !" if (np.isfinite(net_rc) and net_rc < 0) else ""
                 lines.append(
-                    f"| {yr} | {_pct(row['gross'])} | {_pct(-RT_COST)} | {_pct(row['net_nom'])}{neg} | "
-                    f"{'YES' if row['net_nom'] < 0 else 'no'} |\n"
+                    f"| {yr} | {_pct(row['gross'])} | {_pct(-RT_COST)} | {_pct(row['net_nom'])} | "
+                    f"{_pct(net_rc)}{neg} | {'YES' if (np.isfinite(net_rc) and net_rc < 0) else 'no'} |\n"
                 )
             lines.append("\n")
+
+    # ── Structural finding: vanishing intraday buffer ──────────────────────────
+    lines += [
+        "## Structural finding: vanishing intraday buffer\n\n",
+        "Initial margin is fixed in **entry-price terms** while notional grows with spot price.\n",
+        "The unprotected intraday buffer (margin headroom before liquidation) is approximately:\n\n",
+        "```\n",
+        "Intraday buffer ≈ PERP_MARGIN × P0 / Pt_current\n",
+        "```\n\n",
+        "At entry (Pt = P0): buffer = PERP_MARGIN (50% of initial notional).  \n",
+        "After a 20× price move (Pt = 20 × P0): buffer ≈ 50% / 20 = 2.5% of *current* notional.  \n",
+        "Any intraday adverse move beyond 2.5% from the prior close triggers a margin call before\n",
+        "the daily spot-gain transfer can land.\n\n",
+        "**Why this matters:** The delta-neutral position is economically hedged at all times — long spot\n",
+        "exactly offsets short perp.  But the hedge lives in the *spot wallet*, while the margin call\n",
+        "lands in the *futures wallet*.  Spot gains are only transferred daily (at close), so the futures\n",
+        "wallet is unprotected against intraday moves larger than the residual buffer.  The strategy is\n",
+        "delta-neutral in P&L terms yet margin-fragile in settlement terms.\n\n",
+        "**Operational implication:** Portfolio-margin arrangements (where spot and perp share a common\n",
+        "equity pool) or periodic position re-entry (e.g. monthly re-margin) mitigate this structural\n",
+        "property.  Neither is available in the pre-committed single-entry lifecycle.\n\n",
+    ]
 
     # ── Arm B detail ──
     lines += ["## Arm B — Quarterly calendar basis\n\n"]
@@ -1125,6 +1211,11 @@ def _write_findings(
             continue
 
         lines += [f"### {ticker}\n\n"]
+
+        marg_b1_det = _marginal(rb["net_cap"],    GATE_B1_NET_CAP)
+        marg_b2_det = _marginal(rb["frac_pos"],   GATE_B2_POSITIVE_ROLLS)
+        marg_b3_det = _marginal(rb["worst_year"], GATE_B3_WORST_YEAR, direction="above")
+
         lines += [
             f"- Contracts analysed: {rb['n_rolls']}\n",
             f"- Average annualised net yield on 150% capital: {_pct(rb['net_cap'])}\n",
@@ -1133,11 +1224,22 @@ def _write_findings(
             f"- Margin liquidation events (naive — no prior transfers): {rb['n_liquidated']}\n\n",
         ]
 
+        # BTC-specific sample annotation — goes next to verdicts, not in a footer
+        btc_sample_note = ""
+        if ticker == "BTC":
+            btc_sample_note = (
+                "\n> **Sample limitation:** 22 rolls, sample starts Q3 2020; no March 2020 data\n"
+                "> (first two contracts returned no data and were skipped). **This is the most\n"
+                "> marginal pass in the pipeline and should not be treated as deployable on this sample.**\n"
+            )
+
         lines += [
-            f"**Gate B1:** {_pct2(rb['net_cap'])} vs gate ≥ {GATE_B1_NET_CAP*100:.0f}% → **{_fp(rb['gate_b1'])}**\n\n",
-            f"**Gate B2:** {_pct2(rb['frac_pos'])} positive rolls vs gate ≥ {GATE_B2_POSITIVE_ROLLS*100:.0f}% → **{_fp(rb['gate_b2'])}**\n\n",
-            f"**Gate B3:** worst year {_pct2(rb['worst_year'])} vs gate ≥ 0% → **{_fp(rb['gate_b3'])}**\n\n",
+            f"**Gate B1:** {_pct2(rb['net_cap'])}{marg_b1_det} vs gate ≥ {GATE_B1_NET_CAP*100:.0f}% → **{_fp(rb['gate_b1'])}**\n\n",
+            f"**Gate B2:** {_pct2(rb['frac_pos'])}{marg_b2_det} positive rolls vs gate ≥ {GATE_B2_POSITIVE_ROLLS*100:.0f}% → **{_fp(rb['gate_b2'])}**\n\n",
+            f"**Gate B3:** worst year {_pct2(rb['worst_year'])}{marg_b3_det} vs gate ≥ 0% → **{_fp(rb['gate_b3'])}**\n\n",
         ]
+        if btc_sample_note:
+            lines.append(btc_sample_note + "\n")
 
         roll_df = rb["roll_df"]
         if not roll_df.empty:
@@ -1179,7 +1281,7 @@ def _write_findings(
     for ticker, r in arm_a_results.items():
         ca      = r.get("case_a", {})
         gross   = r.get("gross_ann", float("nan"))
-        reserve = ca.get("peak_single_event", 0.0)
+        reserve = ca.get("peak_outstanding_external", 0.0)
         P0      = ca.get("P0", 1.0)
         real_c  = TOTAL_CAP + reserve / P0
         net_r   = (gross - RT_COST / HOLD_YEARS) / real_c if real_c > 0 else float("nan")
@@ -1231,8 +1333,9 @@ def _write_findings(
         "6. **Arm B data starts ~2020-09 for UM quarterly contracts.** The March 2020 stress "
         "event is absent from the Arm B sample — it was not available, not avoided.\n",
         "7. **Realistic-capital RESERVE is backward-looking.** It equals the historical peak "
-        "single-event margin shortfall, not a forward-looking risk budget. The yield on "
-        "realistic capital is therefore optimistic; the 2× RESERVE figure is less so.\n\n",
+        "outstanding external-cash balance (peak running balance of injected-but-not-yet-recovered "
+        "external capital), not a forward-looking risk budget. The yield on realistic capital is "
+        "therefore optimistic; the 2× RESERVE figure is less so.\n\n",
     ]
 
     with open(FINDINGS_PATH, "w", encoding="utf-8") as fh:
@@ -1299,13 +1402,13 @@ def main() -> None:
 
         gross_ann = _gross_annual(fund_s)
 
-        # Case A (base: withdrawn)
-        ca = _margin_path(spot_h, fund_s, case="withdrawn")
+        # Case A (base: withdrawn), single-entry lifecycle (pre-committed gate basis)
+        ca = _margin_path(spot_h, fund_s, case="withdrawn", lifecycle="single_entry")
         # Case B (sensitivity: retained)
-        cb = _margin_path(spot_h, fund_s, case="retained")
+        cb = _margin_path(spot_h, fund_s, case="retained", lifecycle="single_entry")
 
-        # Monthly re-margin sensitivity
-        rm = _monthly_remargin_schedule(spot_h)
+        # Monthly re-margin sensitivity (co-equal result; post-hoc disclosure applies)
+        ca_monthly = _margin_path(spot_h, fund_s, case="withdrawn", lifecycle="monthly_remargin")
 
         # Holding-period sweep
         sweep = _holding_period_sweep(fund_s, gross_ann)
@@ -1315,37 +1418,45 @@ def main() -> None:
         if ticker in ("BTC", "ETH"):
             events = _event_study(ticker, spot_h, fund_s, EVENT_WINDOWS)
 
-        # Worst calendar year on realistic capital (Case A)
-        reserve    = ca.get("peak_single_event", 0.0)
+        # Worst calendar year on realistic capital (Case A, single-entry)
+        reserve    = ca.get("peak_outstanding_external", 0.0)
         P0         = ca.get("P0", 1.0)
         real_cap   = TOTAL_CAP + reserve / P0
         net_nom_yr = gross_ann - RT_COST / HOLD_YEARS
-        # Per-year breakdown already in ca["year_df"]
         year_df = ca.get("year_df", pd.DataFrame())
         worst_yr = float(year_df["net_nom"].min() / real_cap) if not year_df.empty and real_cap > 0 else float("nan")
 
         arm_a_results[ticker] = {
             "case_a":               ca,
             "case_b":               cb,
-            "remargin":             rm,
+            "ca_monthly":           ca_monthly,
             "sweep":                sweep,
             "events":               events,
             "gross_ann":            gross_ann,
             "worst_year_realistic": worst_yr,
         }
 
-        n_br  = len(ca.get("breach_events", pd.DataFrame()))
-        ext_t = ca.get("total_external_cash", 0.0)
-        peak  = ca.get("peak_single_event", 0.0)
-        net_r = net_nom_yr / real_cap if real_cap > 0 else float("nan")
+        n_br          = len(ca.get("breach_events", pd.DataFrame()))
+        peak_out      = ca.get("peak_outstanding_external", 0.0)
+        cum_inj       = ca.get("cumulative_injections", 0.0)
+        net_r         = net_nom_yr / real_cap if real_cap > 0 else float("nan")
+
+        # Monthly re-margin comparison
+        n_br_monthly  = len(ca_monthly.get("breach_events", pd.DataFrame()))
+        peak_out_m    = ca_monthly.get("peak_outstanding_external", 0.0)
+        cum_inj_m     = ca_monthly.get("cumulative_injections", 0.0)
+        planned_m     = ca_monthly.get("planned_remargin_cost", 0.0)
 
         print(f"    Gross annual yield: {gross_ann*100:+.2f}%")
         print(f"    Net on 150% cap (Case A): {(net_nom_yr/TOTAL_CAP)*100:+.2f}%")
-        print(f"    Realistic capital: {real_cap*100:.1f}% (RESERVE = {reserve/P0*100:.2f}% of notional)")
+        print(f"    Realistic capital: {real_cap*100:.1f}% (peak outstanding RESERVE = {peak_out/P0*100:.2f}%)")
         print(f"    Net on realistic cap:      {net_r*100:+.2f}%  {_fp(net_r >= GATE_A1_NET_CAP) if np.isfinite(net_r) else 'N/A'}")
-        print(f"    Gate A2 (no ext-cash breaches): {n_br} breaches  {_fp(n_br == 0)}")
+        print(f"    Gate A2 (no ext-cash breaches, single-entry): {n_br} breaches  {_fp(n_br == 0)}")
+        print(f"      peak outstanding: {peak_out/P0*100:.2f}%  |  cumulative injections (flow): {cum_inj/P0*100:.2f}%")
+        print(f"    Monthly re-margin: {n_br_monthly} emerg. breaches  |  peak outstanding: {peak_out_m/P0*100:.2f}%")
+        print(f"      cumulative injections: {cum_inj_m/P0*100:.2f}%  |  planned top-ups: {planned_m/P0*100:.2f}%")
         if np.isfinite(worst_yr):
-            print(f"    Gate A3 (no neg year):          worst {worst_yr*100:+.2f}%  {_fp(worst_yr >= GATE_A3_WORST_YEAR)}")
+            print(f"    Gate A3 (no neg year, net/realistic-cap): worst {worst_yr*100:+.2f}%  {_fp(worst_yr >= GATE_A3_WORST_YEAR)}")
 
     # ── Arm B — quarterly calendar basis ──────────────────────────────────
     print("\n" + "=" * 80)
@@ -1390,7 +1501,7 @@ def main() -> None:
     for ticker, r in arm_a_results.items():
         ca    = r.get("case_a", {})
         gross = r.get("gross_ann", float("nan"))
-        res   = ca.get("peak_single_event", 0.0)
+        res   = ca.get("peak_outstanding_external", 0.0)
         P0    = ca.get("P0", 1.0)
         rc    = TOTAL_CAP + res / P0
         net_r = (gross - RT_COST / HOLD_YEARS) / rc if rc > 0 else float("nan")
