@@ -22,7 +22,7 @@ Five audit stages, covering the full pipeline from raw data to published numbers
 
 ## Bugs Found and Fixed
 
-21 findings. 14 produced materially wrong published numbers. 7 were correctness, disclosure, or reporting-integrity gaps that did not change a gate verdict (#14: dead code; #15: disclosure only; #16: annotation asymmetry; #17: wrong audit narrative, gate correct throughout; #18: sentinel-as-value in Exp 11.4, gate verdict corrected from PASS→N/A; #20: formula error caught before first commit; #21: accounting error found during verification of Bug #19 before publication).
+23 findings. 15 produced materially wrong published numbers. 8 were correctness, disclosure, or reporting-integrity gaps that did not change a gate verdict (#14: dead code; #15: disclosure only; #16: annotation asymmetry; #17: wrong audit narrative, gate correct throughout; #18: sentinel-as-value in Exp 11.4, gate verdict corrected from PASS→N/A; #20: formula error caught before first commit; #21: accounting error found during verification of Bug #19 before publication; #22: query bounds bug, no published numbers at stake when discovered).
 
 | Bug | Severity | Published number affected | Direction of error |
 |---|---|---|---|
@@ -47,6 +47,8 @@ Five audit stages, covering the full pipeline from raw data to published numbers
 | #19 — ETH 9.1% yield earned on capital that would have been liquidated — **AMENDED** | Critical | **AMENDED (not withdrawn): original entry reported 439 breaches and 23,847% cumulative cash. Both figures were inflated by Bug #21 (injections not credited, causing cascade re-breaches and cumulative sum of uncredited events). Corrected figures: 146 breaches, cumulative injections (flow) 2,628.74%. RESERVE (peak outstanding external cash) is 354.83% — unchanged. Realistic capital 504.8%, net/realistic 2.70% — both unchanged. Gate verdicts unchanged. Severity conditional: Critical under pre-committed single-entry lifecycle (146 breaches; 9.1% yield on capital that requires 504.8%); NOT a retraction under monthly re-margin (0 emergency breaches; yield 9.08% on 150% capital; all gates pass).** | Inflated (single-entry: understates capital by 3.4×, overstates yield-on-capital by 3.4×) |
 | #20 — Arm B `realised_raw` omitted spot leg in basis P&L formula | Medium | None committed — caught before first commit; first-run Arm B gate verdicts (all FAIL) were wrong; corrected verdicts: BTC 3/3 PASS, ETH 1/3 PASS | Deflated (erroneous –20% avg would have understated Arm B return) |
 | #21 — Margin injections recorded but never credited to the wallet | Critical | Study 12 commit 4ee3499: ETH breach count 439→146; cumulative injections 23,847%→2,628.74% (flow). RESERVE and gate verdicts unchanged. Detected: verification of Bug #19 before corrected numbers were published. | Inflated (breach count and cumulative injection total were overstated due to cascade re-breaches on an uncredited wallet) |
+| #22 — MT5 datetime-bounded queries interpreted as server time, not UTC | High | None — audit had not run when discovered; would have truncated every range query window by 3 h, omitting rollover-session data. | Silent truncation (no published number existed yet) |
+| #23 — Round-trip commission double-counted as per-side | High | README: EURUSD all-in cost 1.1 pip → at least 0.5 pip (total pending session-weighted spread). "83% above break-even" claim retracted. | Inflated (doubled commission by assuming per-side charging) |
 
 ---
 

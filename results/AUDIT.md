@@ -4,6 +4,8 @@
 **Audited by:** Systematic check ordered by blast radius.  
 **Ground rules:** findings reported before fixing; no pre-committed gate changed; every automatable check becomes a permanent test in `tests/`.
 
+**Standing rule (added 2026-08-25):** Whenever two independent calculations of the same quantity exist, assert they agree — do not pick one silently. This has now caused four false-confidence failures in this project: circular chain-link validation (Study 12), uncredited margin injections (Study 12), sentinel-as-value break-even (Study 11), and broker offset inflation by machine local offset (Study 13a). The pattern is always the same: Method A is buggy, Method B would have caught it, but the code printed Method A without ever comparing. Required pattern: compute both, print both raw values, `assert abs(a - b) <= tolerance else raise`.
+
 ---
 
 ## Stage 0 — Pipeline Verification
@@ -961,3 +963,120 @@ One mismatch found and corrected (S5-2). All other numbers consistent.
 | Near-miss caveats in FINDINGS.md | Were hand-written; erased by re-run | ✓ — now auto-generated from `sp_winning_deltas` |
 | README Exp 4b verdict | Stale FAIL from pre-gap-masking era | ✓ — updated to PASSES (near-miss) |
 | All other README/FINDINGS cross-checks | No mismatches | — |
+
+---
+
+## Study 13a — MT5 Broker Cost Audit: Implementation Bugs
+
+**Date:** 2026-08-26
+
+### Bug #22 — MT5 range queries interpret bounds as server pseudo-UTC, not UTC
+
+**File:** `src/broker_cost_audit.py` — every `copy_ticks_range` and `copy_rates_range` call site.
+
+**Severity: HIGH — silently truncates the query window on every symbol.**
+
+**Discovered:** 2026-08-26, via `--check-freshness` canary run.
+
+**Symptom:** `_check_archive_freshness` reported EURUSD, XAUUSD, and GER40 all showing
+identical tick/M1/H1 ages of exactly 3.00 h, where 3 = `offset_hours` (UTC+3 broker).
+Three unrelated symbols reporting the same age equal to a known system constant is not a
+data pattern — it is an artifact of the measurement instrument.
+
+Confirmed by same-run comparison: `copy_rates_from_pos` (no datetime bounds) returned
+EURUSD M1 bar aged 54 seconds; `copy_rates_range` with UTC bounds returned the same
+symbol aged 3.02 h. Same bar, same age conversion, different query method. The only
+variable was the bounds.
+
+**Root cause:** MT5 `copy_ticks_range` and `copy_rates_range` interpret their `from` / `to`
+arguments in SERVER local time, not UTC. Passing raw UTC bounds `[now-24h, now]` actually
+requests `[server_now - 27h, server_now - 3h]`, so the newest returnable record is always
+exactly `offset_hours` old, on every symbol, regardless of actual archive freshness.
+
+**Audit impact:** Every call site in the pipeline was affected:
+- `_fetch_ticks` — the main audit tick source for spread statistics. As written, every
+  symbol's session medians silently omitted the most recent 3 hours of ticks, including
+  the run-up to rollover (the exact window where spreads widen most).
+- `_load_atr_history` — H1 ATR history also truncated by 3 hours.
+- `_warm_symbol_history` — coverage checks under-counted ticks for every symbol.
+- `_detect_broker_offset` — the M1 refresh trigger used wrong bounds.
+- `_check_archive_freshness` — the canary itself was reporting a lie.
+
+**Fix:** Added `_to_server_bounds(from_utc, to_utc, offset_hours) -> tuple` helper that
+shifts both bounds by `+offset_hours` before any range query.  Applied at all affected
+call sites — `copy_ticks_range`, `copy_rates_range`, and `history_deals_get`:
+
+- `_fetch_ticks` — main tick source
+- `_load_atr_history` — H1 ATR bars
+- `_warm_symbol_history` — coverage check
+- `_detect_broker_offset` — M1 refresh trigger
+- `_check_archive_freshness` — freshness canary (tick, M1, H1)
+- `_survey_commission_model` — 365-day deal history (hidden by wide window; last 3 h excluded)
+- `_probe_commission_trade` — 5-minute deal readback (critical: deals stamped in server
+  pseudo-UTC; UTC query window landed 3 h in the past and found nothing)
+
+The incomplete first fix was discovered when probe trades on XAUUSD and NDX100 both
+returned retcode 10009 (filled and closed cleanly) but deal readback returned empty —
+exactly the same offset pattern as the earlier freshness canary.
+
+Tests: `TestServerBoundsConversion` (3 tests):
+- `test_fetch_ticks_passes_server_bounds` — copy_ticks_range gets shifted bounds
+- `test_probe_history_deals_passes_server_bounds` — history_deals_get gets shifted bounds
+- `test_probe_retries_once_on_price_off` — 10021 retry logic
+
+**Published numbers affected:** None — Study 13a has not yet produced final published
+numbers. The bug would have caused the main audit's spread statistics and ATR to silently
+exclude the last 3 hours of each day.
+
+---
+
+**Standing rule added (2026-08-26):** When independent subjects (different symbols)
+produce identical measurements that equal a known constant in the system, suspect the
+instrument before the subjects. Three symbols reporting "3.00 h stale" where 3 is the
+broker UTC offset is not a coincidence — it is the query bounds being wrong. This pattern
+(numerical artifact disguised as a measurement) has now appeared multiple times in this
+project. The tell: independent things should not produce exactly the same number.
+
+---
+
+### Finding — Commission per-side vs per-round-trip (2026-08-26)
+
+**Confirmed:** Commission is charged **once per round trip**, on the DEAL_ENTRY_IN leg only.
+
+**Evidence (raw deal dump, `--dump-deals`, 2026-08-26):**
+
+| Position | Symbol | Leg | Ticket | Entry | Commission |
+|---|---|---|---|---|---|
+| 69694529 | XAUUSD | IN  | 77573133 | DEAL_ENTRY_IN  | -0.0500 (0.01 lot = $5.00/lot) |
+| 69694529 | XAUUSD | OUT | 77573145 | DEAL_ENTRY_OUT | 0.0000 |
+| 69694552 | NDX100 | IN  | 77573161 | DEAL_ENTRY_IN  | 0.0000 |
+| 69694552 | NDX100 | OUT | 77573177 | DEAL_ENTRY_OUT | 0.0000 |
+| 69700649 | GER40  | IN  | 77579816 | DEAL_ENTRY_IN  | 0.0000 |
+| 69700649 | GER40  | OUT | 77579834 | DEAL_ENTRY_OUT | 0.0000 |
+
+XAUUSD: IN leg bears the full $5/lot; OUT leg is zero. GER40 and NDX100: both legs zero (spread-only).
+
+**Prior formula error:** The cost model used `rt_pts = spread_pts + 2 * comm_pts`, assuming commission
+was charged on both legs. This doubled the commission and produced a false EURUSD all-in cost of 1.1 pip
+(0.1 pip spread + 1.0 pip commission). The README stated "83% above the 0.6 pip break-even."
+
+**Correct formula:** `rt_pts = spread_pts + comm_pts`. Commission is already per-RT; no factor of 2.
+
+**Corrected EURUSD all-in cost:**
+- Spread: ~0.1 pip (floating, demo account)
+- Commission: $5/lot per RT = 5 points = 0.5 pip (tick_val=$1/pt, tick_sz=pt=0.00001)
+- All-in: **0.6 pip** — exactly at the 0.6 pip break-even, not 83% above it.
+
+**Implication:** The directional edge is still not reachable on a live account (demo spreads are
+narrower than live; 0.6 pip is a lower bound). But the margin is at break-even, not 83% above it.
+The previously published figure was wrong and has been corrected in the README.
+
+**Fix applied:** `_survey_commission_model` now groups deals by `position_id` and sums commission
+across all legs per position. The old `d.commission != 0.0` filter silently dropped zero-commission
+legs and made a per-RT charge look like a per-side charge. The new logic is correct regardless of
+which leg the broker charges. `_probe_commission_trade` uses the same per-position grouping.
+
+Tests: `TestCommissionPerRoundTrip` (3 tests):
+- `test_per_rt_broker_sums_both_legs` — pins the per-RT semantics with a known IN/OUT pair
+- `test_zero_commission_instrument_excluded_from_sym_commission` — zero RT sum excluded from survey
+- `test_mixed_positions_each_rt_summed_independently` — two positions with commission on different legs

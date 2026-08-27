@@ -1,5 +1,5 @@
 {
-  "_description": "Key study metrics as of last verified run (2026-08-18). Used by scripts/diff_snapshot.py to surface changed numbers for review. This is NOT a pass/fail gate — a changed number should be examined, not automatically treated as a failure.",
+  "_description": "Key study metrics as of last verified run (2026-08-18). Used by scripts/diff_snapshot.py to surface changed numbers for review. This is NOT a pass/fail gate \u2014 a changed number should be examined, not automatically treated as a failure.",
   "_last_verified": "2026-08-18",
   "_hash_execution_study": "c03736ca",
   "_note": "Gap masking active (GAP_MASK_MIN_H=200h, max_lookback computed per-pair). NZDCAD: 150 bars removed (3 gaps, max_lb=50). US500: 50 bars removed (1 gap, max_lb=50).",
@@ -11,18 +11,22 @@
     "exp2_sharpe_at_060pips": 0.4595,
     "exp2_sharpe_at_180pips": -1.189,
     "exp3_best_decile_sharpe": -0.4506,
-    "exp5_best_tercile_fleet_sharpe": -0.220,
+    "exp5_best_tercile_fleet_sharpe": -0.22,
     "experiments_failing_gate": 5,
     "experiments_passing_gate": 1
   },
   "vol_forecast": {
-    "tickers": ["EURUSD", "GBPUSD", "XAUUSD"],
+    "tickers": [
+      "EURUSD",
+      "GBPUSD",
+      "XAUUSD"
+    ],
     "eurusd_spearman": 0.5635,
     "gbpusd_spearman": 0.6002,
-    "xauusd_spearman": 0.4440,
+    "xauusd_spearman": 0.444,
     "xauusd_spearman_near_miss": false,
     "gate": "PASSES",
-    "note_audusd_near_miss": "AUDUSD (not in published study) scores 0.3013 vs gate 0.30 — near-miss by 0.001"
+    "note_audusd_near_miss": "AUDUSD (not in published study) scores 0.3013 vs gate 0.30 \u2014 near-miss by 0.001"
   },
   "study9_lowfreq": {
     "carry_gross_sharpe": 0.415,
@@ -36,7 +40,7 @@
   "study12_crypto_basis": {
     "_status": "run_complete",
     "_last_verified": "2026-08-20",
-    "_note": "6/24 gates pass. Bug #21 fix: injections credited to wallet; breach counts and cumulative-injection totals corrected. Bug #19 amended: ETH breaches 439→146, cumulative injections 23847%→2628.74% (flow), RESERVE 354.83% (unchanged), realistic cap 504.8% (unchanged), net/realistic 2.70% (unchanged). Monthly re-margin co-equal result: ETH 0 emergency breaches, 9.08% on 150% capital. BTC Arm B all 3 gates marginal PASS (22 rolls, no March 2020 data; most marginal pass in pipeline). ETH Arm B B1 PASS only.",
+    "_note": "6/24 gates pass. Bug #21 fix: injections credited to wallet; breach counts and cumulative-injection totals corrected. Bug #19 amended: ETH breaches 439\u2192146, cumulative injections 23847%\u21922628.74% (flow), RESERVE 354.83% (unchanged), realistic cap 504.8% (unchanged), net/realistic 2.70% (unchanged). Monthly re-margin co-equal result: ETH 0 emergency breaches, 9.08% on 150% capital. BTC Arm B all 3 gates marginal PASS (22 rolls, no March 2020 data; most marginal pass in pipeline). ETH Arm B B1 PASS only.",
     "repro_eth_net_cap": 0.0908,
     "btc_arm_a_net_notional": 0.1143,
     "btc_arm_a_net_150": 0.0762,
@@ -50,7 +54,7 @@
     "eth_arm_a_net_notional": 0.1363,
     "eth_arm_a_net_150": 0.0908,
     "eth_arm_a_realistic_cap_pct": 5.048,
-    "eth_arm_a_net_realistic": 0.0270,
+    "eth_arm_a_net_realistic": 0.027,
     "eth_arm_a_breaches_single_entry": 146,
     "eth_arm_a_breaches_monthly_remargin": 0,
     "eth_arm_a_peak_reserve_intraday_pct": 3.5483,
@@ -83,7 +87,7 @@
   "study11_fx_value": {
     "_last_verified": "2026-08-19",
     "carry_repro_sharpe": 0.406,
-    "exp111_sharpe_net": -0.140,
+    "exp111_sharpe_net": -0.14,
     "exp111_max_dd_pct": -48.4,
     "exp111_sp_wins": 1,
     "exp112a_sharpe": 0.215,
@@ -98,12 +102,22 @@
     "exp114_has_breakeven": false,
     "exp115_abs_spearman_rho": 0.198,
     "lag1_sharpe": -0.092,
-    "lag2_sharpe": -0.140,
+    "lag2_sharpe": -0.14,
     "lag3_sharpe": -0.186,
     "lag_sensitivity_all_agree": true,
     "gates_pass": 2,
     "gates_na": 1,
     "gates_fail": 8,
     "note": "Exp 11.4 N/A (no break-even; Bug #18). Gate tally: 2 pass (11.3, 11.5), 1 N/A (11.4), 8 fail."
+  },
+  "study13a_broker_costs": {
+    "_last_run": "2026-08-27",
+    "_status": "measurement_only_no_gates",
+    "broker_offset_hours": 3,
+    "n_symbols_inventoried": 42,
+    "n_symbols_full_tick_coverage": 42,
+    "eurusd_session_weighted_median_spread_pts": 1.0000000000065512,
+    "eurusd_atr14_h1_median_pts": 126.75000000000007,
+    "eurusd_cost_to_atr_h1_median": 0.047337278106560535
   }
 }

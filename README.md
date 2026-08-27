@@ -12,6 +12,10 @@ Walk-forward XGBoost on 15 currency pairs, 30 random seeds per window, 24-bar pu
 
 Break-even is **0.6 pip round-trip**. A retail raw-spread ECN account costs 0.8–0.9 pips — above the threshold. CME Euro FX futures (6E), the best available retail alternative, price at **0.62 pips** at the cheapest realistic commission (AMP Futures, $1.50 RT). The gap between break-even and the best retail futures execution is 3.3%. The edge exists and is not reachable.
 
+**Measured cost update (Study 13a, 2026-08-26):** On the author's own MT5 demo account (ECN raw-spread, UTC+3 server), commission is **$5.00/lot per round trip**, charged on the entry leg only — confirmed from raw deal records (XAUUSD position 69694529: IN leg −$0.05 on 0.01 lot, OUT leg $0.00). FX Majors and Metals carry it; Indices are spread-only. For EURUSD the session-weighted median round-trip total is **6 pts** (1 pt spread + 5 pts commission). An earlier revision published 1.1 pips, which double-counted the commission (Bug #23).
+
+**Study 13a ranking result (42 symbols, 12 days tick history):** Across the full universe, three instruments are cheaper than EURUSD at both the session-weighted median spread *and* the 99th-percentile spread: **NDX100** (0.53×/0.49× EURUSD-relative), **DJI30** (0.26×/0.76×), and **USDJPY** (0.80×/0.94×). The index advantage is driven entirely by zero commission: indices have no per-lot fee at this broker; EURUSD's commission component is 83% of its total round-trip cost. Two instruments are cheaper only at the median: GBPUSD (0.90×/1.05×) and FTSE100 (0.79×/3.37× — the FTSE100 p99 spread reaches 600 pts against a 70-pt median, 8.6× tail asymmetry). Commission is regressive on low-volatility instruments: ETHUSD pays a fixed 3,100-pt commission that exceeds its ATR14 median (2,337 pts active-session). Study 13b (live execution on USDJPY, NDX100, DJI30) is the warranted next step. Three symbols (ETHUSD, XAGUSD, JP225) carry provisional flags due to fixed or binary spread distributions; JP225 also qualifies for Study 13b if spread type is confirmed live. Full ranked tables and analysis: `results/broker_costs/FINDINGS.md`.
+
 Longer holds do not solve this: the signal is a single-bar microstructure effect that decays within 1–2 bars. At h=8 bars the median cross-pair edge is +0.44 pips — below the 2.5-pip gate. Conviction filtering (top decile, quintile, tercile by prediction confidence) does not produce net Sharpe > 0.4 at 1.8-pip cost. The directional path is closed.
 
 ---
@@ -48,7 +52,7 @@ The process is the product.
 
 **Pre-committed gates.** Every acceptance criterion is stated as a code constant before any results are computed. The gate is never moved after seeing the data. Marginal results are labelled: Exp 4b SP1 delta +0.157 vs gate 0.150 (margin 4.8%) is annotated as a marginal pass; AUDUSD vol_forecast Spearman 0.3013 vs gate 0.300 (margin 0.4%) is noted as a near-miss in AUDIT.md. Both figures are derived in code; the Bug #17 scope includes any prose margin, count, or percentage that is hand-entered rather than generated.
 
-**Twenty-one documented bugs, four of which retracted published results; Bug #17 introduced a fabricated causal narrative; Bug #21 found during self-verification before publication.** Bug #9 (`edge_pips × h` inflation at h=12) caused 11/15 pairs to appear to pass a gate that only 2 actually pass — a published PASS turned into a FAIL. Bug #10 (cost charged at 2× the round-trip rate per leg) caused Exp 2 to report no break-even at any tested cost when the true figure is 0.6 pip RT. Bug #12 (carry income excluded from portfolio returns) caused the carry study to read gross Sharpe –0.066 — negative, contradicting 40 years of empirical literature — when the correct figure is +0.415. Bug #17 is different in kind: a hand-entered audit table recorded a wrong number (Exp 5 delta −0.141 instead of −0.003), then supplied a plausible mechanism to explain the non-existent effect. The gate verdict was always correct; the narrative was not. Bug #21 (injection crediting missing in `_margin_path`) was found during four-check verification of Bug #19's magnitude: the wallet was never updated on breach, causing cascade re-breaches and an inflated cumulative total (23,847% → 2,628.74%); the RESERVE and gate verdicts were unaffected.
+**Twenty-three documented bugs, four of which retracted published results; Bug #17 introduced a fabricated causal narrative; Bug #21 found during self-verification before publication; Bug #22 silently truncated every datetime-bounded MT5 range query by 3 hours; Bug #23 double-counted commission as per-side and published a wrong all-in cost in the README.** Bug #9 (`edge_pips × h` inflation at h=12) caused 11/15 pairs to appear to pass a gate that only 2 actually pass — a published PASS turned into a FAIL. Bug #10 (cost charged at 2× the round-trip rate per leg) caused Exp 2 to report no break-even at any tested cost when the true figure is 0.6 pip RT. Bug #12 (carry income excluded from portfolio returns) caused the carry study to read gross Sharpe –0.066 — negative, contradicting 40 years of empirical literature — when the correct figure is +0.415. Bug #17 is different in kind: a hand-entered audit table recorded a wrong number (Exp 5 delta −0.141 instead of −0.003), then supplied a plausible mechanism to explain the non-existent effect. The gate verdict was always correct; the narrative was not. Bug #21 (injection crediting missing in `_margin_path`) was found during four-check verification of Bug #19's magnitude: the wallet was never updated on breach, causing cascade re-breaches and an inflated cumulative total (23,847% → 2,628.74%); the RESERVE and gate verdicts were unaffected.
 
 **Five-stage pipeline audit.** Stages: reproducibility, data integrity, feature leakage, train/test discipline, backtest mechanics, and reporting integrity. Every step is documented in [results/AUDIT.md](results/AUDIT.md). 268 test functions, 263 pass / 5 skip (standard run); 264 pass / 4 skip (--run-slow) — last verified 2026-08-20. Tests cover gap detection, cost accounting in every P&L function, FINDINGS.md auto-generation, README/FINDINGS cross-checks, Study 11 behavioral checks (temporal truncation, REER lag, carry income, universe restriction, BIS area mapping, staleness guards), and Study 12 behavioral checks (margin ratio formula, liquidation threshold, funding treatment, hourly-high breach detection, sentinel-as-value guard, contract calendar, basis formula, staleness guard, price sanity).
 
@@ -225,6 +229,19 @@ Under monthly re-margin (co-equal result, post-hoc disclosure, same language as 
 **Numbers affected:** ETH breach count 439→146; ETH cumulative injections 23,847%→2,628.74%. RESERVE (354.83%), realistic capital (504.8%), net/realistic (2.70%), and gate verdicts unchanged.  
 **Fix:** At each breach, `wallet += injection` added before appending to breach records. Running balance `external_outstanding` tracked; decremented as position recovers intraday; `peak_outstanding_external` replaces `peak_single_event` as the RESERVE metric. Three quantities now reported separately: (1) RESERVE = peak outstanding, (2) cumulative injections = flow labeled as such, (3) breach count = events. Permanent assertion added to `tests/test_crypto_basis.py` (`test_realistic_capital_includes_reserve`) verifying post-injection margin ratio is non-negative.
 
+### 22 — MT5 datetime-bounded queries interpreted as server time, not UTC
+
+**What:** `copy_ticks_range`, `copy_rates_range`, and `history_deals_get` all interpret their `from`/`to` arguments in SERVER local time. Passing raw UTC bounds silently truncated every range query by `offset_hours` (3 h), omitting the most recent 3 hours of every symbol — including the run-up to rollover, where spreads widen most. Also caused `history_deals_get` to return nothing for freshly placed probe trades ("no recent deals found"), which read as a factual statement about the account rather than a broken query.  
+**Detected:** `--check-freshness` canary reported three unrelated symbols (EURUSD, XAUUSD, GER40) with identical "3.00 h stale" ages, exactly equal to the broker UTC offset. Three independent subjects producing the same value equal to a known system constant: instrument artifact, not data.  
+**Direction of error:** Silent truncation. No published numbers were affected — the audit had not run when the bug was found.  
+**Fix:** `_to_server_bounds()` helper shifts both bounds by `+offset_hours` before every datetime-bounded MT5 call site (`copy_ticks_range`, `copy_rates_range`, `history_deals_get`).
+
+### 23 — Round-trip commission double-counted as per-side
+
+**What:** `rt_pts = spread_pts + 2 * comm_pts` assumed commission was charged on both legs. Raw deal records show it is charged once per round trip, on the entry leg only. The `_survey_commission_model` filter `d.commission != 0.0` compounded this by silently dropping the zero-commission exit leg, making a per-RT charge indistinguishable from a per-side one.  
+**Numbers affected:** README published EURUSD all-in cost as 1.1 pips and stated the H1 closure was "83% above break-even, stronger than originally published." Both wrong. Correct commission is 0.5 pip per RT; all-in is at least 0.5 pip plus the unmeasured session-weighted spread.  
+**Fix:** Group deals by `position_id` and sum commission across all legs; `rt_pts = spread_pts + comm_pts`. Tests: `TestCommissionPerRoundTrip` (3 tests).
+
 ---
 
 ## Research Findings
@@ -307,6 +324,8 @@ src/
   carry_crash_filter.py        Carry crash filters — vol, momentum, risk-off (Study 10.1)
   fx_value.py                  FX value factor via BIS Narrow REER (Study 11)
   bis_source_diagnostics.py    BIS REER data availability diagnostic
+  crypto_basis.py              Delta-neutral perp carry + liquidation risk (Study 12)
+  broker_cost_audit.py         MT5 broker cost audit — spread, ATR ratio, swap markup (Study 13a)
   study10_report.py            CME 6E execution pricing + projection (Studies 10.2, 10.3)
   drl_training_pro.py          DRL training (PPO / A2C) — not reproducible
   10_live_trader.py            MT5 live trader — DRL
@@ -319,6 +338,8 @@ tests/
   test_reporting_integrity.py  9 tests: FINDINGS.md auto-generation, README/FINDINGS cross-check
   test_reproducibility.py      14 tests: Study 9 byte-identical re-run, environment capture
   test_value_study.py          14 tests: Study 11 temporal truncation, lag, carry income, universe restriction, cost, BIS area, staleness
+  test_crypto_basis.py         14 tests: Study 12 margin path, liquidation, funding, capital reserve
+  test_broker_costs.py         Study 13a session bucketing, spread assertions, coverage, rollover exclusion, swap conversion, ATR ratio, tick merge
 
 results/
   AUDIT.md                     Full five-stage pipeline audit detail
@@ -330,6 +351,7 @@ results/
   carry_filter/FINDINGS_103.md Study 10.3 return projection (auto-generated)
   snapshot.json                Committed numeric snapshot for regression detection
   value/FINDINGS.md            Study 11 BIS REER value factor findings (auto-generated)
+  broker_costs/FINDINGS.md     Study 13a broker cost audit (auto-generated on run)
 
 data/futures/                  yfinance ETF daily OHLCV cache
 data/crypto/                   Binance USDT-perp funding rate archive
