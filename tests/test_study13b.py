@@ -15,6 +15,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from study13b import (
+    COST_SWEEP_MULTS,
     GATE_B2_COST_MULT,
     GATE_B3_SHARPE,
     GATE_B3_SHARPE_P99,
@@ -28,6 +29,7 @@ from study13b import (
     STUDY2_FX_ATR_NORM_MEDIAN,
     TARGET_TICKERS,
     _assert_cost_13b,
+    _b2_gate,
     _rt_pips,
     _spread_log_13b,
 )
@@ -146,3 +148,72 @@ class TestCostConversion:
             ps = _pip_size(avg_close)
             pt = INSTR_COSTS[ticker]["point"]
             assert abs(ps - pt) < 1e-9, f"{ticker}: pip_sz {ps} != point {pt}"
+
+
+class TestB2Gate:
+    """_b2_gate correctly identifies first-crossing and prevents the false-pass pattern.
+
+    The false-pass pattern (Bug #4/Bug #11 shape): a strategy that crosses the gate
+    at a low cost multiplier but fails at the actual 1.0x cost must produce FAIL.
+    _b2_gate is extracted from exp_b2_cost_sweep for unit-testability.
+    """
+
+    def _make_sharpe_by_mult(self, sharpe_map: dict) -> dict:
+        """Build sharpe_by_mult from {mult: sharpe} mapping over COST_SWEEP_MULTS.
+
+        Wraps each scalar in a list as _b2_gate expects per-seed samples.
+        Any mult not in sharpe_map gets 0.0.
+        """
+        result = {}
+        for m in COST_SWEEP_MULTS:
+            result[m] = [sharpe_map.get(m, 0.0)]
+        return result
+
+    def test_false_pass_is_fail(self):
+        """Sharpe 0.5 at 0.1x then drops below 0.4 from 0.5x onward -> FAIL.
+
+        Reproduces the Bug #4/Bug #11 scenario: first crossing at 0.1x but actual
+        cost (1.0x) Sharpe is 0.2. Gate must not pass on the early crossing.
+        """
+        sharpe_map = {0.1: 0.5}  # all other mults default to 0.0 < gate
+        sxm = self._make_sharpe_by_mult(sharpe_map)
+        passed, be_mult = _b2_gate(sxm)
+        assert not passed, (
+            f"Expected FAIL: first crossing 0.1x but actual-cost Sharpe is 0.0 "
+            f"(got passed={passed}, breakeven_mult={be_mult})"
+        )
+        assert be_mult == pytest.approx(0.1), (
+            f"Expected breakeven_mult=0.1 (diagnostic), got {be_mult}"
+        )
+
+    def test_clean_pass_is_pass(self):
+        """Sharpe >= gate from 0.5x through 1.0x -> PASS."""
+        sharpe_map = {m: 0.6 for m in [0.5, 0.6, 0.8, 1.0, 1.2, 1.5, 2.0, 2.5, 3.0]}
+        sxm = self._make_sharpe_by_mult(sharpe_map)
+        passed, be_mult = _b2_gate(sxm)
+        assert passed, f"Expected PASS (got passed={passed}, breakeven_mult={be_mult})"
+        assert be_mult == pytest.approx(0.5)
+
+    def test_no_crossing_is_fail(self):
+        """No mult achieves gate Sharpe -> FAIL with None break-even."""
+        sxm = self._make_sharpe_by_mult({})  # all 0.0
+        passed, be_mult = _b2_gate(sxm)
+        assert not passed
+        assert be_mult is None
+
+    def test_first_crossing_beyond_actual_cost_is_fail(self):
+        """First crossing at 1.2x (> 1.0x gate) -> FAIL even if it passes at 1.2x."""
+        sharpe_map = {m: 0.6 for m in [1.2, 1.5, 2.0, 2.5, 3.0]}
+        sxm = self._make_sharpe_by_mult(sharpe_map)
+        passed, be_mult = _b2_gate(sxm)
+        assert not passed, (
+            f"First crossing at {be_mult}x > GATE_B2_COST_MULT=1.0, must FAIL"
+        )
+
+    def test_exact_1x_crossing_is_pass(self):
+        """First crossing exactly at 1.0x actual cost -> PASS (marginal break-even)."""
+        sharpe_map = {1.0: GATE_B3_SHARPE + 0.01, 1.2: 0.6, 1.5: 0.6}
+        sxm = self._make_sharpe_by_mult(sharpe_map)
+        passed, be_mult = _b2_gate(sxm)
+        assert passed, f"Crossing at exactly 1.0x should PASS (got passed={passed})"
+        assert be_mult == pytest.approx(1.0)

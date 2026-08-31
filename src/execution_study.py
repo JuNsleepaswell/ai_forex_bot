@@ -123,15 +123,20 @@ GAP_MASK_MIN_H: float = 200.0
 OUT_DIR = os.path.join("results", "execution_study")
 
 
-def _config_hash(n_estimators: int, device: str = "cpu") -> str:
+def _config_hash(n_estimators: int, device: str = "cpu",
+                 gap_min_h: float = GAP_MASK_MIN_H,
+                 start_date: str | None = None,
+                 end_date: str | None = None) -> str:
     """Short hex hash of all config params that affect cached OOS data.
     Cache files are named oos_cache_{ticker}_{hash}.pkl so that changing
     any parameter (seeds, purge, thresholds, device, etc.) invalidates old
     caches automatically rather than silently reusing stale data.
+    gap_min_h replaces GAP_MASK_MIN_H in the key — default produces identical hash.
     """
     key = (n_estimators, N_SEEDS, PURGE_BARS, FORWARD_BARS,
            LONG_THR, SHORT_THR, TRAIN_HOURS, TEST_HOURS, device,
-           tuple(sorted(CANDIDATE_FEATURES)), GAP_MASK_MIN_H)
+           tuple(sorted(CANDIDATE_FEATURES)), gap_min_h,
+           start_date, end_date)
     return hashlib.md5(str(key).encode()).hexdigest()[:8]
 
 
@@ -392,26 +397,36 @@ def _fit_vol_window(
 
 
 def _collect_oos(ticker: str, n_estimators: int, use_cache: bool,
-                  device: str = "cpu", n_jobs: int = N_JOBS) -> OOSData | None:
+                  device: str = "cpu", n_jobs: int = N_JOBS,
+                  gap_min_h: float = GAP_MASK_MIN_H,
+                  start_date: str | None = None,
+                  end_date: str | None = None) -> OOSData | None:
     """
     Walk-forward with N_SEEDS random states, collecting per-bar OOS probabilities.
 
     Cached to results/execution_study/oos_cache_{ticker}.pkl.
     On a cache hit, also checks n_estimators matches -- if not, rebuilds.
 
+    gap_min_h : gap threshold in hours for feature-window masking (default GAP_MASK_MIN_H=200h).
+                Use 40h for index CFDs to catch ~48h weekend gaps.
+    start_date: ISO date string (e.g. '2024-01-01') to filter df before WFO. Included in hash.
+    end_date  : ISO date string to filter df before WFO. Included in hash.
+
     Returns dict with:
-      probas        : (n_oos, N_SEEDS) float64 -- P(Up) from each seed
-      closes_full   : (n_df,) float64          -- full close series
-      oos_df_pos    : (n_oos,) int             -- position in closes_full per OOS bar
-      timestamps    : DatetimeIndex (n_oos,)
-      avg_close     : float
-      pip_size      : float
-      spread_log    : float                    -- at BASELINE_PIPS_RT
-      ticker        : str
-      n_windows     : int
+      probas              : (n_oos, N_SEEDS) float64 -- P(Up) from each seed
+      closes_full         : (n_df,) float64          -- full close series
+      oos_df_pos          : (n_oos,) int             -- position in closes_full per OOS bar
+      timestamps          : DatetimeIndex (n_oos,)
+      avg_close           : float
+      pip_size            : float
+      spread_log          : float                    -- at BASELINE_PIPS_RT
+      ticker              : str
+      n_windows           : int
+      n_gap_bars_removed  : int                      -- bars removed by gap masking
+      gap_min_h           : float                    -- threshold used
     """
     os.makedirs(OUT_DIR, exist_ok=True)
-    cfg_hash   = _config_hash(n_estimators, device)
+    cfg_hash   = _config_hash(n_estimators, device, gap_min_h, start_date, end_date)
     cache_path = os.path.join(OUT_DIR, f"oos_cache_{ticker}_{cfg_hash}.pkl")
 
     if use_cache and os.path.exists(cache_path):
@@ -426,6 +441,10 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool,
         return None
 
     df = pd.read_csv(path, index_col="time", parse_dates=True)
+    if start_date:
+        df = df[df.index >= pd.Timestamp(start_date)]
+    if end_date:
+        df = df[df.index <= pd.Timestamp(end_date)]
     features = _resolve_features(df)
     if len(features) < 4:
         print(f"  [{ticker}] only {len(features)} features -- skip")
@@ -436,7 +455,7 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool,
     df["_label"] = (df["_fwd_ret"] > 0).astype(int)
 
     max_lb = _max_feature_lookback(features)
-    df, _ = _mask_gap_bars(df, GAP_MASK_MIN_H, max_lb, ticker)
+    df, n_gap_bars_removed = _mask_gap_bars(df, gap_min_h, max_lb, ticker)
 
     n = len(df)
     if n < TRAIN_HOURS + PURGE_BARS + TEST_HOURS:
@@ -499,17 +518,19 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool,
         return None
 
     result: OOSData = {
-        "ticker":        ticker,
-        "probas":        np.vstack(all_probas),          # (n_oos, N_SEEDS)
-        "closes_full":   closes_full,
-        "oos_df_pos":    np.concatenate(all_df_pos),     # (n_oos,)
-        "timestamps":    pd.DatetimeIndex(all_ts),
-        "avg_close":     avg_close,
-        "pip_size":      _pip_size(avg_close),
-        "spread_log":    sp_log,       # built from PIPS_PER_SIDE (per-side cost)
-        "spread_log_rt": sp_log_old,   # built from BASELINE_PIPS_RT (old wrong value)
-        "n_windows":     n_windows,
-        "n_estimators":  n_estimators,
+        "ticker":               ticker,
+        "probas":               np.vstack(all_probas),          # (n_oos, N_SEEDS)
+        "closes_full":          closes_full,
+        "oos_df_pos":           np.concatenate(all_df_pos),     # (n_oos,)
+        "timestamps":           pd.DatetimeIndex(all_ts),
+        "avg_close":            avg_close,
+        "pip_size":             _pip_size(avg_close),
+        "spread_log":           sp_log,       # built from PIPS_PER_SIDE (per-side cost)
+        "spread_log_rt":        sp_log_old,   # built from BASELINE_PIPS_RT (old wrong value)
+        "n_windows":            n_windows,
+        "n_estimators":         n_estimators,
+        "n_gap_bars_removed":   n_gap_bars_removed,
+        "gap_min_h":            gap_min_h,
     }
     with open(cache_path, "wb") as f:
         pickle.dump(result, f, protocol=4)

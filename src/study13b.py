@@ -12,7 +12,7 @@ feature set are unchanged.
 
 Pre-committed gates (9 total; pipeline 48 -> 57):
   B2 (per instrument, 3 gates):
-    break-even cost >= actual median RT cost (GATE_B2_COST_MULT = 1.0)
+    break-even cost <= actual median RT cost (GATE_B2_COST_MULT = 1.0)
   B3 (per instrument x 2 cost levels, 6 gates):
     net Sharpe at median cost >= GATE_B3_SHARPE (0.4) with >= GATE_B3_MIN_TRADES (30)
     net Sharpe at p99 cost   >= GATE_B3_SHARPE_P99 (0.4) with >= GATE_B3_MIN_TRADES (30)
@@ -22,10 +22,12 @@ showed the edge does NOT scale with instrument volatility. See FINDINGS.md for
 the full analysis. B2 measures the operative question directly.
 
 Usage:
-  python src/study13b.py --repro           # USDJPY reproduction check only (run first)
-  python src/study13b.py --ticker USDJPY   # full B2+B3 on one instrument
-  python src/study13b.py                   # all three instruments
-  python src/study13b.py --fast            # n_estimators=30, for testing
+  python src/study13b.py --repro                      # USDJPY reproduction check only (run first)
+  python src/study13b.py --ticker USDJPY              # full B2+B3 on one instrument
+  python src/study13b.py                              # all three instruments
+  python src/study13b.py --fast                       # n_estimators=30, for testing
+  python src/study13b.py --ticker USDJPY \\
+      --start_date 2024-01-01 --end_date 2026-09-01  # matched-window run
 """
 
 import argparse
@@ -107,7 +109,7 @@ INSTR_COSTS: dict = {
 
 TARGET_TICKERS = ["USDJPY", "NDX100", "DJI30"]
 
-# Per-instrument gap masking threshold (hours)
+# Per-instrument gap masking threshold (hours) -- passed to _collect_oos gap_min_h.
 # Indices trade ~23h/day; 40h catches the ~48h weekend gap while ignoring the
 # ~1h daily maintenance gap. 200h (Study 2 FX default) would miss index weekend
 # gaps entirely, leaving 182-bar feature windows contaminated.
@@ -277,14 +279,65 @@ def leakage_check(ticker: str, ood: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
+# B2 gate helper (extracted for testability)
+# ---------------------------------------------------------------------------
+
+def _b2_gate(sharpe_by_mult: dict) -> tuple:
+    """Evaluate B2 break-even gate from per-multiplier Sharpe samples.
+
+    Returns (passed: bool, breakeven_mult: float | None).
+
+    passed requires BOTH:
+      1. First crossing (first mult where median Sharpe >= GATE_B3_SHARPE)
+         must be <= GATE_B2_COST_MULT (1.0x actual cost).
+      2. Strategy must also achieve median Sharpe >= GATE_B3_SHARPE at the
+         actual cost level (mult == GATE_B2_COST_MULT).
+
+    Condition 2 prevents the Bug #4/Bug #11 false-pass pattern: a strategy
+    that crosses the gate at 0.1x but fails at 1.0x would otherwise pass.
+
+    breakeven_mult is the first crossing regardless of whether the gate passes
+    (diagnostic only when gate fails).
+    """
+    mults = sorted(sharpe_by_mult.keys())
+    first_crossing: float | None = None
+    sharpe_at_actual: float | None = None
+
+    for m in mults:
+        med = float(np.nanmedian(sharpe_by_mult[m]))
+        if first_crossing is None and med >= GATE_B3_SHARPE:
+            first_crossing = m
+        if abs(m - GATE_B2_COST_MULT) < 1e-9:
+            sharpe_at_actual = med
+
+    if first_crossing is not None and mults and first_crossing >= max(mults):
+        print(
+            f"  WARNING: break-even at sweep endpoint ({first_crossing}x). "
+            f"Consider extending COST_SWEEP_MULTS."
+        )
+
+    if first_crossing is None:
+        return False, None  # never reaches gate across entire sweep
+
+    if sharpe_at_actual is None or sharpe_at_actual < GATE_B3_SHARPE:
+        # First crossing exists but strategy fails at actual cost (false-pass scenario)
+        return False, first_crossing
+
+    if first_crossing > GATE_B2_COST_MULT:
+        return False, first_crossing  # first crossing is beyond actual cost
+
+    return True, first_crossing
+
+
+# ---------------------------------------------------------------------------
 # Experiment B2 -- cost sensitivity (break-even check per instrument)
 # ---------------------------------------------------------------------------
 
 def exp_b2_cost_sweep(ticker: str, ood: dict, best_h: int = FORWARD_BARS) -> dict:
     """Sweep round-trip cost from 0.1x to 3x actual median cost.
 
-    Gate: the first multiplier where net Sharpe >= GATE_B3_SHARPE must be
-    <= GATE_B2_COST_MULT (1.0 x actual median cost).
+    Gate: _b2_gate -- first crossing <= 1.0x AND strategy passes at actual 1.0x cost.
+    Prevents the false-pass pattern where crossing at low cost masks failure at actual cost.
 
     Signals: _proba_to_sigs (same thresholds as Study 2, min_hold=best_h).
     _backtest called with avg_close=None (Bug #10 assertion disabled);
@@ -317,7 +370,6 @@ def exp_b2_cost_sweep(ticker: str, ood: dict, best_h: int = FORWARD_BARS) -> dic
             sharpe_by_mult[m].append(_sharpe(net))
 
     rows = []
-    breakeven_mult = None
     print(f"  {'Cost mult':>10}  {'RT pips':>8}  {'Med Sharpe':>12}  {'IQR':>8}")
     for m in COST_SWEEP_MULTS:
         arr = np.array(sharpe_by_mult[m])
@@ -327,10 +379,9 @@ def exp_b2_cost_sweep(ticker: str, ood: dict, best_h: int = FORWARD_BARS) -> dic
         flag = " <- actual" if abs(m - 1.0) < 0.01 else ""
         print(f"  {m:>10.1f}x  {rt:>8.3f}p  {med:>+12.3f}  {iqr:>8.3f}{flag}")
         rows.append({"mult": m, "rt_pips": rt, "med_sharpe": med, "iqr": iqr})
-        if med >= GATE_B3_SHARPE and breakeven_mult is None:
-            breakeven_mult = m
 
-    passed = breakeven_mult is not None and breakeven_mult <= GATE_B2_COST_MULT
+    passed, breakeven_mult = _b2_gate(sharpe_by_mult)
+
     if breakeven_mult is None:
         be_rt  = None
         be_str = "N/A (no cost level achieves Sharpe >= 0.4)"
@@ -436,13 +487,15 @@ def _plot_cost_sweep(ticker: str, rows: list, actual_rt: float) -> None:
 def _write_findings(
     repro_edge_h8: float,
     repro_passed: bool,
-    gap_bars_removed: dict,
+    gap_stats: dict,
     b2_results: dict,
     b3_results: dict,
     leakage_status: dict,
     tickers_run: list,
     out_path: str,
+    data_window: str = "",
 ) -> None:
+    """gap_stats: {ticker: {"count": int, "total": int, "threshold_h": float}} or str."""
     lines = []
     a = lines.append
 
@@ -450,6 +503,8 @@ def _write_findings(
     a("")
     a(f"**Generated:** {pd.Timestamp.utcnow().strftime('%Y-%m-%d %H:%M UTC')}  ")
     a(f"**Pipeline gates:** 9 (3×B2 + 3×2 B3). Pipeline count: 57 (was 48).")
+    if data_window:
+        a(f"**Data window:** {data_window}")
     a("")
     a("---")
     a("")
@@ -540,15 +595,22 @@ def _write_findings(
     a("")
     a("## Gap Masking")
     a("")
-    a("| Instrument | Threshold (h) | Bars removed |")
-    a("|---|---|---|")
+    a("| Instrument | Threshold (h) | Bars removed | % of dataset |")
+    a("|---|---|---|---|")
     for tkr in TARGET_TICKERS:
-        thr     = GAP_THRESH.get(tkr, "—")
-        removed = gap_bars_removed.get(tkr, "not run")
-        a(f"| {tkr} | {thr} | {removed} |")
+        thr  = GAP_THRESH.get(tkr, "—")
+        info = gap_stats.get(tkr)
+        if isinstance(info, dict):
+            cnt   = info["count"]
+            total = info["total"]
+            pct   = 100.0 * cnt / total if total > 0 else 0.0
+            a(f"| {tkr} | {thr} | {cnt:,} | {pct:.1f}% |")
+        else:
+            a(f"| {tkr} | {thr} | {info or 'not run'} | — |")
     a("")
     a("Indices use 40h (vs FX 100h): index CFDs trade ~23h/day; the weekend gap is ~48h")
     a("and must be masked to prevent 182-bar feature contamination.")
+    a("A zero-removal result for NDX100 or DJI30 aborts the run (gap masking not applied).")
     a("")
     a("---")
     a("")
@@ -575,6 +637,7 @@ def _write_findings(
         a("## Experiment B2 — Cost Sensitivity (Break-even per Instrument)")
         a("")
         a(f"Gate: break-even cost <= actual median RT cost (GATE_B2_COST_MULT = {GATE_B2_COST_MULT}x)")
+        a("AND strategy achieves net Sharpe >= gate at actual 1.0x cost (prevents false-pass pattern).")
         a("")
         a("| Instrument | Actual RT@med (pips) | Break-even (pips) | Break-even mult | Gate B2 |")
         a("|---|---|---|---|---|")
@@ -661,21 +724,26 @@ def _run(args: argparse.Namespace) -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
     n_est = 30 if args.fast else 100
 
-    print("\n[study13b] Loading USDJPY OOS data for reproduction check...")
-    ood_usdjpy = _collect_oos(
-        "USDJPY", n_estimators=n_est, use_cache=not args.no_cache, device="cpu"
+    start_date: str | None = args.start_date or None
+    end_date:   str | None = args.end_date   or None
+
+    # Reproduction check always uses the full USDJPY window (no date filter).
+    print("\n[study13b] Loading USDJPY OOS data for reproduction check (full window)...")
+    ood_usdjpy_full = _collect_oos(
+        "USDJPY", n_estimators=n_est, use_cache=not args.no_cache, device="cpu",
+        gap_min_h=GAP_THRESH["USDJPY"],
     )
-    if ood_usdjpy is None:
+    if ood_usdjpy_full is None:
         print("[ERROR] USDJPY OOS data unavailable.")
         sys.exit(1)
 
     try:
-        repro_passed, repro_h8 = repro_check(ood_usdjpy)
+        repro_passed, repro_h8 = repro_check(ood_usdjpy_full)
     except RuntimeError as e:
-        repro_h8 = _compute_decay(ood_usdjpy).get(8, float("nan"))
+        repro_h8 = _compute_decay(ood_usdjpy_full).get(8, float("nan"))
         _write_findings(
             repro_edge_h8=repro_h8, repro_passed=False,
-            gap_bars_removed={}, b2_results={}, b3_results={},
+            gap_stats={}, b2_results={}, b3_results={},
             leakage_status={}, tickers_run=[],
             out_path=os.path.join(OUT_DIR, "FINDINGS.md"),
         )
@@ -683,9 +751,14 @@ def _run(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     if args.repro:
+        n_gap = ood_usdjpy_full.get("n_gap_bars_removed", "N/A")
+        n_tot = len(ood_usdjpy_full["closes_full"])
         _write_findings(
             repro_edge_h8=repro_h8, repro_passed=True,
-            gap_bars_removed={"USDJPY": "N/A (repro-only mode)"},
+            gap_stats={"USDJPY": {"count": n_gap, "total": n_tot,
+                                  "threshold_h": GAP_THRESH["USDJPY"]}
+                       if isinstance(n_gap, int) else {"count": "N/A", "total": n_tot,
+                                                       "threshold_h": GAP_THRESH["USDJPY"]}},
             b2_results={}, b3_results={}, leakage_status={}, tickers_run=[],
             out_path=os.path.join(OUT_DIR, "FINDINGS.md"),
         )
@@ -693,10 +766,19 @@ def _run(args: argparse.Namespace) -> None:
         return
 
     tickers = [args.ticker] if args.ticker else TARGET_TICKERS
-    gap_removed: dict = {}
+    gap_stats:   dict = {}
     b2_results:  dict = {}
     b3_results:  dict = {}
     leakage:     dict = {}
+
+    window_label = ""
+    if start_date or end_date:
+        parts = []
+        if start_date:
+            parts.append(f"start={start_date}")
+        if end_date:
+            parts.append(f"end={end_date}")
+        window_label = "matched window (" + ", ".join(parts) + ")"
 
     for tkr in tickers:
         print(f"\n[study13b] === {tkr} ===")
@@ -705,15 +787,52 @@ def _run(args: argparse.Namespace) -> None:
             print(f"  SKIP: {path} not found.")
             continue
 
-        ood = ood_usdjpy if tkr == "USDJPY" else _collect_oos(
-            tkr, n_estimators=n_est, use_cache=not args.no_cache, device="cpu"
-        )
+        # Load OOS data with per-instrument gap threshold and optional date filter.
+        # USDJPY: reload with matched window if start_date/end_date specified;
+        # otherwise reuse the full-window cache (avoids redundant retraining).
+        if tkr == "USDJPY" and not start_date and not end_date:
+            ood = ood_usdjpy_full
+        else:
+            ood = _collect_oos(
+                tkr, n_estimators=n_est, use_cache=not args.no_cache, device="cpu",
+                gap_min_h=GAP_THRESH[tkr],
+                start_date=start_date, end_date=end_date,
+            )
+
         if ood is None:
             print(f"  SKIP: {tkr} OOS collection failed.")
             continue
 
-        gap_removed[tkr] = "see run log"
-        leakage[tkr]    = leakage_check(tkr, ood)
+        n_removed = ood.get("n_gap_bars_removed", None)
+        n_total   = len(ood["closes_full"])
+        gap_stats[tkr] = {
+            "count":       n_removed if n_removed is not None else "unknown",
+            "total":       n_total,
+            "threshold_h": GAP_THRESH[tkr],
+        }
+
+        # Zero-removal guard for index CFDs: 40h threshold must catch weekend gaps.
+        if tkr in ("NDX100", "DJI30") and n_removed == 0:
+            print(
+                f"\n[ABORT] {tkr}: gap_min_h={GAP_THRESH[tkr]}h but 0 bars removed.\n"
+                f"  Index CFDs have ~48h weekend gaps. Zero removals means gap masking\n"
+                f"  did not apply. Possible causes: data already gap-filled, wrong\n"
+                f"  timestamps (not H1), or data file error. Fix before re-running."
+            )
+            _write_findings(
+                repro_edge_h8=repro_h8, repro_passed=True,
+                gap_stats=gap_stats, b2_results=b2_results, b3_results=b3_results,
+                leakage_status=leakage, tickers_run=list(b2_results.keys()),
+                out_path=os.path.join(OUT_DIR, "FINDINGS.md"),
+                data_window=window_label,
+            )
+            sys.exit(1)
+
+        pct = 100.0 * n_removed / n_total if (n_removed and n_total) else 0.0
+        print(f"  Gap masking: {GAP_THRESH[tkr]}h threshold, "
+              f"{n_removed:,} bars removed ({pct:.1f}% of {n_total:,})")
+
+        leakage[tkr] = leakage_check(tkr, ood)
         print(f"  Leakage tripwire: {leakage[tkr]}")
 
         b2_results[tkr] = exp_b2_cost_sweep(tkr, ood)
@@ -722,18 +841,21 @@ def _run(args: argparse.Namespace) -> None:
 
     _write_findings(
         repro_edge_h8=repro_h8, repro_passed=True,
-        gap_bars_removed=gap_removed,
+        gap_stats=gap_stats,
         b2_results=b2_results, b3_results=b3_results,
         leakage_status=leakage, tickers_run=tickers,
         out_path=os.path.join(OUT_DIR, "FINDINGS.md"),
+        data_window=window_label,
     )
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--repro",    action="store_true", help="Run USDJPY reproduction check only")
-    parser.add_argument("--ticker",   default="",          help="Run one instrument (USDJPY|NDX100|DJI30)")
-    parser.add_argument("--fast",     action="store_true", help="n_estimators=30 for testing")
-    parser.add_argument("--no_cache", action="store_true", help="Ignore existing OOS cache")
+    parser.add_argument("--repro",      action="store_true", help="Run USDJPY reproduction check only")
+    parser.add_argument("--ticker",     default="",          help="Run one instrument (USDJPY|NDX100|DJI30)")
+    parser.add_argument("--fast",       action="store_true", help="n_estimators=30 for testing")
+    parser.add_argument("--no_cache",   action="store_true", help="Ignore existing OOS cache")
+    parser.add_argument("--start_date", default="",          help="ISO date to start data window (e.g. 2024-01-01)")
+    parser.add_argument("--end_date",   default="",          help="ISO date to end data window (e.g. 2026-09-01)")
     args = parser.parse_args()
     _run(args)
