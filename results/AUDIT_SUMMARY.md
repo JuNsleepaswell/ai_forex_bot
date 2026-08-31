@@ -22,7 +22,7 @@ Five audit stages, covering the full pipeline from raw data to published numbers
 
 ## Bugs Found and Fixed
 
-23 findings. 15 produced materially wrong published numbers. 8 were correctness, disclosure, or reporting-integrity gaps that did not change a gate verdict (#14: dead code; #15: disclosure only; #16: annotation asymmetry; #17: wrong audit narrative, gate correct throughout; #18: sentinel-as-value in Exp 11.4, gate verdict corrected from PASS→N/A; #20: formula error caught before first commit; #21: accounting error found during verification of Bug #19 before publication; #22: query bounds bug, no published numbers at stake when discovered).
+24 findings. 15 produced materially wrong published numbers. 9 were correctness, disclosure, or reporting-integrity gaps that did not change a gate verdict (#14: dead code; #15: disclosure only; #16: annotation asymmetry; #17: wrong audit narrative, gate correct throughout; #18: sentinel-as-value in Exp 11.4, gate verdict corrected from PASS→N/A; #20: formula error caught before first commit; #21: accounting error found during verification of Bug #19 before publication; #22: query bounds bug, no published numbers at stake when discovered; #24: dead configuration in study13b.py caught before any index data existed).
 
 | Bug | Severity | Published number affected | Direction of error |
 |---|---|---|---|
@@ -49,6 +49,7 @@ Five audit stages, covering the full pipeline from raw data to published numbers
 | #21 — Margin injections recorded but never credited to the wallet | Critical | Study 12 commit 4ee3499: ETH breach count 439→146; cumulative injections 23,847%→2,628.74% (flow). RESERVE and gate verdicts unchanged. Detected: verification of Bug #19 before corrected numbers were published. | Inflated (breach count and cumulative injection total were overstated due to cascade re-breaches on an uncredited wallet) |
 | #22 — MT5 datetime-bounded queries interpreted as server time, not UTC | High | None — audit had not run when discovered; would have truncated every range query window by 3 h, omitting rollover-session data. | Silent truncation (no published number existed yet) |
 | #23 — Round-trip commission double-counted as per-side | High | README: EURUSD all-in cost 1.1 pip → at least 0.5 pip (total pending session-weighted spread). "83% above break-even" claim retracted. | Inflated (doubled commission by assuming per-side charging) |
+| #24 — Per-instrument gap threshold existed but was never read | Medium | None — caught before NDX100/DJI30 data existed. Would have inflated the index edge by an unknown amount. | Inflated (contaminated Monday-open feature windows at every week boundary) |
 
 ---
 
