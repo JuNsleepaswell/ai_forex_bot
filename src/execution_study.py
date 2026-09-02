@@ -126,17 +126,21 @@ OUT_DIR = os.path.join("results", "execution_study")
 def _config_hash(n_estimators: int, device: str = "cpu",
                  gap_min_h: float = GAP_MASK_MIN_H,
                  start_date: str | None = None,
-                 end_date: str | None = None) -> str:
+                 end_date: str | None = None,
+                 drop_features: tuple[str, ...] | None = None) -> str:
     """Short hex hash of all config params that affect cached OOS data.
     Cache files are named oos_cache_{ticker}_{hash}.pkl so that changing
     any parameter (seeds, purge, thresholds, device, etc.) invalidates old
     caches automatically rather than silently reusing stale data.
     gap_min_h replaces GAP_MASK_MIN_H in the key — default produces identical hash.
+    drop_features only added to key when non-empty — preserves existing hashes.
     """
     key = (n_estimators, N_SEEDS, PURGE_BARS, FORWARD_BARS,
            LONG_THR, SHORT_THR, TRAIN_HOURS, TEST_HOURS, device,
            tuple(sorted(CANDIDATE_FEATURES)), gap_min_h,
            start_date, end_date)
+    if drop_features:
+        key = key + (("drop", tuple(sorted(drop_features))),)
     return hashlib.md5(str(key).encode()).hexdigest()[:8]
 
 
@@ -185,7 +189,7 @@ def _max_feature_lookback(features: list[str]) -> int:
 
 
 def _mask_gap_bars(df: pd.DataFrame, min_gap_h: float,
-                   max_lb: int, ticker: str) -> tuple[pd.DataFrame, int]:
+                   max_lb: int, ticker: str) -> tuple[pd.DataFrame, int, int]:
     """Remove rows whose feature windows span a large timestamp gap.
 
     For every gap > min_gap_h hours in df's DatetimeIndex, drops the
@@ -196,10 +200,11 @@ def _mask_gap_bars(df: pd.DataFrame, min_gap_h: float,
 
     After dropping, asserts that no resumption row survived.
 
-    Returns (masked_df, n_rows_removed).
+    Returns (masked_df, n_rows_removed, n_gaps_detected).
+    n_gaps_detected: number of gaps above min_gap_h, regardless of bars removed.
     """
     if max_lb == 0:
-        return df, 0
+        return df, 0, 0
 
     dt_h = df.index.to_series().diff().dt.total_seconds() / 3600
     gap_positions: list[int] = [
@@ -208,7 +213,7 @@ def _mask_gap_bars(df: pd.DataFrame, min_gap_h: float,
     ]
 
     if not gap_positions:
-        return df, 0
+        return df, 0, 0
 
     mask_set: set[int] = set()
     for pos in gap_positions:
@@ -232,7 +237,7 @@ def _mask_gap_bars(df: pd.DataFrame, min_gap_h: float,
     n = len(mask_set)
     print(f"  [{ticker}] gap masking: {n} bars removed across "
           f"{len(gap_positions)} gap(s) (max_lookback={max_lb})")
-    return masked_df, n
+    return masked_df, n, len(gap_positions)
 
 
 def _apply_min_hold(raw_sigs: np.ndarray, min_hold: int) -> np.ndarray:
@@ -400,17 +405,20 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool,
                   device: str = "cpu", n_jobs: int = N_JOBS,
                   gap_min_h: float = GAP_MASK_MIN_H,
                   start_date: str | None = None,
-                  end_date: str | None = None) -> OOSData | None:
+                  end_date: str | None = None,
+                  drop_features: list[str] | None = None) -> OOSData | None:
     """
     Walk-forward with N_SEEDS random states, collecting per-bar OOS probabilities.
 
     Cached to results/execution_study/oos_cache_{ticker}.pkl.
     On a cache hit, also checks n_estimators matches -- if not, rebuilds.
 
-    gap_min_h : gap threshold in hours for feature-window masking (default GAP_MASK_MIN_H=200h).
-                Use 40h for index CFDs to catch ~48h weekend gaps.
-    start_date: ISO date string (e.g. '2024-01-01') to filter df before WFO. Included in hash.
-    end_date  : ISO date string to filter df before WFO. Included in hash.
+    gap_min_h     : gap threshold in hours for feature-window masking (default 200h).
+    start_date    : ISO date string to filter df before WFO. Included in hash.
+    end_date      : ISO date string to filter df before WFO. Included in hash.
+    drop_features : feature names to exclude from training/prediction. Only in
+                    cache key when non-empty, so drop_features=None preserves
+                    existing cache hashes.
 
     Returns dict with:
       probas              : (n_oos, N_SEEDS) float64 -- P(Up) from each seed
@@ -423,10 +431,13 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool,
       ticker              : str
       n_windows           : int
       n_gap_bars_removed  : int                      -- bars removed by gap masking
+      n_gaps_detected     : int                      -- gaps above threshold (may be 0)
       gap_min_h           : float                    -- threshold used
     """
+    drop_feats_key = tuple(sorted(drop_features)) if drop_features else None
     os.makedirs(OUT_DIR, exist_ok=True)
-    cfg_hash   = _config_hash(n_estimators, device, gap_min_h, start_date, end_date)
+    cfg_hash   = _config_hash(n_estimators, device, gap_min_h, start_date, end_date,
+                              drop_feats_key)
     cache_path = os.path.join(OUT_DIR, f"oos_cache_{ticker}_{cfg_hash}.pkl")
 
     if use_cache and os.path.exists(cache_path):
@@ -446,6 +457,8 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool,
     if end_date:
         df = df[df.index <= pd.Timestamp(end_date)]
     features = _resolve_features(df)
+    if drop_features:
+        features = [f for f in features if f not in drop_features]
     if len(features) < 4:
         print(f"  [{ticker}] only {len(features)} features -- skip")
         return None
@@ -455,7 +468,7 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool,
     df["_label"] = (df["_fwd_ret"] > 0).astype(int)
 
     max_lb = _max_feature_lookback(features)
-    df, n_gap_bars_removed = _mask_gap_bars(df, gap_min_h, max_lb, ticker)
+    df, n_gap_bars_removed, n_gaps_detected = _mask_gap_bars(df, gap_min_h, max_lb, ticker)
 
     n = len(df)
     if n < TRAIN_HOURS + PURGE_BARS + TEST_HOURS:
@@ -530,6 +543,7 @@ def _collect_oos(ticker: str, n_estimators: int, use_cache: bool,
         "n_windows":            n_windows,
         "n_estimators":         n_estimators,
         "n_gap_bars_removed":   n_gap_bars_removed,
+        "n_gaps_detected":      n_gaps_detected,
         "gap_min_h":            gap_min_h,
     }
     with open(cache_path, "wb") as f:

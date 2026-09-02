@@ -53,6 +53,16 @@ Five audit stages, covering the full pipeline from raw data to published numbers
 
 ---
 
+## Study 13b — Gap Threshold Correction (2026-09-02)
+
+The 40h index threshold was set on the reasoning that ~48h weekend gaps contaminate 182-bar feature windows. Applied, it removed 42,201 of 42,274 NDX100 bars (99.8%), leaving 69. The skip guard caught this before any result was produced.
+
+The reasoning was inconsistent with Study 2, which used a 200h threshold and left FX weekend gaps unmasked. Weekend gaps are scheduled market closures, not data outages; the masking mechanism exists for the latter (broker feed failures, e.g. NZDCAD 430h+ outages). A 48h weekend gap contaminating a 182-bar window applies identically to FX pairs — which Study 2 never masked. So either Study 2's FX results are contaminated too, or weekend gaps are not contamination. The NDX100 histogram shows zero gaps above 100h; the correct threshold for all three instruments is 100h, matching USDJPY. 0 bars removed is the expected and correct outcome. The zero-removal abort was rewritten to fire only when gaps above threshold exist but were not masked (masking logic failure), not on a zero count.
+
+This is an analysis error, not a code bug. No published number was affected — caught by the minimum-bars guard before any result was produced.
+
+---
+
 ## Published Numbers That Changed
 
 | Number | Before fix | After fix | Study |
