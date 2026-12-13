@@ -13,7 +13,13 @@
 
 Overall (G2, G3, G4, G5 all required): **FAIL**.
 
-No closing gate (G2, G3, G5) failed. G4 failed: reported; the pre-committed closing rule does not cover G4, so the decision is the user's.
+**STUDY FAILS (G4: Sharpe 0.297 after financing vs 0.4 gate).**
+
+Report-only context (generated from results): always-long Sharpe 0.746 > strategy 0.478; deflated Sharpe ratio 0.001 over 17 trials; sibling indices fail (US500 -2.23, NDX100 -0.01); sub-period 3 Sharpe -0.400 (negative).
+
+The swap value is the Study 13a recorded fallback (MT5 terminal unreachable); a re-read from MT5 was deliberately NOT done (decision 2026-12-14), so the verdict rests on the recorded values (swap_long -7.38, swap_short -0.8, mode 5; triple-swap day assumed Friday).
+
+**Closing rule.** The closing rule specified before the results (G2/G3/G5 only) was narrower than the study's own pass rule (G2-G5 all required) and narrower than it should have been. On 2026-12-14, after the results, the failure of the pass rule was ruled to close the H1 directional path on all instruments. No gate, threshold or pass rule was added or changed after the results; only the consequence of the already-pre-committed overall FAIL was decided, and it is recorded here.
 
 ## 1. Sibling consistency (report only)
 
@@ -60,7 +66,7 @@ Median of all ticks in the tick history: 100.0 pips.
 
 ## 4. Financing (G4)
 
-Swap source: Study 13a FINDINGS.md (results/broker_costs), recorded 2026-08; swap_rollover3days not recorded there; MT5 unavailable (RuntimeError: mt5.initialize failed: (-10003, "IPC initialize failed, Pipe server didn't answer in 60 sec")). swap_long = -7.38, swap_short = -0.8, swap_mode = 5 (interpreted as MT5 SYMBOL_SWAP_MODE_INTEREST_CURRENT: annual % of price, 360-day year; Study 13a flagged this conversion as uncertain). Triple-swap weekday = 4 (ASSUMED Friday; not available).
+Swap source: Study 13a FINDINGS.md (results/broker_costs), recorded 2026-08; swap_rollover3days not recorded there; MT5 unavailable on the first run (terminal unreachable) and a re-read was deliberately not performed (decision 2026-12-14). swap_long = -7.38, swap_short = -0.8, swap_mode = 5 (interpreted as MT5 SYMBOL_SWAP_MODE_INTEREST_CURRENT: annual % of price, 360-day year; Study 13a flagged this conversion as uncertain). Triple-swap weekday = 4 (ASSUMED Friday; not available).
 
 | Item | Value |
 |---|---|

@@ -158,7 +158,7 @@
    "swap_short": -0.8,
    "swap_mode": 5,
    "swap_rollover3days": null,
-   "source": "Study 13a FINDINGS.md (results/broker_costs), recorded 2026-08; swap_rollover3days not recorded there; MT5 unavailable (RuntimeError: mt5.initialize failed: (-10003, \"IPC initialize failed, Pipe server didn't answer in 60 sec\"))"
+   "source": "Study 13a FINDINGS.md (results/broker_costs), recorded 2026-08; swap_rollover3days not recorded there; MT5 unavailable on the first run (terminal unreachable) and a re-read was deliberately not performed (decision 2026-12-14)"
   },
   "triple_day": 4,
   "triple_day_assumed": true,
@@ -310,7 +310,11 @@
    "G5": true
   },
   "overall_pass": false,
+  "study_failed": true,
+  "failed_gates": [
+   "G4"
+  ],
   "closing_failures": [],
-  "h1_closed_on_all_instruments": false
+  "h1_closed_on_all_instruments": true
  }
 }

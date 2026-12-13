@@ -287,8 +287,18 @@ def check3(S: Series, ticks: pd.DataFrame) -> dict:
 
 
 # ------------------------------------------------------------- check 4 ------
+# AMENDMENT 2026-12-14 (user decision, post-results): do NOT re-read swap from MT5; use the
+# Study 13a recorded values.  The first run tried MT5 and the terminal was unreachable.
+SWAP_REREAD_FROM_MT5 = False
+
+
 def read_swap() -> dict:
-    """Read-only symbol_info query.  Never sends an order."""
+    """Swap parameters.  With SWAP_REREAD_FROM_MT5 False (current decision) MT5 is never contacted."""
+    if not SWAP_REREAD_FROM_MT5:
+        d = dict(SWAP_FALLBACK_13A)
+        d["source"] += ("; MT5 unavailable on the first run (terminal unreachable) and a re-read was "
+                        "deliberately not performed (decision 2026-12-14)")
+        return d
     try:
         import MetaTrader5 as mt5
         if not mt5.initialize():
@@ -457,12 +467,66 @@ def check7(S: Series) -> dict:
 
 
 # ---------------------------------------------------------------- verdict ---
+# AMENDMENT 2026-12-14 (made AFTER the results, by the user; recorded, not a new gate):
+# the pre-committed closing rule (GATES_THAT_CLOSE_H1 = G2/G3/G5) was narrower than the
+# pre-committed pass rule (OVERALL_PASS_REQUIRES = G2..G5).  The user decided that failing
+# the study's own pass rule closes the H1 path.  No gate, threshold or pass rule was added
+# or changed after the results; only the consequence of the existing overall FAIL was set.
+CLOSE_ON_OVERALL_FAIL = True
+
+
 def verdict(r: dict) -> dict:
     g = {"G2": r["check2"]["passed"], "G3": r["check3"]["passed"],
          "G4": r["check4"]["passed"], "G5": r["check5"]["passed"]}
     closes = [k for k in GATES_THAT_CLOSE_H1 if not g[k]]
-    return {"gates": g, "overall_pass": all(g[k] for k in OVERALL_PASS_REQUIRES),
-            "closing_failures": closes, "h1_closed_on_all_instruments": bool(closes)}
+    overall = all(g[k] for k in OVERALL_PASS_REQUIRES)
+    return {"gates": g, "overall_pass": overall, "study_failed": not overall,
+            "failed_gates": [k for k in OVERALL_PASS_REQUIRES if not g[k]],
+            "closing_failures": closes,
+            "h1_closed_on_all_instruments": bool(closes) or (CLOSE_ON_OVERALL_FAIL and not overall)}
+
+
+def failure_detail(r: dict) -> str:
+    """Why the study failed, generated from results (e.g. 'G4: Sharpe 0.297 after financing vs 0.4 gate')."""
+    parts = []
+    v = r["verdict"]
+    if "G2" in v["failed_gates"]:
+        parts.append(f"G2: {r['check2']['n_positive']}/{N_SUBPERIODS} sub-periods positive vs {G2_MIN_POSITIVE_SUBPERIODS} required")
+    if "G3" in v["failed_gates"]:
+        parts.append(f"G3: Sharpe {r['check3']['sharpe_p50']:.3f} at p50 / {r['check3']['sharpe_p90']:.3f} at p90 "
+                     f"vs {G3_SHARPE_MIN_P50} / {G3_SHARPE_MIN_P90} gates")
+    if "G4" in v["failed_gates"]:
+        parts.append(f"G4: Sharpe {r['check4']['sharpe_after']:.3f} after financing vs {G4_SHARPE_MIN} gate")
+    if "G5" in v["failed_gates"]:
+        parts.append(f"G5: Sharpe {r['check5']['observed']:.3f} vs permutation p{G5_PERCENTILE} {r['check5']['null_p95']:.3f}")
+    return "; ".join(parts)
+
+
+def context_line(r: dict) -> str:
+    """Report-only context, generated from results.json."""
+    c1, c2, c5, c6 = r["check1"], r["check2"], r["check5"], r["check6"]
+    bits = []
+    al, obs = c5["always_long_sharpe"], c5["observed"]
+    bits.append(f"always-long Sharpe {al:.3f} {'>' if al > obs else '<='} strategy {obs:.3f}")
+    bits.append(f"deflated Sharpe ratio {c6['dsr']:.3f} over {c6['n_trials']} trials")
+    sib = [x for x in c1["rows"] if x["window"] == "full OOS" and x["ticker"] in SIBLINGS]
+    fails = [x["ticker"] for x in sib if x["net_sharpe"] <= SIBLING_SHARPE_REF]
+    bits.append("sibling indices fail (" + ", ".join(f"{x['ticker']} {x['net_sharpe']:+.2f}" for x in sib) + ")"
+                if len(fails) == len(sib) else
+                "sibling indices: " + ", ".join(f"{x['ticker']} {x['net_sharpe']:+.2f}" for x in sib))
+    last = c2["sub"][-1]["net_sharpe"]
+    bits.append(f"sub-period {len(c2['sub'])} Sharpe {last:+.3f}" + (" (negative)" if last < 0 else ""))
+    return "; ".join(bits)
+
+
+def swap_note(r: dict) -> str:
+    sw = r["check4"]["swap"]
+    if "MT5 unavailable" in sw["source"]:
+        return ("The swap value is the Study 13a recorded fallback (MT5 terminal unreachable); a re-read from "
+                "MT5 was deliberately NOT done (decision 2026-12-14), so the verdict rests on the recorded values "
+                f"(swap_long {sw['swap_long']}, swap_short {sw['swap_short']}, mode {sw['swap_mode']}; triple-swap day "
+                f"{'assumed Friday' if r['check4']['triple_day_assumed'] else r['check4']['triple_day']}).")
+    return f"Swap read from MT5 ({sw['source']})."
 
 
 # ----------------------------------------------------------------- report ---
@@ -486,12 +550,17 @@ def render(r: dict) -> str:
          f"| G4 financing | net Sharpe > {G4_SHARPE_MIN} after swap | **{_pf(v['gates']['G4'])}** ({c4['sharpe_after']:.3f}){_marginal(c4['sharpe_after'], G4_SHARPE_MIN)} |",
          f"| G5 timing skill | observed > p{G5_PERCENTILE} of {G5_N_PERM} permutations | **{_pf(v['gates']['G5'])}** ({c5['observed']:.3f} vs {c5['null_p95']:.3f}){_marginal(c5['observed'], c5['null_p95'])} |",
          "", f"Overall (G2, G3, G4, G5 all required): **{_pf(v['overall_pass'])}**.", ""]
-    if v["h1_closed_on_all_instruments"]:
-        L += [f"**{', '.join(v['closing_failures'])} failed => the H1 directional path is closed on all instruments; "
-              "the live study is not run (pre-committed rule).**", ""]
+    if v["study_failed"]:
+        L += [f"**STUDY FAILS ({failure_detail(r)}).**", "",
+              f"Report-only context (generated from results): {context_line(r)}.", "",
+              swap_note(r), "",
+              "**Closing rule.** The closing rule specified before the results (G2/G3/G5 only) was narrower than the study's own "
+              "pass rule (G2-G5 all required) and narrower than it should have been. On 2026-12-14, after the results, the failure of the "
+              "pass rule was ruled to close the H1 directional path on all instruments. No gate, threshold or pass rule was added or "
+              "changed after the results; only the consequence of the already-pre-committed overall FAIL was decided, and it is "
+              "recorded here.", ""]
     else:
-        L += ["No closing gate (G2, G3, G5) failed." +
-              ("" if v["overall_pass"] else " G4 failed: reported; the pre-committed closing rule does not cover G4, so the decision is the user's."), ""]
+        L += ["Study passes all required gates.", ""]
     L += ["## 1. Sibling consistency (report only)", "",
           "| Ticker | Window | Bars | Cost (pips RT) | Net Sharpe at measured cost | Gross Sharpe |", "|---|---|---|---|---|---|"]
     for x in c1["rows"]:
@@ -576,10 +645,31 @@ def dji30_status(repo: str = REPO) -> str:
     r = json.load(open(rp, encoding="utf-8"))
     v = r["verdict"]
     g = ", ".join(f"{k} {_pf(b)}" for k, b in v["gates"].items())
-    tail = ("H1 path CLOSED on all instruments; live study not run" if v["h1_closed_on_all_instruments"]
-            else ("robustness gates passed; live study awaits review" if v["overall_pass"]
-                  else "no closing gate failed but G4 failed; decision pending"))
-    return f"{base}; post-hoc robustness (`results/dji30_robustness/FINDINGS.md`): {g} -- {tail}"
+    if v["study_failed"]:
+        return (f"{base}; post-hoc robustness study (`results/dji30_robustness/FINDINGS.md`) FAILS "
+                f"({failure_detail(r)}); {g}. Report-only context: {context_line(r)}. "
+                f"{swap_note(r)}")
+    return f"{base}; post-hoc robustness gates all passed ({g}); live study awaits review"
+
+
+def h1_verdict(repo: str = REPO) -> str:
+    """H1 directional-path verdict, generated from exp2b_pair_breakeven.csv + results.json."""
+    try:
+        pb = pd.read_csv(os.path.join(repo, "results", "execution_study", "exp2b_pair_breakeven.csv"))
+        pb = pb[pb.measured_rt_pips.notna()]
+        fails = [r.ticker for r in pb.itertuples() if not (float(r.be_sharpe_hi) >= float(r.measured_rt_pips))]
+        clears = [r.ticker for r in pb.itertuples() if float(r.be_sharpe_hi) >= float(r.measured_rt_pips)]
+        parts = [f"{t}: break-even {float(pb[pb.ticker == t].be_sharpe_hi.iloc[0]):.3g} vs measured "
+                 f"{float(pb[pb.ticker == t].measured_rt_pips.iloc[0]):.3g} pips RT" for t in pb.ticker]
+        r = json.load(open(os.path.join(repo, "results", "dji30_robustness", "results.json"), encoding="utf-8"))
+    except Exception:                                          # noqa: BLE001
+        return "verdict unavailable (Exp 2b CSV or robustness results missing)"
+    closed = r["verdict"]["h1_closed_on_all_instruments"]
+    s = (f"Exp 2b (Sharpe-0.4 break-even vs Study 13a measured cost): {'; '.join(parts)}. "
+         f"Does not clear: {', '.join(fails) if fails else 'none'}; clears: {', '.join(clears) if clears else 'none'}"
+         f" (post-hoc). The clearing ticker was then put through the post-hoc DJI30 robustness study, which "
+         f"{'FAILS' if r['verdict']['study_failed'] else 'passes'} ({failure_detail(r) or 'all gates'})")
+    return s + (" -- the H1 directional path is CLOSED on all instruments." if closed else ".")
 
 
 # ------------------------------------------------------------------- main ---

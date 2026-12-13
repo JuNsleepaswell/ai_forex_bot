@@ -180,9 +180,18 @@ class TestVerdictAndStatus:
             v = dr.verdict(self._r(*args))
             assert v["h1_closed_on_all_instruments"] and not v["overall_pass"]
 
-    def test_g4_failure_alone_does_not_close(self):
+    def test_g4_failure_fails_the_study_and_closes_h1_by_amendment(self):
         v = dr.verdict(self._r(True, True, False, True))
-        assert not v["h1_closed_on_all_instruments"] and not v["overall_pass"]
+        assert v["study_failed"] and v["failed_gates"] == ["G4"]
+        assert v["closing_failures"] == []            # pre-committed closing rule untouched
+        assert v["h1_closed_on_all_instruments"]      # amendment 2026-12-14: overall FAIL closes H1
+        assert dr.GATES_THAT_CLOSE_H1 == ("G2", "G3", "G5")
+
+    def test_read_swap_never_touches_mt5_when_reread_disabled(self, monkeypatch):
+        assert dr.SWAP_REREAD_FROM_MT5 is False
+        monkeypatch.setitem(sys.modules, "MetaTrader5", None)     # any import would raise
+        sw = dr.read_swap()
+        assert sw["swap_long"] == -7.38 and "deliberately not performed" in sw["source"]
 
     def test_status_line_generated_from_csv(self, tmp_path):
         d = tmp_path / "results" / "execution_study"
@@ -191,13 +200,27 @@ class TestVerdictAndStatus:
             d / "exp2b_pair_breakeven.csv", index=False)
         s = dr.dji30_status(str(tmp_path))
         assert "134.4" in s and "clears" in s and "not yet run" in s
+        import json
         (tmp_path / "results" / "dji30_robustness").mkdir()
         import json
-        json.dump({"verdict": {"gates": {"G2": False, "G3": True, "G4": True, "G5": True},
-                               "overall_pass": False, "h1_closed_on_all_instruments": True}},
-                  open(tmp_path / "results" / "dji30_robustness" / "results.json", "w"))
+        res = {"verdict": {"gates": {"G2": True, "G3": True, "G4": False, "G5": True}, "overall_pass": False,
+                           "study_failed": True, "failed_gates": ["G4"], "h1_closed_on_all_instruments": True},
+               "check2": {"n_positive": 2, "sub": [{"net_sharpe": 0.7}, {"net_sharpe": 1.0}, {"net_sharpe": -0.4}]},
+               "check3": {"sharpe_p50": 0.5, "sharpe_p90": 0.2},
+               "check4": {"sharpe_after": 0.297, "triple_day_assumed": True,
+                          "swap": {"swap_long": -7.38, "swap_short": -0.8, "swap_mode": 5, "source": "x; MT5 unavailable"}},
+               "check5": {"observed": 0.478, "null_p95": 0.45, "always_long_sharpe": 0.746},
+               "check6": {"dsr": 0.001, "n_trials": 17},
+               "check1": {"rows": [{"ticker": "US500", "window": "full OOS", "net_sharpe": -2.2},
+                                   {"ticker": "NDX100", "window": "full OOS", "net_sharpe": -0.01}]}}
+        json.dump(res, open(tmp_path / "results" / "dji30_robustness" / "results.json", "w"))
         s2 = dr.dji30_status(str(tmp_path))
-        assert "G2 FAIL" in s2 and "CLOSED" in s2
+        assert "FAILS (G4: Sharpe 0.297 after financing vs 0.4 gate)" in s2
+        assert "always-long Sharpe 0.746 > strategy 0.478" in s2 and "deflated Sharpe ratio 0.001 over 17 trials" in s2
+        assert "sibling indices fail" in s2 and "sub-period 3 Sharpe -0.400 (negative)" in s2
+        assert "recorded fallback" in s2 and "deliberately NOT done" in s2
+        h = dr.h1_verdict(str(tmp_path))
+        assert "CLOSED on all instruments" in h and "DJI30" in h
 
     def test_render_smoke(self):
         S = dr.Series(_fake_ood(n=2500, seed=2, n_seeds=3))
