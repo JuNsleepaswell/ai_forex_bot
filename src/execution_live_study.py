@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
 """
+
+STATUS (2026-12-14): BUILT, NOT RUN -- closed by the post-hoc DJI30 robustness study
+(src/dji30_robustness.py: G4 financing gate failed).  Code kept; do not start it without a
+new, documented decision.
+
 execution_live_study.py -- live execution study (DEMO ACCOUNT ONLY).
 
 Question: the H1 directional path was declared "closed" against a stale cost
