@@ -320,6 +320,17 @@ class TestBenchmarkAndVerdict:
         mp.undo()
         assert free.sum() > b.sum()
 
+    def test_benchmark_is_not_flat_when_etf_returns_have_holiday_gaps(self):
+        """Regression: ETF returns are NaN on FX-only days of the master calendar; the benchmark must still form weights."""
+        rng = np.random.default_rng(11)
+        master = pd.bdate_range("2014-01-01", periods=900)
+        etf_idx = master.delete(np.arange(7, 900, 11))          # ETF market closed on some master days
+        etf = pd.DataFrame(100 * np.exp(np.cumsum(rng.normal(0.0004, 0.01, (len(etf_idx), 3)), axis=0)),
+                           index=etf_idx, columns=list("ABC"))
+        rates = pd.DataFrame({"USD": 1.0}, index=sorted(set(s14._month_end(master))))
+        b = s14.run_benchmark(etf, master, rates)
+        assert b.iloc[400:].std() > 0 and np.isfinite(s14.sharpe_d(b.iloc[400:].values))
+
     def test_closing_rule_logic(self, monkeypatch):
         def ev(g):
             return {"gates": g, "closing_failures": [k for k in s14.GATES_THAT_CLOSE_PATH if not g[k]]}

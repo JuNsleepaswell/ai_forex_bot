@@ -171,6 +171,19 @@ SRC = os.path.join(REPO, "src")
 RF_COL = "USD"
 SQRT_D = np.sqrt(ANN_DAYS)
 
+# ---------------------------------------------------------------------------------------------
+# AMENDMENTS (dated, made after seeing results; none changes a constant, gate or the closing rule)
+# ---------------------------------------------------------------------------------------------
+AMENDMENTS = [
+    ("2026-12-14", "BUG FIX, G8 benchmark. First run: run_benchmark() returned identically zero, so the "
+                   "benchmark Sharpe was NaN and G8 was evaluated against NaN. Cause: the benchmark's trailing "
+                   "252-day vol was a rolling window over the master calendar, in which ETF returns are NaN on "
+                   "FX-only days (US holidays), so the window never filled. Fix: the vol is computed on each "
+                   "ETF's own calendar and forward-filled. Benchmark definition (constants) unchanged. The "
+                   "first-run primary-arm numbers did not depend on the benchmark and are unchanged. A "
+                   "regression test with holiday gaps was added."),
+]
+
 
 def _out(*p) -> str:
     return os.path.join(REPO, OUT_DIR, *p)
@@ -494,13 +507,15 @@ def run_benchmark(etf_px: pd.DataFrame, master: pd.DatetimeIndex, rates: pd.Data
     """Equal-risk long-only buy-and-hold of the ETFs (monthly rebalance, 1/trailing-252d-vol weights),
     G10 FX flat in cash, ETF costs and the same ETF financing rule.  Unscaled; Sharpe is invariant to the
     vol-matching constant because every term is linear in it."""
-    R = etf_px.pct_change().reindex(master)
-    vol = R.rolling(BENCH_VOL_WINDOW).std().shift(1)
+    R_own = etf_px.pct_change()
+    R = R_own.reindex(master)
+    # vol on each ETF's OWN calendar (rolling over the master calendar never fills: ETF returns are NaN on FX-only days)
+    vol = R_own.rolling(BENCH_VOL_WINDOW).std().reindex(master).ffill().shift(1)
     me = _month_end(master)
     first = pd.Series(master, index=master).groupby(me).transform("min").values == master
     w_raw = (1.0 / vol).where(vol > 0)
     w = w_raw.div(w_raw.sum(axis=1), axis=0)
-    w0 = w.where(pd.Series(first, index=master), np.nan)
+    w0 = w.where(np.repeat(first[:, None], w.shape[1], axis=1))
     w0 = w0.groupby(me).transform("first").fillna(0.0)
     g = (1.0 + R.fillna(0.0))
     drift = g.groupby(me).cumprod().groupby(me).shift(1).fillna(1.0)     # growth since month start, as of day open
@@ -622,7 +637,7 @@ def failure_detail(ev: dict) -> str:
     parts = []
     g = ev["gates"]
     if not g["G1"]:
-        parts.append(f"G1: net Sharpe {p['sharpe']:.3f} vs > {GATE_G1_SHARPE}")
+        parts.append(f"G1: Sharpe (net) {p['sharpe']:.3f} vs > {GATE_G1_SHARPE}")
     if not g["G5"]:
         parts.append(f"G5: most recent sub-period Sharpe {p['sub'][-1]['sharpe']:+.3f} vs > {GATE_G5_RECENT_SHARPE}")
     if not g["G8"]:
@@ -690,7 +705,9 @@ def render(r: dict) -> str:
           f"xgb {meta['mean_gross']['xgb']:.4f}, control {meta['mean_gross']['control']:.4f}.",
           f"FX broker mark-up {meta['fx_markup_pa']:.2f}% p.a. (median of {meta['fx_markup_n']} G10 pairs, Study 13a swap table); ETF financing spread {ETF_FINANCING_SPREAD_PA:.1%} p.a. (ASSUMPTION; never measured). "
           "For the carry sleeve the rate differential is the carry income AND the financing and is included once.", "",
-          "## Limits and assumptions", "",
+          "## Amendments (dated, after results; no constant, gate or closing rule changed)", ""]
+    L += [f"- {d}: {t}" for d, t in AMENDMENTS]
+    L += ["", "## Limits and assumptions", "",
           "- The XGB vol forecast is the daily analogue of `vol_forecast.py` (which needs H1 bars unavailable for ETFs): same regressor settings, HAR-style daily features, applied at SLEEVE level, not per instrument.",
           "- Study 9's 12-month vol target is replaced by the arm scale inside the combined portfolio.",
           "- Excess-over-cash basis: ETF trend Sharpe is therefore not directly comparable with the published raw-return 0.46.",
@@ -708,7 +725,7 @@ def readme_status(repo: str = REPO) -> str:
     r = json.load(open(rp, encoding="utf-8"))
     ev = r["eval"]
     g = ", ".join(f"{k} {_pf(b)}" for k, b in ev["gates"].items())
-    head = (f"Study 14 (combined vol-forecast-sized trend + carry portfolio, `{OUT_DIR}/FINDINGS.md`): net Sharpe "
+    head = (f"Study 14 (combined vol-forecast-sized trend + carry portfolio, `{OUT_DIR}/FINDINGS.md`): Sharpe (net) "
             f"{ev['primary']['sharpe']:.3f}, passive benchmark {ev['bench_sharpe']:.3f}, deflated Sharpe {ev['dsr']['dsr']:.3f}; {g}")
     if ev["path_closed"]:
         return head + f" -- path CLOSED ({failure_detail(ev)})"
