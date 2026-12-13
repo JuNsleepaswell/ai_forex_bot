@@ -49,6 +49,35 @@ GATE_E92_SUBPER = 2
 NEAR_MISS_FRAC  = 0.10   # within 10% of threshold => report as near-miss
 
 # ---------------------------------------------------------------------------
+# AMENDMENT 2026-12-14 (Bug #25) -- outside the pre-committed constants block above.
+# Written and committed BEFORE any corrected number was computed. No gate or
+# threshold above is changed (GATE_E91_DEMEAN stays 0.2).
+#
+# Why: the original Exp 9.1 "demeaned Sharpe" subtracted the mean of the strategy's own
+# NET return series (`valid - valid.mean()`), so its Sharpe is 0 by construction (the
+# published "-0.000"). It could never pass; it said nothing about carry.
+#
+# PRIMARY definition (feeds GATE_E91_DEMEAN, threshold 0.2):
+#   For each currency i, form its TOTAL monthly excess return  tot_i[t] = spot_i[t] +
+#   carry_income_i[t]  (the same two terms _backtest adds), subtract that currency's own
+#   full-sample mean (over the months of the strategy's valid net series), and re-run the
+#   UNCHANGED strategy on the demeaned series: same signals, same positions (the scaled
+#   weights actually traded), same BASELINE_COST_BPS cost, no carry_income term (it is
+#   inside tot_i). Sharpe of the resulting net series is the demeaned Sharpe. This removes
+#   each currency's average return (spot drift AND average carry) and keeps only time-varying
+#   selection skill -- what the gate was meant to test. It is a diagnostic: it uses the
+#   full-sample mean (future information).
+#
+# SECONDARY (report-only, never gates): demean SPOT only and keep carry income as is.
+#   Near-automatic for carry, since the income is left in; shown only for contrast.
+#
+# The PRIMARY definition is also applied (informational, no verdict) to the Study 10.1
+# crash filters: each filter's positions are re-run on the demeaned currency series.
+# ---------------------------------------------------------------------------
+DEMEAN_PRIMARY_DEFINITION = "per-currency TOTAL (spot + carry income) excess return minus own full-sample mean; same positions and costs"
+DEMEAN_SECONDARY_DEFINITION = "per-currency SPOT return minus own full-sample mean; carry income kept (near-automatic, report-only)"
+
+# ---------------------------------------------------------------------------
 # Strategy parameters
 # ---------------------------------------------------------------------------
 BASELINE_COST_BPS  = 2.0
