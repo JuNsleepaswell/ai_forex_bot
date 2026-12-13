@@ -8,6 +8,8 @@ Before any methodology, here is what the research found.
 
 ### H1 FX directional signal — real edge, unreachable execution
 
+> **Status: the "closed" verdict below is under re-examination (Study 13c, live execution — `src/execution_live_study.py`; see Bug #23 cost correction).** It was reached against a stale cost assumption (retail ECN at 0.8–0.9 pip). Exp 2b (`src/execution_study.py`; fine grid, extended post-hoc down to 0.10 pip and to NDX100/DJI30) compares each ticker's Sharpe-0.4 and zero-Sharpe break-even with its Study 13a measured cost (auto-generated table in `FINDINGS.md`). Result: EURUSD, USDJPY and NDX100 do **not** clear their measured cost at Sharpe 0.4 (for FX, commission alone, ~0.5 pip, exceeds the break-even), so the directional path stays closed for them; DJI30 is the only ticker that clears. The live study is therefore restricted to DJI30 (30-seed median-probability signal, demo account only) and has no verdict until it reaches its pre-committed minimum sample. No published number below has been changed. (Labelled 13c because "Study 13b" below is the lower-cost-instrument backtest.)
+
 Walk-forward XGBoost on 15 currency pairs, 30 random seeds per window, 24-bar purge gaps between training and test. The signal is real: gross edge confirmed out-of-sample across the fleet.
 
 Break-even is **0.6 pip round-trip**. A retail raw-spread ECN account costs 0.8–0.9 pips — above the threshold. CME Euro FX futures (6E), the best available retail alternative, price at **0.62 pips** at the cheapest realistic commission (AMP Futures, $1.50 RT). The gap between break-even and the best retail futures execution is 3.3%. The edge exists and is not reachable.
@@ -18,7 +20,7 @@ Break-even is **0.6 pip round-trip**. A retail raw-spread ECN account costs 0.8�
 
 **Study 13b (H1 directional signal on lower-cost instruments, 2019-01-02 → 2026-03-03, 7.7-year matched window):** Same signal as Study 2, re-tested on the three cheaper instruments. 9 pre-committed gates (3× B2 break-even + 3× 2 B3 net Sharpe). Results: **DJI30 passes B2 and B3 at median cost** (break-even 0.1× actual, Sharpe at actual +0.567, gate ≥ 0.4); fails B3 at p99 cost (Sharpe −0.030 at 580-pip RT — extreme tail spread). **USDJPY fails all three gates** (break-even 0.1×, but Sharpe at actual 0.929-pip cost = +0.169, below gate). **NDX100 fails all three gates** (Sharpe never reaches 0.4 even at 0.1× cost; peak +0.345 at near-zero cost). Signal strength ranking: DJI30 > USDJPY > NDX100. The finding is not deployable as stated: DJI30's p99 spread (580 pips RT) wipes the edge under tail conditions, and the demo-account cost figures are a lower bound on live costs. Full results: `results/study13b/FINDINGS.md`.
 
-Longer holds do not solve this: the signal is a single-bar microstructure effect that decays within 1–2 bars. At h=8 bars the median cross-pair edge is +0.44 pips — below the 2.5-pip gate. Conviction filtering (top decile, quintile, tercile by prediction confidence) does not produce net Sharpe > 0.4 at 1.8-pip cost. The directional path is closed.
+Longer holds do not solve this: the signal is a single-bar microstructure effect that decays within 1–2 bars. At h=8 bars the median cross-pair edge is +0.44 pips — below the 2.5-pip gate. Conviction filtering (top decile, quintile, tercile by prediction confidence) does not produce net Sharpe > 0.4 at 1.8-pip cost. The directional path was declared closed; that verdict is **under re-examination (Study 13c; see Bug #23 cost correction)**.
 
 ---
 
@@ -44,7 +46,7 @@ Three crash filters were tested independently (trailing-vol hysteresis exit, 6-m
 
 ---
 
-**Summary:** Thirteen studies (seven initial + carry/momentum, crash filters, CME pricing, value factor, crypto basis, Study 13b), 57 formal gate comparisons, 2 study-level passes (vol forecast and ETF trend, both clearing all pre-committed gates). Study 13b: DJI30 passes 2 of 3 gates (B2 and B3 at median cost), fails B3 at p99; USDJPY and NDX100 fail all 3 each — consistent with chance at 57 gate comparisons (expected ~2.9 false positives by the 1-in-20 heuristic). Exp 4b (exposure-matched sizing) shows a passing gate result but is **not counted** as a study-level pass: it is a diagnostic experiment explicitly marked non-tradeable, and its sub-period 1 gate clearance (+0.007 above threshold) was enabled by a gap-masking step that was specified during the Stage 1 audit after the initial results were known (pre-masking SP1 delta was +0.145, missing the gate; post-masking +0.157, clearing it). A gate cleared by a post-hoc cleaning step is not a robust finding. The H1 directional path is closed: the signal clears break-even only at near-zero cost for USDJPY and not at all for NDX100; DJI30 passes median-cost tests but fails the tail. The carry path is closed by drawdown duration, not by the absence of a premium.
+**Summary:** Thirteen studies (seven initial + carry/momentum, crash filters, CME pricing, value factor, crypto basis, Study 13b), <!--gen:gates-->57<!--/gen--> formal gate comparisons, 2 study-level passes (vol forecast and ETF trend, both clearing all pre-committed gates). Study 13b: DJI30 passes 2 of 3 gates (B2 and B3 at median cost), fails B3 at p99; USDJPY and NDX100 fail all 3 each — consistent with chance at 57 gate comparisons (expected ~<!--gen:fp-->2.9<!--/gen--> false positives by the 1-in-20 heuristic). Exp 4b (exposure-matched sizing) shows a passing gate result but is **not counted** as a study-level pass: it is a diagnostic experiment explicitly marked non-tradeable, and its sub-period 1 gate clearance (+0.007 above threshold) was enabled by a gap-masking step that was specified during the Stage 1 audit after the initial results were known (pre-masking SP1 delta was +0.145, missing the gate; post-masking +0.157, clearing it). A gate cleared by a post-hoc cleaning step is not a robust finding. The H1 directional path's "closed" verdict is under re-examination (Study 13c; see Bug #23 cost correction). As published: the signal clears break-even only at near-zero cost for USDJPY and not at all for NDX100; DJI30 passes median-cost tests but fails the tail. The carry path is closed by drawdown duration, not by the absence of a premium.
 
 ---
 
@@ -56,9 +58,9 @@ The process is the product.
 
 **Twenty-four documented bugs, four of which retracted published results; Bug #17 introduced a fabricated causal narrative; Bug #21 found during self-verification before publication; Bug #22 silently truncated every datetime-bounded MT5 range query by 3 hours; Bug #23 double-counted commission as per-side and published a wrong all-in cost in the README; Bug #24 had dead configuration — GAP_THRESH in study13b.py defined per-instrument gap-masking thresholds that were never read by _collect_oos, meaning indices would have been evaluated with the 200h FX default threshold; caught before any index data existed. (The originally specified index threshold of 40h was itself an error: applying it removed 99.8% of NDX100 bars, since weekend gaps recur every 115-bar trading week and a 182-bar lookback spans more than one gap; threshold corrected to 100h, consistent with Study 2's treatment of FX weekend closures.)** Bug #9 (`edge_pips × h` inflation at h=12) caused 11/15 pairs to appear to pass a gate that only 2 actually pass — a published PASS turned into a FAIL. Bug #10 (cost charged at 2× the round-trip rate per leg) caused Exp 2 to report no break-even at any tested cost when the true figure is 0.6 pip RT. Bug #12 (carry income excluded from portfolio returns) caused the carry study to read gross Sharpe –0.066 — negative, contradicting 40 years of empirical literature — when the correct figure is +0.415. Bug #17 is different in kind: a hand-entered audit table recorded a wrong number (Exp 5 delta −0.141 instead of −0.003), then supplied a plausible mechanism to explain the non-existent effect. The gate verdict was always correct; the narrative was not. Bug #21 (injection crediting missing in `_margin_path`) was found during four-check verification of Bug #19's magnitude: the wallet was never updated on breach, causing cascade re-breaches and an inflated cumulative total (23,847% → 2,628.74%); the RESERVE and gate verdicts were unaffected.
 
-**Five-stage pipeline audit.** Stages: reproducibility, data integrity, feature leakage, train/test discipline, backtest mechanics, and reporting integrity. Every step is documented in [results/AUDIT.md](results/AUDIT.md). 268 test functions, 263 pass / 5 skip (standard run); 264 pass / 4 skip (--run-slow) — last verified 2026-08-20. Tests cover gap detection, cost accounting in every P&L function, FINDINGS.md auto-generation, README/FINDINGS cross-checks, Study 11 behavioral checks (temporal truncation, REER lag, carry income, universe restriction, BIS area mapping, staleness guards), and Study 12 behavioral checks (margin ratio formula, liquidation threshold, funding treatment, hourly-high breach detection, sentinel-as-value guard, contract calendar, basis formula, staleness guard, price sanity).
+**Five-stage pipeline audit.** Stages: reproducibility, data integrity, feature leakage, train/test discipline, backtest mechanics, and reporting integrity. Every step is documented in [results/AUDIT.md](results/AUDIT.md). <!--gen:tests-->440<!--/gen--> test items collected by `pytest --collect-only` (count generated by `src/readme_counts.py`; skips are included in the count). Tests cover gap detection, cost accounting in every P&L function, FINDINGS.md auto-generation, README/FINDINGS cross-checks, Study 11 behavioral checks (temporal truncation, REER lag, carry income, universe restriction, BIS area mapping, staleness guards), and Study 12 behavioral checks (margin ratio formula, liquidation threshold, funding treatment, hourly-high breach detection, sentinel-as-value guard, contract calendar, basis formula, staleness guard, price sanity).
 
-**Multiple-testing exposure reported against my own interest.** 57 formal gate comparisons across the pipeline. By the 1-in-20 heuristic (illustrative, not a p-value), roughly 2.9 false positives are expected. Six studies contain at least one passing gate (vol forecast, execution Exp 4b, ETF trend, bond BNDX, crypto ETH, Study 13b DJI30); two studies pass all their pre-committed gates (vol forecast and ETF trend). Study 11 passed 2 of 11 gates (Exp 11.3 return correlation, Exp 11.5 signal rank correlation); Exp 11.4 is N/A (no break-even exists); the value standalone and blend gates all failed. Study 12: 6/24 gates pass; ETH 9.1% retracted under single-entry lifecycle (Bug #19, amended by Bug #21 — 146 breaches, RESERVE 354.83%, realistic cap 504.8%, net/realistic 2.70%; under monthly re-margin: 0 breaches, 9.08% on 150% capital). BTC Arm B is the most marginal pass in the pipeline (all three gates marginal; 22 rolls; no March 2020 data). Study 13b: DJI30 passes B2 and B3_MED (+0.567 at 100-pip median RT cost); fails B3_P99 (−0.030 at 580-pip tail cost). USDJPY and NDX100 fail all gates. The most marginal single-gate pass (Exp 4b) cleared its tightest sub-period gate by 4.8% of threshold on a diagnostic experiment explicitly marked non-tradeable. **Post-hoc disclosure:** the gap-masking step that moved the verdict was specified after the initial results were known (pre-masking SP1 delta +0.145, missing the gate by 0.005; post-masking +0.157, clearing it by 0.007). Threshold sensitivity results are in `results/AUDIT.md`.
+**Multiple-testing exposure reported against my own interest.** <!--gen:gates-->57<!--/gen--> formal gate comparisons across the pipeline. By the 1-in-20 heuristic (illustrative, not a p-value), roughly <!--gen:fp-->2.9<!--/gen--> false positives are expected. Six studies contain at least one passing gate (vol forecast, execution Exp 4b, ETF trend, bond BNDX, crypto ETH, Study 13b DJI30); two studies pass all their pre-committed gates (vol forecast and ETF trend). Study 11 passed 2 of 11 gates (Exp 11.3 return correlation, Exp 11.5 signal rank correlation); Exp 11.4 is N/A (no break-even exists); the value standalone and blend gates all failed. Study 12: 6/24 gates pass; ETH 9.1% retracted under single-entry lifecycle (Bug #19, amended by Bug #21 — 146 breaches, RESERVE 354.83%, realistic cap 504.8%, net/realistic 2.70%; under monthly re-margin: 0 breaches, 9.08% on 150% capital). BTC Arm B is the most marginal pass in the pipeline (all three gates marginal; 22 rolls; no March 2020 data). Study 13b: DJI30 passes B2 and B3_MED (+0.567 at 100-pip median RT cost); fails B3_P99 (−0.030 at 580-pip tail cost). USDJPY and NDX100 fail all gates. The most marginal single-gate pass (Exp 4b) cleared its tightest sub-period gate by 4.8% of threshold on a diagnostic experiment explicitly marked non-tradeable. **Post-hoc disclosure:** the gap-masking step that moved the verdict was specified after the initial results were known (pre-masking SP1 delta +0.145, missing the gate by 0.005; post-masking +0.157, clearing it by 0.007). Threshold sensitivity results are in `results/AUDIT.md`.
 
 See [results/AUDIT_SUMMARY.md](results/AUDIT_SUMMARY.md) for the full bug log and audit detail.
 
@@ -160,7 +162,7 @@ Since Sharpe is well above the gate at low cost, the loop set `breakeven_cost = 
 
 **What:** `_config_hash` in `execution_study.py` built its cache key from model hyperparameters but omitted `CANDIDATE_FEATURES`. A feature-list change returns the existing cache file and silently uses stale OOS predictions.  
 **Detected:** Stage 0 cache-key audit.  
-**Status:** Not yet fixed. `tests/test_cache_keys.py::TestExecutionStudyCacheKey::test_candidate_features_in_hash_key` will fail until resolved.  
+**Status:** Fixed (commit adbdb01: `tuple(sorted(CANDIDATE_FEATURES))` is in the `_config_hash` key). `tests/test_cache_keys.py::TestExecutionStudyCacheKey::test_candidate_features_in_hash_key` passes. The Exp 2b per-ticker cache key (`_exp2b_config_hash`) also covers `CANDIDATE_FEATURES` and the cost grid; see `tests/test_exp2b.py`.  
 **Cost if undetected:** Any feature engineering change would appear to have no effect on reported results.
 
 ### 14 — `_backtest_scaled` missing Bug #10 cost assertion
@@ -293,7 +295,7 @@ Under monthly re-margin (co-equal result, post-hoc disclosure, same language as 
 - DRL study is not reproducible and is labelled as such. Its results cannot be regenerated from the committed code.
 - Five studies (trend_futures, bond_trend, xgb_walkforward, crypto_funding, pairs_walkforward_d1) publish through README only and have no auto-generating FINDINGS.md. Their numbers were checked against source code and Stage 0 re-runs, but there is no automated README↔generator cross-check for these five.
 - Slippage beyond the bid-ask spread is not modelled in any study. All cost figures assume market orders fill at the quoted spread.
-- The multiple-testing exposure is real: 31 formal gate comparisons; by the 1-in-20 heuristic roughly 1–2 of any passing results may be chance.
+- The multiple-testing exposure is real: <!--gen:gates-->57<!--/gen--> formal gate comparisons; by the 1-in-20 heuristic roughly <!--gen:fp-->2.9<!--/gen--> of any passing results may be chance.
 
 ---
 
@@ -311,8 +313,8 @@ All backtests use a strict train / test / purge structure. A gap of 5–24 bars 
 
 `src/10_live_trader.py` / `src/live_audusd_xgb.py` implement production-grade handling that backtests cannot test:
 
-- **Broker-state resync** — reads open positions from MT5 on every reconnect; does not assume the in-memory position register survived the disconnect.
-- **Stale-bar detection** — tracks `last_processed_bar_time`; skips signal logic if the fetched bar matches the prior poll cycle.
+- **Position read** — `live_audusd_xgb.py` calls `positions_get` each cycle rather than trusting an in-memory register; `src/execution_live_study.py` additionally resyncs orders, deals and open positions from broker state on restart.
+- **Not implemented in these two scripts (corrected 2026-12-13):** stale-bar detection (no `last_processed_bar_time` or equivalent exists) and broker-timezone offset handling (Bug #4/#5 are handled in the offline pipeline and in `src/broker_cost_audit.py` / `src/execution_live_study.py`, not in `live_audusd_xgb.py`). An earlier version of this section claimed otherwise; it was wrong. Position resync is also per-cycle `positions_get`, not a reconnect-time reconciliation. The remaining bullets below were not re-verified in this correction.
 - **Dynamic filling-mode resolution** — reads `symbol_info().filling_mode` bitmask at startup; selects IOC, FOK, or RETURN based on broker capability rather than hardcoding one mode.
 - **ATR-based stops** — stop distance computed from current ATR, not a fixed pip value, so risk scales with realised volatility.
 - **Prop-firm risk limits** — daily drawdown floor, trailing high-water-mark, configurable daily reset at the broker-confirmed reset hour (not assumed UTC).
@@ -324,7 +326,9 @@ All backtests use a strict train / test / purge structure. A gap of 5–24 bars 
 ```
 src/
   vol_forecast.py              H1 volatility forecasting — XGBoost vs HAR-RV
-  execution_study.py           H1 FX directional edge — 5-experiment walk-forward study
+  execution_study.py           H1 FX directional edge — 5-experiment walk-forward study (+ Exp 2b refined break-even)
+  execution_live_study.py      Study 13c: live demo execution-cost study, arms M/L (never runs live accounts)
+  execution_live_report.py     Study 13c: auto-generates results/execution_live/FINDINGS.md from the CSVs
   trend_futures.py             Cross-asset ETF trend following (27 instruments)
   trend_robustness.py          Sub-period / vol-filter / liquid-core checks
   bond_trend_test.py           Bond trend: skill vs duration exposure
@@ -350,6 +354,8 @@ tests/
   test_reproducibility.py      14 tests: Study 9 byte-identical re-run, environment capture
   test_value_study.py          14 tests: Study 11 temporal truncation, lag, carry income, universe restriction, cost, BIS area, staleness
   test_crypto_basis.py         14 tests: Study 12 margin path, liquidation, funding, capital reserve
+  test_exp2b.py                Exp 2b crossing finder, cost model, cache key (cost grid + features)
+  test_execution_live.py       Study 13c demo guard, commission grouping, slippage sign, unfilled limits, gates, resync
   test_broker_costs.py         Study 13a session bucketing, spread assertions, coverage, rollover exclusion, swap conversion, ATR ratio, tick merge
 
 results/
@@ -363,6 +369,7 @@ results/
   snapshot.json                Committed numeric snapshot for regression detection
   value/FINDINGS.md            Study 11 BIS REER value factor findings (auto-generated)
   broker_costs/FINDINGS.md     Study 13a broker cost audit (auto-generated on run)
+  execution_live/FINDINGS.md   Study 13c live execution study (auto-generated by execution_live_report.py)
 
 data/futures/                  yfinance ETF daily OHLCV cache
 data/crypto/                   Binance USDT-perp funding rate archive

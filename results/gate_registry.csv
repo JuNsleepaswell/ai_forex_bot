@@ -1,0 +1,6 @@
+study,gates,source
+Studies 1-10 (pre-Study 11; carried forward),13,"README summary 57 minus the rows below; NOT re-derived from code (no per-study registry existed)"
+Study 11 FX value (11 gates),11,"AUDIT_SUMMARY Multiple-Testing Context"
+Study 12 crypto basis (24 gates),24,"AUDIT_SUMMARY Multiple-Testing Context"
+Study 13b lower-cost instruments (9 gates),9,"src/study13b.py docstring (3x B2 + 3x2 B3)"
+Study 13c live execution G1/G2,0,"built, not yet run; counted only once an (instrument, arm) clears the minimum sample"

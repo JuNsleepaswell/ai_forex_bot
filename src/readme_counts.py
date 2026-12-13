@@ -1,0 +1,69 @@
+"""Generate the test count and the gate tally quoted in README.md / AUDIT_SUMMARY.md.
+
+No count in prose is hand-entered (Bug #17): each is wrapped in a marker
+    <!--gen:KEY-->value<!--/gen-->
+and rewritten from code by this script.
+
+  * tests  : number of test items from `pytest --collect-only` (collected, not "passing";
+             skipped tests are still collected).
+  * gates  : sum of results/gate_registry.csv.
+  * fp     : gates / 20 (the 1-in-20 heuristic quoted in the README), 1 decimal.
+
+Usage:  python src/readme_counts.py --write   # rewrite markers
+        python src/readme_counts.py --check   # exit 1 if any marker is stale (used by tests)
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import os
+import re
+import subprocess
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TARGETS = ["README.md", os.path.join("results", "AUDIT_SUMMARY.md")]
+MARK = re.compile(r"<!--gen:(\w+)-->(.*?)<!--/gen-->")
+
+
+def count_tests() -> int:
+    out = subprocess.run([sys.executable, "-m", "pytest", "tests", "--collect-only", "-q",
+                          "-p", "no:cacheprovider"], cwd=REPO, capture_output=True, text=True).stdout
+    return sum(1 for ln in out.splitlines() if "::" in ln)
+
+
+def count_gates() -> int:
+    with open(os.path.join(REPO, "results", "gate_registry.csv"), newline="", encoding="utf-8") as f:
+        return sum(int(r["gates"]) for r in csv.DictReader(f))
+
+
+def values() -> dict:
+    g = count_gates()
+    return {"tests": str(count_tests()), "gates": str(g), "fp": f"{g / 20:.1f}"}
+
+
+def render(text: str, vals: dict) -> str:
+    return MARK.sub(lambda m: f"<!--gen:{m.group(1)}-->{vals[m.group(1)]}<!--/gen-->", text)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--write", action="store_true")
+    ap.add_argument("--check", action="store_true")
+    a = ap.parse_args()
+    vals = values()
+    stale = []
+    for rel in TARGETS:
+        p = os.path.join(REPO, rel)
+        s = open(p, encoding="utf-8").read()
+        new = render(s, vals)
+        if new != s:
+            stale.append(rel)
+            if a.write:
+                open(p, "w", encoding="utf-8", newline="").write(new)
+    print(vals, "stale:" if stale else "up to date", stale or "")
+    return 1 if (stale and a.check) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
