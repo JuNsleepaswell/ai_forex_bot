@@ -10,7 +10,7 @@ Pre-committed gates stated in `src/lowfreq_carry_momentum.py` before any results
 
 | Experiment | Method | Pre-committed gate | Result |
 |---|---|---|---|
-| **Exp 9.1 -- FX carry** | Long top-yield third, short bottom-yield third; equal weight; vol-targeted at 10% annual; monthly rebalance; carry = policy/3M rate differential (local minus USD); proxy notes in RATE_SOURCES | Net Sharpe > 0.3 after 2.0 bps/leg; >= 2/3 sub-periods positive; demeaned Sharpe > 0.2 | **FAILS**. Gross Sharpe +0.415; net Sharpe +0.406; demeaned -0.000; sub-period wins 3/3; max DD -32.7%; skew -1.077; worst month -17.4%. |
+| **Exp 9.1 -- FX carry** | Long top-yield third, short bottom-yield third; equal weight; vol-targeted at 10% annual; monthly rebalance; carry = policy/3M rate differential (local minus USD); proxy notes in RATE_SOURCES | Net Sharpe > 0.3 after 2.0 bps/leg; >= 2/3 sub-periods positive; demeaned Sharpe > 0.2 | **FAILS**. Gross Sharpe +0.415; net Sharpe +0.406; demeaned +0.075; sub-period wins 3/3; max DD -32.7%; skew -1.077; worst month -17.4%. |
 | **Exp 9.2 -- Cross-sectional momentum** | 12-1 month signal (log return t-13 to t-1); long top third, short bottom third; equal weight; vol-targeted at 10% annual; monthly rebalance | Net Sharpe > 0.3 after 2.0 bps/leg; >= 2/3 sub-periods positive; both long and short legs positive P&L | **FAILS**. Gross Sharpe -0.111; net Sharpe -0.143; sub-period wins 1/3; max DD -54.2%; long Sharpe -0.180, short Sharpe +0.093. |
 | **Exp 9.3 -- Cost sensitivity** | Sweep 0-20.0 bps/leg for carry and momentum; break-even = highest cost where net Sharpe >= gate | Break-even != sweep endpoint | Carry break-even: 25.0 bps. Momentum break-even: < 0.5 bps (none in sweep). |
 
@@ -18,7 +18,7 @@ Pre-committed gates stated in `src/lowfreq_carry_momentum.py` before any results
 
 ## What This Rules Out
 
-- **Demeaned carry edge is weak.** Demeaned Sharpe -0.000 < 0.2 gate -- FAILS. The carry premium is a persistent interest rate differential income, not an active timing signal. Subtracting the full-sample mean return approximately eliminates the series, confirming the strategy earns from a stable carry yield rather than time-varying market timing. This is consistent with carry being a passive risk premium, not a conditional forecasting edge. This rules out carry as a robust timing skill distinct from passive long-G10 exposure.
+- **Carry has little selection skill beyond its average per-currency return.** Demeaned Sharpe +0.075 < 0.2 gate -- FAILS. Each currency's total return (spot + carry income) is demeaned by its own full-sample mean and the unchanged positions re-run, so what is tested is time-varying selection skill, not average carry. (Report-only: demeaning spot alone and keeping the income gives +0.457, which is near-automatic because the income is left in.)
 - **FX momentum does not survive 2 bps/leg costs.** Net Sharpe -0.143 < 0.3 gate.
 - **Momentum is not sub-period stable.** 1/3 sub-periods positive. Sub-period 1 (2000-01 - 2008-10): Sharpe +0.229; Sub-period 2 (2008-11 - 2017-09): Sharpe -0.313; Sub-period 3 (2017-10 - 2026-08): Sharpe -0.309.
 - **Both legs do not contribute positive P&L.** ONLY SHORT LEG IS POSITIVE: long Sharpe -0.180, short Sharpe +0.093. Unusual result; long side loses against short side. This rules out momentum as a genuine cross-sectional strategy.
@@ -64,7 +64,7 @@ Pre-committed gates stated in `src/lowfreq_carry_momentum.py` before any results
 
 ## Carry Crash Timing
 
-The demeaned gate confirms the carry premium is passive exposure rather than timing skill. The operative risk is therefore the left tail. The following tables document when losses occur and whether they cluster around documented carry-crash episodes.
+Instrument-level demeaned Sharpe is +0.075 against a 0.2 gate, so little of the return is time-varying selection skill beyond each currency's average return. This test does not establish that the premium is tail-risk compensation; the left-tail statistics below are reported separately. The following tables document when losses occur and whether they cluster around documented carry-crash episodes.
 
 ### Five Worst Months
 
@@ -134,7 +134,7 @@ The dominant drawdown (>-30%) spans the 2008 GFC through COVID March 2020, a 153
 - Cost: 2.0 bps per side per unit of weight change (same methodology as execution_study.py). Full round-trip = 2 × 2.0 = 4 bps. Live assertion verifies avg_cost_per_unit == cost_per_side (catches Bug #10).
 - Break-even: highest cost where net Sharpe >= gate (not lowest -- Bug #11 pattern avoided). Sweep extended if break-even hits endpoint.
 - Sub-periods: 3 equal-count thirds of the study period.
-- Demeaned test (Exp 9.1): subtract full-sample mean monthly return before recomputing Sharpe. Uses future information -- diagnostic only.
+- Demeaned test (Exp 9.1, Bug #25 definition): each currency's total monthly return (spot + carry income) minus its own full-sample mean, unchanged positions re-run. Uses future information -- diagnostic only. (Before Bug #25 this subtracted the strategy's own mean, which is 0 by construction.)
 
 ### Data Gap Disclosure
 
