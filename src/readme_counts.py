@@ -8,6 +8,7 @@ and rewritten from code by this script.
              skipped tests are still collected).
   * gates  : sum of results/gate_registry.csv.
   * fp     : gates / 20 (the 1-in-20 heuristic quoted in the README), 1 decimal.
+  * study14: one-line Study 14 status from results/study14/results.json.
   * h1     : H1 verdict sentence generated from the Exp 2b CSV and the robustness results.
   * dji30  : one-line DJI30 status from exp2b_pair_breakeven.csv + results/dji30_robustness/results.json.
 
@@ -43,8 +44,9 @@ def values() -> dict:
     g = count_gates()
     sys.path.insert(0, os.path.join(REPO, "src"))
     from dji30_robustness import dji30_status, h1_verdict
+    from study14_combined import readme_status as study14_status
     return {"tests": str(count_tests()), "gates": str(g), "fp": f"{g / 20:.1f}",
-            "dji30": dji30_status(REPO), "h1": h1_verdict(REPO)}
+            "dji30": dji30_status(REPO), "h1": h1_verdict(REPO), "study14": study14_status(REPO)}
 
 
 def render(text: str, vals: dict) -> str:
