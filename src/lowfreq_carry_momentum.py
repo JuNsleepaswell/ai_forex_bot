@@ -49,6 +49,35 @@ GATE_E92_SUBPER = 2
 NEAR_MISS_FRAC  = 0.10   # within 10% of threshold => report as near-miss
 
 # ---------------------------------------------------------------------------
+# AMENDMENT 2026-12-14 (Bug #25) -- outside the pre-committed constants block above.
+# Written and committed BEFORE any corrected number was computed. No gate or
+# threshold above is changed (GATE_E91_DEMEAN stays 0.2).
+#
+# Why: the original Exp 9.1 "demeaned Sharpe" subtracted the mean of the strategy's own
+# NET return series (`valid - valid.mean()`), so its Sharpe is 0 by construction (the
+# published "-0.000"). It could never pass; it said nothing about carry.
+#
+# PRIMARY definition (feeds GATE_E91_DEMEAN, threshold 0.2):
+#   For each currency i, form its TOTAL monthly excess return  tot_i[t] = spot_i[t] +
+#   carry_income_i[t]  (the same two terms _backtest adds), subtract that currency's own
+#   full-sample mean (over the months of the strategy's valid net series), and re-run the
+#   UNCHANGED strategy on the demeaned series: same signals, same positions (the scaled
+#   weights actually traded), same BASELINE_COST_BPS cost, no carry_income term (it is
+#   inside tot_i). Sharpe of the resulting net series is the demeaned Sharpe. This removes
+#   each currency's average return (spot drift AND average carry) and keeps only time-varying
+#   selection skill -- what the gate was meant to test. It is a diagnostic: it uses the
+#   full-sample mean (future information).
+#
+# SECONDARY (report-only, never gates): demean SPOT only and keep carry income as is.
+#   Near-automatic for carry, since the income is left in; shown only for contrast.
+#
+# The PRIMARY definition is also applied (informational, no verdict) to the Study 10.1
+# crash filters: each filter's positions are re-run on the demeaned currency series.
+# ---------------------------------------------------------------------------
+DEMEAN_PRIMARY_DEFINITION = "per-currency TOTAL (spot + carry income) excess return minus own full-sample mean; same positions and costs"
+DEMEAN_SECONDARY_DEFINITION = "per-currency SPOT return minus own full-sample mean; carry income kept (near-automatic, report-only)"
+
+# ---------------------------------------------------------------------------
 # Strategy parameters
 # ---------------------------------------------------------------------------
 BASELINE_COST_BPS  = 2.0
@@ -545,6 +574,29 @@ def _backtest(
     return net
 
 
+def demeaned_instrument_sharpes(weights: pd.DataFrame, fx_ret: pd.DataFrame,
+                                carry_income: pd.DataFrame, months: pd.Index,
+                                cost_bps: float, label: str = "demeaned") -> dict:
+    """
+    Instrument-level demeaned Sharpe (Bug #25 amendment; see DEMEAN_*_DEFINITION).
+
+    PRIMARY   : demean each currency's TOTAL return (spot + carry income) by its own mean over
+                `months`, re-run the SAME positions through _backtest (same cost, no separate
+                income term).  Feeds GATE_E91_DEMEAN.
+    SECONDARY : demean spot only, keep carry income.  Report-only; near-automatic for carry.
+    A strategy that merely holds a constant exposure to each instrument has zero demeaned
+    Sharpe; a strategy with real time-varying selection skill does not.
+    """
+    shared = weights.index.intersection(fx_ret.index).intersection(carry_income.index)
+    r  = fx_ret.loc[shared, weights.columns]            # NaN kept: _backtest zero-fills them
+    ci = carry_income.reindex(index=shared, columns=weights.columns).fillna(0.0)
+    m  = pd.Index(months).intersection(shared)
+    tot = r + ci
+    prim = _backtest(weights, tot - tot.loc[m].mean(), cost_bps, label + "_prim")
+    sec  = _backtest(weights, r - r.loc[m].mean(), cost_bps, label + "_sec", carry_income=ci)
+    return {"primary": _sharpe(prim.loc[m].values), "secondary": _sharpe(sec.loc[m].values)}
+
+
 def _leg_returns(weights: pd.DataFrame, fx_ret: pd.DataFrame) -> tuple:
     """Split gross portfolio return into long-leg and short-leg components."""
     shared = weights.index.intersection(fx_ret.index)
@@ -617,9 +669,12 @@ def exp91_carry(fx_price: pd.DataFrame, fx_ret: pd.DataFrame,
     ann_ret      = _annualised_return(valid.values)
 
     # Demeaned test (uses full-sample mean -- diagnostic, uses future information)
-    mean_ret      = float(valid.mean())
-    demeaned      = valid - mean_ret
-    sharpe_demean = _sharpe(demeaned.values)
+    # BUG #25: the original demeaned the strategy's own net series (series minus its own mean), zero by construction.
+    # Now: instrument-level demeaning (primary definition, see AMENDMENT 2026-12-14).
+    dm            = demeaned_instrument_sharpes(scaled_w, ret_aligned, carry_income,
+                                                valid.index, BASELINE_COST_BPS, "carry")
+    sharpe_demean = dm["primary"]
+    sharpe_demean_spot_only = dm["secondary"]
 
     # Sub-period analysis
     sp_idx = _sub_period_indices(valid.index)
@@ -651,6 +706,7 @@ def exp91_carry(fx_price: pd.DataFrame, fx_ret: pd.DataFrame,
     print(f"  Gross Sharpe: {sharpe_gross:+.3f}")
     print(f"  Net Sharpe:   {sharpe_net:+.3f}  (gate {GATE_E91_SHARPE}){nm_sharpe}")
     print(f"  Demeaned:     {sharpe_demean:+.3f}  (gate {GATE_E91_DEMEAN}){nm_demean}")
+    print(f"  Demeaned (spot only, income kept; report-only): {sharpe_demean_spot_only:+.3f}")
     print(f"  Sub-period wins: {sp_wins}/3  (gate {GATE_E91_SUBPER})")
     print(f"  Max DD: {dd:.1f}%, Skew: {skew:+.2f}, Worst month: {worst:.1f}%")
     print(f"  GATE: {'PASS' if passed else 'FAILS'}")
@@ -670,6 +726,7 @@ def exp91_carry(fx_price: pd.DataFrame, fx_ret: pd.DataFrame,
         "sharpe_gross":      sharpe_gross,
         "sharpe_net":        sharpe_net,
         "sharpe_demean":     sharpe_demean,
+        "sharpe_demean_spot_only": sharpe_demean_spot_only,
         "ann_ret_pct":       ann_ret,
         "max_dd":            dd,
         "skew":              skew,
@@ -912,25 +969,18 @@ def _write_findings(results: dict, out_dir: str,
     else:
         crash_note = ""
 
-    # Demeaned carry note: wording depends on whether gross carry is positive or negative
-    if e91["gate_demean"]:
-        demean_verdict = f"Demeaned Sharpe {_fmt(e91['sharpe_demean'])} > {GATE_E91_DEMEAN} gate -- PASSES."
-    elif e91["sharpe_gross"] < 0:
-        demean_verdict = (
-            f"Demeaned Sharpe {_fmt(e91['sharpe_demean'])} < {GATE_E91_DEMEAN} gate -- FAILS. "
-            f"Gross carry is already negative before demeaning; subtracting the "
-            f"full-sample negative mean return brings it to ~0. There is no positive "
-            f"carry timing component to preserve."
-        )
-    else:
-        demean_verdict = (
-            f"Demeaned Sharpe {_fmt(e91['sharpe_demean'])} < {GATE_E91_DEMEAN} gate -- FAILS. "
-            f"The carry premium is a persistent interest rate differential income, not an "
-            f"active timing signal. Subtracting the full-sample mean return approximately "
-            f"eliminates the series, confirming the strategy earns from a stable carry yield "
-            f"rather than time-varying market timing. This is consistent with carry being a "
-            f"passive risk premium, not a conditional forecasting edge."
-        )
+    # Demeaned carry note (Bug #25: instrument-level demeaning; wording generated from the numbers)
+    _dm   = e91["sharpe_demean"]
+    _dm_s = e91["sharpe_demean_spot_only"]
+    demean_verdict = (
+        f"Demeaned Sharpe {_fmt(_dm)} "
+        f"{'>=' if e91['gate_demean'] else '<'} {GATE_E91_DEMEAN} gate -- "
+        f"{'PASSES' if e91['gate_demean'] else 'FAILS'}. Each currency's total return (spot + carry income) "
+        f"is demeaned by its own full-sample mean and the unchanged positions re-run, so what is tested is "
+        f"time-varying selection skill, not average carry. "
+        f"(Report-only: demeaning spot alone and keeping the income gives {_fmt(_dm_s)}, which is "
+        f"near-automatic because the income is left in.)"
+    )
 
     # Leg decomposition note for momentum
     if e92["long_pos"] and e92["short_pos"]:
@@ -973,8 +1023,7 @@ def _write_findings(results: dict, out_dir: str,
             )
         if not e91["gate_demean"]:
             bullets.append(
-                f"**Demeaned carry edge is weak.** {demean_verdict} "
-                f"This rules out carry as a robust timing skill distinct from passive long-G10 exposure."
+                f"**Carry has little selection skill beyond its average per-currency return.** {demean_verdict}"
             )
         rules_out_e91 = bullets
     else:
@@ -1099,10 +1148,12 @@ def _write_findings(results: dict, out_dir: str,
     # --- Carry crash timing ---
     text += "## Carry Crash Timing\n\n"
     text += (
-        "The demeaned gate confirms the carry premium is passive exposure rather than "
-        "timing skill. The operative risk is therefore the left tail. The following "
-        "tables document when losses occur and whether they cluster around documented "
-        "carry-crash episodes.\n\n"
+        f"Instrument-level demeaned Sharpe is {_fmt(e91['sharpe_demean'])} against a "
+        f"{GATE_E91_DEMEAN} gate, so little of the return is time-varying selection skill beyond each "
+        f"currency's average return. This test does not establish that the premium is tail-risk "
+        f"compensation; the left-tail statistics below are reported separately. "
+        f"The following tables document when losses occur and whether they cluster around "
+        f"documented carry-crash episodes.\n\n"
     )
 
     # Five worst months
@@ -1178,8 +1229,10 @@ def _write_findings(results: dict, out_dir: str,
         f"(not lowest -- Bug #11 pattern avoided). "
         f"Sweep extended if break-even hits endpoint.\n"
         f"- Sub-periods: 3 equal-count thirds of the study period.\n"
-        f"- Demeaned test (Exp 9.1): subtract full-sample mean monthly return "
-        f"before recomputing Sharpe. Uses future information -- diagnostic only.\n\n"
+        f"- Demeaned test (Exp 9.1, Bug #25 definition): each currency's total monthly return "
+        f"(spot + carry income) minus its own full-sample mean, unchanged positions re-run. "
+        f"Uses future information -- diagnostic only. (Before Bug #25 this subtracted the strategy's "
+        f"own mean, which is 0 by construction.)\n\n"
     )
 
     # Data Gap Disclosure: compute absent-from dates from the ffill-adjusted

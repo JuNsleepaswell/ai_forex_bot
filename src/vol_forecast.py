@@ -230,7 +230,7 @@ def _phase2_and_regime(df: pd.DataFrame, rv_col: str,
         ("Vol-scaled long (log XGB)",  log_rets * scale),
         ("Fixed short (-1 unit)",      -log_rets),
         ("Vol-scaled short (log XGB)", -log_rets * scale),
-        ("Demeaned long  (fixed)",     log_rets - np.nanmean(log_rets)),
+        ("Demeaned long (fixed): zero by construction (reference)", log_rets - np.nanmean(log_rets)),
         ("Demeaned long  (vol-scaled)",(log_rets - np.nanmean(log_rets)) * scale),
     ]:
         print(f"  {label:<34}  {annl_sharpe(pnl):>12.4f}  {np.nanstd(pnl):>10.8f}")

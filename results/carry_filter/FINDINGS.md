@@ -9,10 +9,10 @@ All numbers written from results dict -- no hand-written claims.
 
 | Filter | Net Sharpe | Max DD | Longest UW (mo) | Sub-wins | Worst month | Demeaned Sh | Extra cost (bps/yr) | Gate |
 |---|---|---|---|---|---|---|---|---|
-| Base carry (no filter) | +0.406 | -32.7% | 222 | 3/3 | -17.4% | -0.000 | 0 | **FAILS** |
-| Vol filter (a) | +0.202 | -44.6% | 230 | 2/3 | -17.4% | -0.000 | 11.0 | **FAILS** |
-| Mom filter (b) | +0.381 | -28.1% | 225 | 3/3 | -9.9% | +0.000 | 10.5 | **FAILS** |
-| Risk-off filter (c) | +0.294 | -30.8% | 156 | 3/3 | -11.9% | +0.000 | 9.4 | **FAILS** |
+| Base carry (no filter) | +0.406 | -32.7% | 222 | 3/3 | -17.4% | +0.075 | 0 | **FAILS** |
+| Vol filter (a) | +0.202 | -44.6% | 230 | 2/3 | -17.4% | -0.064 | 11.0 | **FAILS** |
+| Mom filter (b) | +0.381 | -28.1% | 225 | 3/3 | -9.9% | +0.043 | 10.5 | **FAILS** |
+| Risk-off filter (c) | +0.294 | -30.8% | 156 | 3/3 | -11.9% | +0.020 | 9.4 | **FAILS** |
 
 ---
 

@@ -94,7 +94,8 @@ class TestStudy9Reproducibility:
             "0.406",   # carry net Sharpe
             "-0.111",  # momentum gross Sharpe
             "25.0",    # carry break-even bps
-            "FAILS",   # demeaned gate verdict
+            "FAILS",   # demeaned gate verdict (unchanged by Bug #25)
+            "+0.075",  # demeaned Sharpe, instrument-level (Bug #25; was 0 by construction)
         ]
         missing = [e for e in expected if e not in content]
         assert not missing, (
