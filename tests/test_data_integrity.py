@@ -241,7 +241,7 @@ class TestGapMasking:
         gap_h  = GAP_MASK_MIN_H + 100  # clearly above threshold
 
         df = self._df_with_gap(n_pre=300, gap_h=gap_h, n_post=300)
-        masked, n_removed = _mask_gap_bars(df, GAP_MASK_MIN_H, max_lb, "TEST")
+        masked, n_removed, _n_gaps = _mask_gap_bars(df, GAP_MASK_MIN_H, max_lb, "TEST")
 
         assert n_removed == max_lb, (
             f"Expected {max_lb} bars removed, got {n_removed}"
@@ -266,7 +266,7 @@ class TestGapMasking:
         n_post = max_lb + 50  # first 50 extra bars should be in output
 
         df = self._df_with_gap(n_pre=300, gap_h=gap_h, n_post=n_post)
-        masked, _ = _mask_gap_bars(df, GAP_MASK_MIN_H, max_lb, "TEST")
+        masked, _n_removed, _n_gaps = _mask_gap_bars(df, GAP_MASK_MIN_H, max_lb, "TEST")
 
         gap_pos = 300
         first_clean = df.index[gap_pos + max_lb]
@@ -286,7 +286,7 @@ class TestGapMasking:
         max_lb = max(FEATURE_LOOKBACK.values())
         # gap well below threshold
         df = self._df_with_gap(n_pre=100, gap_h=GAP_MASK_MIN_H - 50, n_post=100)
-        masked, n_removed = _mask_gap_bars(df, GAP_MASK_MIN_H, max_lb, "TEST")
+        masked, n_removed, _n_gaps = _mask_gap_bars(df, GAP_MASK_MIN_H, max_lb, "TEST")
 
         assert n_removed == 0
         assert len(masked) == len(df)
@@ -298,7 +298,7 @@ class TestGapMasking:
         from execution_study import _mask_gap_bars, GAP_MASK_MIN_H
 
         df = self._df_with_gap(n_pre=100, gap_h=GAP_MASK_MIN_H + 100, n_post=100)
-        masked, n_removed = _mask_gap_bars(df, GAP_MASK_MIN_H, 0, "TEST")
+        masked, n_removed, _n_gaps = _mask_gap_bars(df, GAP_MASK_MIN_H, 0, "TEST")
 
         assert n_removed == 0
         assert len(masked) == len(df)
