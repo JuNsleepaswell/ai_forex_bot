@@ -1,0 +1,316 @@
+{
+ "check1": {
+  "rows": [
+   {
+    "ticker": "DJI30",
+    "window": "full OOS",
+    "cost_pips": 100.0,
+    "net_sharpe": 0.4777819677298287,
+    "gross_sharpe": 0.7036727256396378,
+    "n_bars": 33120,
+    "start": "2020-06-22",
+    "end": "2026-02-02"
+   },
+   {
+    "ticker": "US500",
+    "window": "full OOS",
+    "cost_pips": 130.0,
+    "net_sharpe": -2.2304269973982014,
+    "gross_sharpe": 0.3312747238499494,
+    "n_bars": 50400,
+    "start": "2017-05-15",
+    "end": "2026-01-21"
+   },
+   {
+    "ticker": "NDX100",
+    "window": "full OOS",
+    "cost_pips": 160.0,
+    "net_sharpe": -0.014073382821837526,
+    "gross_sharpe": 0.5803669010601564,
+    "n_bars": 33120,
+    "start": "2020-06-23",
+    "end": "2026-01-30"
+   },
+   {
+    "ticker": "US500",
+    "window": "DJI30-matched",
+    "cost_pips": 130.0,
+    "net_sharpe": -2.0475561082520466,
+    "gross_sharpe": 0.7845657314506014,
+    "n_bars": 31962,
+    "start": "2020-06-22",
+    "end": "2026-01-21"
+   }
+  ],
+  "isolated": true
+ },
+ "check2": {
+  "sub": [
+   {
+    "sub_period": 1,
+    "start": "2020-06-22",
+    "end": "2022-05-04",
+    "n_bars": 11040,
+    "net_sharpe": 0.7464281455292409
+   },
+   {
+    "sub_period": 2,
+    "start": "2022-05-04",
+    "end": "2024-03-18",
+    "n_bars": 11040,
+    "net_sharpe": 1.0571005674585607
+   },
+   {
+    "sub_period": 3,
+    "start": "2024-03-18",
+    "end": "2026-02-02",
+    "n_bars": 11040,
+    "net_sharpe": -0.39952661007291784
+   }
+  ],
+  "years": [
+   {
+    "year": 2020,
+    "n_bars": 3149,
+    "partial": true,
+    "net_sharpe": 0.6267721242196651
+   },
+   {
+    "year": 2021,
+    "n_bars": 5899,
+    "partial": false,
+    "net_sharpe": 0.9937665672174982
+   },
+   {
+    "year": 2022,
+    "n_bars": 5903,
+    "partial": false,
+    "net_sharpe": 0.7917251207421357
+   },
+   {
+    "year": 2023,
+    "n_bars": 5893,
+    "partial": false,
+    "net_sharpe": 0.7652512929711333
+   },
+   {
+    "year": 2024,
+    "n_bars": 5922,
+    "partial": false,
+    "net_sharpe": 0.5970752646212256
+   },
+   {
+    "year": 2025,
+    "n_bars": 5860,
+    "partial": false,
+    "net_sharpe": -0.5966024691881895
+   },
+   {
+    "year": 2026,
+    "n_bars": 494,
+    "partial": true,
+    "net_sharpe": 3.5561188737611875
+   }
+  ],
+  "n_positive": 2,
+  "passed": true
+ },
+ "check3": {
+  "p50": 100.0,
+  "p90": 200.0,
+  "n_ticks": 22079,
+  "hours_used": [
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21,
+   22,
+   23
+  ],
+  "share_signals_at_hours_without_ticks": 0.0382257145529845,
+  "tick_days": 13,
+  "tick_range": "2026-08-11 16:07:50 .. 2026-08-27 09:45:39",
+  "all_tick_median_pips": 100.0,
+  "sharpe_p50": 0.4777819677298287,
+  "sharpe_p90": 0.2518892001969821,
+  "passed": true,
+  "measured_session_median_pips": 100.0
+ },
+ "check4": {
+  "swap": {
+   "swap_long": -7.38,
+   "swap_short": -0.8,
+   "swap_mode": 5,
+   "swap_rollover3days": null,
+   "source": "Study 13a FINDINGS.md (results/broker_costs), recorded 2026-08; swap_rollover3days not recorded there; MT5 unavailable (RuntimeError: mt5.initialize failed: (-10003, \"IPC initialize failed, Pipe server didn't answer in 60 sec\"))"
+  },
+  "triple_day": 4,
+  "triple_day_assumed": true,
+  "sharpe_before": 0.4777819677298287,
+  "sharpe_after": 0.29663604508399377,
+  "passed": false,
+  "median_trades": 3925.5,
+  "median_trades_crossing_rollover": 487.5,
+  "bars_with_rollover": 1462,
+  "median_total_swap_pips": 316050.01424548955,
+  "median_swap_pips_per_trade": 80.51204031218687
+ },
+ "check5": {
+  "observed": 0.4777819677298287,
+  "null_p95": 0.4544690683589765,
+  "null_median": -0.16929974577233778,
+  "null_min": -1.2329132362661768,
+  "null_max": 0.7981086005047453,
+  "frac_null_ge_obs": 0.044,
+  "n_perm": 500,
+  "always_long_sharpe": 0.7461470506664536,
+  "passed": true
+ },
+ "trials": [
+  {
+   "ticker": "EURUSD",
+   "cost_pips": 0.6,
+   "net_sharpe": -0.010574402011603607
+  },
+  {
+   "ticker": "GBPUSD",
+   "cost_pips": 0.6,
+   "net_sharpe": -0.07385136954836827
+  },
+  {
+   "ticker": "AUDUSD",
+   "cost_pips": 0.6,
+   "net_sharpe": 0.2974308018413223
+  },
+  {
+   "ticker": "NZDUSD",
+   "cost_pips": 0.6,
+   "net_sharpe": 0.2904071788260101
+  },
+  {
+   "ticker": "USDCAD",
+   "cost_pips": 0.6,
+   "net_sharpe": 0.34475565085354265
+  },
+  {
+   "ticker": "USDJPY",
+   "cost_pips": 0.929,
+   "net_sharpe": -0.34818633485325146
+  },
+  {
+   "ticker": "XAUUSD",
+   "cost_pips": 0.6,
+   "net_sharpe": 0.48253779500516253
+  },
+  {
+   "ticker": "AUDCAD",
+   "cost_pips": 0.6,
+   "net_sharpe": 1.7157614084262325
+  },
+  {
+   "ticker": "AUDNZD",
+   "cost_pips": 0.6,
+   "net_sharpe": 1.9659112868166189
+  },
+  {
+   "ticker": "EURAUD",
+   "cost_pips": 0.6,
+   "net_sharpe": 1.0908124916533415
+  },
+  {
+   "ticker": "NZDCAD",
+   "cost_pips": 0.6,
+   "net_sharpe": 1.638835845107322
+  },
+  {
+   "ticker": "EURGBP",
+   "cost_pips": 0.6,
+   "net_sharpe": 0.45344370085534463
+  },
+  {
+   "ticker": "CADCHF",
+   "cost_pips": 0.6,
+   "net_sharpe": 1.4574343782357362
+  },
+  {
+   "ticker": "USDCHF",
+   "cost_pips": 0.6,
+   "net_sharpe": 0.5375022506715942
+  },
+  {
+   "ticker": "US500",
+   "cost_pips": 130.0,
+   "net_sharpe": -2.2304269973982014
+  },
+  {
+   "ticker": "NDX100",
+   "cost_pips": 160.0,
+   "net_sharpe": -0.014073382821837526
+  },
+  {
+   "ticker": "DJI30",
+   "cost_pips": 100.0,
+   "net_sharpe": 0.4777819677298287
+  }
+ ],
+ "check6": {
+  "sr_period": 0.0061436131810160555,
+  "sr0_period": 0.023002866245498063,
+  "sr0_annualised": 1.7889073374867805,
+  "var_trials_period": 0.00015833137289927325,
+  "z": -3.0788055907515575,
+  "dsr": 0.0010391612824350045,
+  "T": 33120,
+  "skew": 1.2282420340289626,
+  "kurtosis": 68.56248788747283,
+  "n_trials": 17,
+  "median_rank_seed": 11,
+  "n_trial_rows": 17
+ },
+ "check7": {
+  "n_bars": 33120,
+  "n_cross": 1453,
+  "buckets": {
+   "daily/short gap (1.5-12h)": 1154,
+   "weekend/holiday (>12h)": 299
+  },
+  "median_gross_pnl_cross": 0.0008647068206793411,
+  "median_gross_pnl_other": 0.3581570378222067,
+  "median_net_pnl_cross": -0.003908725042422967,
+  "median_net_pnl_other": 0.24816498021071504,
+  "sharpe_all": 0.4777819677298287,
+  "sharpe_cross_zeroed": 0.49745214242630065,
+  "n_unknown_next_bar": 1,
+  "feature_gap_mask_h": 100.0,
+  "max_gap_h_in_oos": 77.0,
+  "n_gaps_above_feature_mask": 0
+ },
+ "sharpe_at_measured": 0.4777819677298287,
+ "verdict": {
+  "gates": {
+   "G2": true,
+   "G3": true,
+   "G4": false,
+   "G5": true
+  },
+  "overall_pass": false,
+  "closing_failures": [],
+  "h1_closed_on_all_instruments": false
+ }
+}
