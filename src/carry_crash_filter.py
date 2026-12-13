@@ -12,8 +12,9 @@ PRE-COMMITTED GATES (stated here before any data is loaded or results seen):
   Sub-period wins  >= 2/3        (base: 3/3 positive)
 
 A filter that passes Sharpe but fails any other gate does NOT pass.
-Demeaned test is informational: if benefit vanishes when demeaned, it
-was passive-level income, not timing skill.
+Demeaned test is informational: each currency's TOTAL return (spot + carry income) is demeaned
+by its own full-sample mean and the filter's positions are re-run (Bug #25 amendment; the
+original demeaned the strategy's own series, which is zero by construction).
 
 Filters:
   (a) Vol filter:    exit when trailing 3M portfolio vol > 80th pct (expanding);
@@ -59,6 +60,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 from lowfreq_carry_momentum import (
+    demeaned_instrument_sharpes,
     _sharpe, _max_dd, _skewness, _worst_month_pct, _annualised_return,
     _sub_period_indices, _near_miss_str, _top_drawdowns,
     _carry_signal, _form_weights, _vol_target_weights, _backtest,
@@ -277,7 +279,7 @@ def _print_result(r: dict, base: dict) -> None:
     print(f"  Worst month:    {r['worst']:+.1f}%  (base {base['worst']:+.1f}%)")
     print(f"  Ann. return:    {r['ann_ret']:+.2f}%  (base {base['ann_ret']:+.2f}%)")
     print(f"  Demeaned Sh:    {r['sh_demean']:+.3f}  "
-          f"({'timing skill' if r['sh_demean'] > 0 else 'luck -- vanishes when demeaned'})")
+          f"({'time-varying selection skill' if r['sh_demean'] > 0 else 'no selection skill after removing per-currency means'})")
     print(f"  Extra turnover: {r['extra_turnover']:.3f} one-way/yr  "
           f"(cost: {r['extra_turnover'] * BASELINE_COST_BPS:.1f} bps/yr)")
     for sp in r['sp_results']:
@@ -374,7 +376,9 @@ def exp101_carry_filters(fx_price: pd.DataFrame, fx_ret: pd.DataFrame,
         uw_months= _longest_underwater(valid_base),
         sp_wins  = 0,
         sp_results = [],
-        sh_demean= _sharpe((valid_base - float(valid_base.mean())).values),
+        # Bug #25: instrument-level demeaning (primary definition), not the strategy's own series
+        sh_demean= demeaned_instrument_sharpes(scaled_w, ret_aligned, carry_income,
+                                               valid_base.index, BASELINE_COST_BPS, "base")["primary"],
         extra_turnover = 0.0,
         passed   = False,  # base is not evaluated against the new gate
         gate_sh  = False, gate_dd=False, gate_uw=False, gate_sp=False,
@@ -447,7 +451,8 @@ def exp101_carry_filters(fx_price: pd.DataFrame, fx_ret: pd.DataFrame,
         worst     = _worst_month_pct(fvalid.values)
         ann_ret   = _annualised_return(fvalid.values)
         uw        = _longest_underwater(fvalid)
-        sh_demean = _sharpe((fvalid - float(fvalid.mean())).values)
+        sh_demean = demeaned_instrument_sharpes(fw, ret_aligned, carry_income, fvalid.index,
+                                                BASELINE_COST_BPS, f"{filter_name}_dm")["primary"]
         turnover  = _annual_turnover(fw.loc[fvalid.index], scaled_w.loc[fvalid.index])
 
         sp_idx2   = _sub_period_indices(fvalid.index)

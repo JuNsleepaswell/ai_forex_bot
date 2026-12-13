@@ -40,13 +40,26 @@ def count_gates() -> int:
         return sum(int(r["gates"]) for r in csv.DictReader(f))
 
 
+def _carry_demean(repo: str) -> dict:
+    """Demeaned-Sharpe numbers (Bug #25 definition) parsed from the generated FINDINGS files."""
+    lf = open(os.path.join(repo, "results", "lowfreq", "FINDINGS.md"), encoding="utf-8").read()
+    prim = re.search(r"Demeaned Sharpe ([+-]\d\.\d+) [<>]=? ", lf).group(1)
+    spot = re.search(r"keeping the income gives ([+-]\d\.\d+)", lf).group(1)
+    cf = open(os.path.join(repo, "results", "carry_filter", "FINDINGS.md"), encoding="utf-8").read()
+    rows = {k: re.search(rf"\| {k} \|.*?\| ([+-]\d\.\d+) \| [\d.]+ \| \*\*", cf).group(1)
+            for k in ("Vol filter \\(a\\)", "Mom filter \\(b\\)", "Risk-off filter \\(c\\)")}
+    v = list(rows.values())
+    return {"dm_carry": prim, "dm_spot": spot,
+            "dm_filters": f"vol {v[0]}, momentum {v[1]}, risk-off {v[2]}"}
+
+
 def values() -> dict:
     g = count_gates()
     sys.path.insert(0, os.path.join(REPO, "src"))
     from dji30_robustness import dji30_status, h1_verdict
     from study14_combined import readme_status as study14_status
     return {"tests": str(count_tests()), "gates": str(g), "fp": f"{g / 20:.1f}",
-            "dji30": dji30_status(REPO), "h1": h1_verdict(REPO), "study14": study14_status(REPO)}
+            "dji30": dji30_status(REPO), "h1": h1_verdict(REPO), "study14": study14_status(REPO), **_carry_demean(REPO)}
 
 
 def render(text: str, vals: dict) -> str:
