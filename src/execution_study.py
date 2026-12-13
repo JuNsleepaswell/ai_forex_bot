@@ -75,6 +75,46 @@ N_JOBS         = 20   # joblib workers for outer window parallelism
 HORIZONS       = [1, 2, 4, 8, 12, 24, 48]
 COST_SWEEP     = [0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.6, 0.8, 1.0, 1.4, 1.8, 2.2]  # pips RT
 
+# ---------------------------------------------------------------------------
+# Exp 2b -- refined break-even  (constants written 2026-12-13, BEFORE any Exp 2b
+# result existed).  MEASUREMENT ONLY: adds no gate, so the pipeline gate count is
+# unchanged.  Exp 2 (coarse sweep, gate GATE_E2_MIN_COST) is left untouched.
+#
+# Why: Exp 2's grid jumps 0.6 -> 0.8, so its "break-even 0.6" only says the
+# crossing lies in [0.6, 0.8).  Study 13a (post Bug #23) measured the broker's
+# EURUSD median round trip at 6 points = 0.6 pip, i.e. exactly on that grid edge,
+# so the unresolved interval decides whether the closure verdict stands.
+#
+# Two break-evens per pair and for the fleet (median over ticker x seed, as Exp 2):
+#   (a) highest cost where median net Sharpe >= GATE_E2B_SHARPE_HI  (existing gate level)
+#   (b) highest cost where median net Sharpe >= GATE_E2B_SHARPE_ZERO (zero-profit cost)
+# "Highest" per Bug #11 (a first-crossing scan returns the sweep floor).
+# A crossing outside the grid is reported as a bound, never as a number (Bug #18).
+# ---------------------------------------------------------------------------
+COST_SWEEP_FINE_ORIG = [round(0.40 + 0.05 * i, 2) for i in range(11)]   # 0.40 .. 0.90: the grid as first committed
+# POST-HOC EXTENSION (2026-12-13, after seeing the 0.40-0.90 results): the EURUSD, USDJPY
+# and GBPUSD Sharpe-0.4 crossings fell below the 0.40 floor, so the grid was extended
+# down to 0.10 pip for ALL tickers.  Reported as post-hoc in FINDINGS.md.
+COST_SWEEP_FINE      = [round(0.10 + 0.05 * i, 2) for i in range(17)]   # 0.10 .. 0.90 pips RT
+# POST-HOC: NDX100 / DJI30 added to Exp 2b only (never to Exp 1-5, whose published numbers
+# must not move).  Their measured cost is 100-160 "pips" (1 pip = 0.01 index points), so on
+# the FX-scale grid every crossing would be undecidable; they get the FX grid PLUS this
+# index-scale tail.  They are excluded from the pooled fleet median (different units).
+EXP2B_INDEX_TICKERS  = ["NDX100", "DJI30"]
+INDEX_COST_GRID_EXTRA = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 150.0, 200.0, 300.0]
+INDEX_GAP_MASK_H     = 100.0    # same as study13b.GAP_THRESH for indices
+GATE_E2B_SHARPE_HI   = GATE_E3_SHARPE   # 0.4  -- same level Exp 2 / Exp 3 use
+GATE_E2B_SHARPE_ZERO = 0.0              # zero net Sharpe == zero expected profit
+NEAR_MISS_FRAC       = 0.10             # symmetric marginal annotation band (see _marginal_str)
+
+# Study 13a measured median round-trip cost, price units converted to pips.
+# Context for the Exp 2b write-up only; the Exp 2b sweep never reads these.
+#   EURUSD: results/broker_costs/FINDINGS.md  6 pts (1 spread + 5 commission), 1 pip = 10 pts
+#   USDJPY: study13b.INSTR_COSTS["USDJPY"]["rt_med_pts"] = 9.29 pts, 1 pip = 10 pts
+# tests/test_cache_keys.py asserts the USDJPY value still equals study13b's.
+#   NDX100: 160.00 pts, DJI30: 100.00 pts (spread only, zero commission), point 0.01 = 1 pip
+MEASURED_RT_PIPS_13A: dict = {"EURUSD": 0.600, "USDJPY": 0.929, "NDX100": 160.0, "DJI30": 100.0}
+
 ALL_TICKERS = [
     "EURUSD", "GBPUSD", "AUDUSD", "NZDUSD", "USDCAD", "USDJPY", "XAUUSD",
     "AUDCAD", "AUDNZD", "EURAUD", "NZDCAD", "EURGBP", "CADCHF", "USDCHF", "US500",
@@ -945,6 +985,248 @@ def exp2_cost_sweep(all_data: list, best_h: int) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Experiment 2b -- Refined break-even (fine cost grid, two Sharpe levels)
+# ---------------------------------------------------------------------------
+
+def _marginal_str(actual: float, gate: float) -> str:
+    """Symmetric marginal-result annotation within NEAR_MISS_FRAC of gate.
+
+    ' (marginal pass; margin X)' if actual >= gate and within the band,
+    ' (near-miss; margin X)'     if actual <  gate and within the band, else ''.
+    Same contract as lowfreq_carry_momentum._near_miss_str (Bug #16): the pass
+    side is annotated with the same emphasis as the miss side.
+    """
+    if not np.isfinite(actual) or not np.isfinite(gate):
+        return ""
+    margin = abs(actual - gate)
+    if margin >= NEAR_MISS_FRAC * abs(gate):
+        return ""
+    if actual >= gate:
+        return f" (marginal pass; margin {margin:.4f})"
+    return f" (near-miss; margin {margin:.4f})"
+
+
+def _exp2b_config_hash(oos_hash: str, best_h: int, cost_grid) -> str:
+    """Cache key for one ticker's Exp 2b Sharpe matrix.
+
+    Includes the cost grid AND CANDIDATE_FEATURES (plus the thresholds, seed
+    count, hold and the OOS-prediction hash) so that changing any of them
+    produces a cache miss rather than a silent stale hit (Bug #13 class).
+    """
+    key = (oos_hash, best_h, tuple(float(c) for c in cost_grid),
+           tuple(sorted(CANDIDATE_FEATURES)), LONG_THR, SHORT_THR, N_SEEDS,
+           BASELINE_PIPS_RT)
+    return hashlib.md5(str(key).encode()).hexdigest()[:8]
+
+
+def _sharpe_matrix(ood: dict, best_h: int, cost_grid) -> np.ndarray:
+    """Net Sharpe per (cost, seed) for one ticker.  Shape (len(cost_grid), N_SEEDS).
+
+    Same cost model as Exp 2: each |delta_pos| = 1 transition is charged
+    (RT pips / 2) in log-return units, so a completed round trip pays RT pips.
+    """
+    probas, df_pos = ood["probas"], ood["oos_df_pos"]
+    closes, avg_close = ood["closes_full"], ood["avg_close"]
+    c0 = closes[df_pos]
+    c1 = np.where(df_pos + 1 < len(closes),
+                  closes[np.minimum(df_pos + 1, len(closes) - 1)], np.nan)
+    lr = np.log(c1 / (c0 + 1e-12))
+    valid = np.isfinite(lr)
+    lr_v = lr[valid]
+    unit = _pip_size(avg_close) / avg_close      # log-return per pip
+    out = np.empty((len(cost_grid), probas.shape[1]))
+    for s in range(probas.shape[1]):
+        sig = _proba_to_sigs(probas[:, s], min_hold=best_h)[valid]
+        prev = np.concatenate([[0.0], sig[:-1]])
+        gross = sig * lr_v
+        turn = np.abs(sig - prev) * unit
+        for ci, pips in enumerate(cost_grid):
+            out[ci, s] = _sharpe(gross - turn * (pips / 2))
+    return out
+
+
+def _find_crossing(costs, sharpes, level: float) -> dict:
+    """Highest cost at which the Sharpe curve is still >= level.
+
+    Highest, not first (Bug #11).  Interpolates linearly between the last grid
+    point at/above the level and the next one.  Outside the grid the result is a
+    BOUND with value=None -- never a number (Bug #18):
+      status 'below_grid': Sharpe < level already at the cheapest cost
+      status 'above_grid': Sharpe >= level at the most expensive cost
+      status 'interp'    : value is the interpolated crossing cost
+    non_monotone=True if some cheaper cost is below the level while a dearer one
+    is above it (the crossing is then not unique).
+    """
+    c = np.asarray(costs, float)
+    s = np.asarray(sharpes, float)
+    ok = np.isfinite(s) & (s >= level)
+    if not ok.any():
+        return {"status": "below_grid", "value": None, "lo": None, "hi": float(c[0]),
+                "non_monotone": False}
+    i = int(np.where(ok)[0][-1])
+    non_mono = bool((~ok[:i]).any())
+    if i == len(c) - 1:
+        return {"status": "above_grid", "value": None, "lo": float(c[-1]), "hi": None,
+                "non_monotone": non_mono}
+    s0, s1 = s[i], s[i + 1]
+    frac = 0.0 if not np.isfinite(s1) or s0 == s1 else (s0 - level) / (s0 - s1)
+    val = float(c[i] + frac * (c[i + 1] - c[i]))
+    return {"status": "interp", "value": val, "lo": float(c[i]), "hi": float(c[i + 1]),
+            "non_monotone": non_mono}
+
+
+def _interp_at(grid, values, x: float) -> float:
+    """Linear interpolation of values over grid at x; NaN outside the grid."""
+    g = np.asarray(grid, float)
+    if x < g[0] or x > g[-1]:
+        return float("nan")
+    return float(np.interp(x, g, np.asarray(values, float)))
+
+
+def _crossing_str(x: dict) -> str:
+    if x["status"] == "interp":
+        return f"{x['value']:.3f}"
+    if x["status"] == "below_grid":
+        return f"< {x['hi']:.2f} (below grid)"
+    return f">= {x['lo']:.2f} (above grid)"
+
+
+def _grid_for(ticker: str) -> list:
+    return COST_SWEEP_FINE + (INDEX_COST_GRID_EXTRA if ticker in EXP2B_INDEX_TICKERS else [])
+
+
+def exp2b_fine_breakeven(all_data: list, best_h: int, n_estimators: int,
+                         use_cache: bool, device: str = "cpu",
+                         extra_data: list | None = None) -> dict:
+    """Exp 2b: fine cost grid, two break-evens (Sharpe 0.4 and Sharpe 0) per pair + fleet.
+
+    Measurement only (no gate).  Fleet = median over pooled (ticker, seed), as in Exp 2.
+    """
+    print("\n" + "=" * 70)
+    print(f"EXPERIMENT 2b -- Refined break-even  (min_hold={best_h}, "
+          f"grid {COST_SWEEP_FINE[0]}..{COST_SWEEP_FINE[-1]} pips RT)")
+    print(f"  (a) crossing of median net Sharpe = {GATE_E2B_SHARPE_HI}"
+          f"   (b) crossing of median net Sharpe = {GATE_E2B_SHARPE_ZERO}")
+    print("=" * 70)
+
+    grid = COST_SWEEP_FINE
+    mats: dict[str, np.ndarray] = {}
+    grids: dict[str, list] = {}
+    n_hit = 0
+    for ood in list(all_data) + list(extra_data or []):
+        t = ood["ticker"]
+        grids[t] = _grid_for(t)
+        oos_h = _config_hash(ood.get("n_estimators", n_estimators), device,
+                             ood.get("gap_min_h", GAP_MASK_MIN_H))
+        h = _exp2b_config_hash(oos_h, best_h, grids[t])
+        path = os.path.join(OUT_DIR, f"exp2b_cache_{t}_{h}.pkl")
+        if use_cache and os.path.exists(path):
+            with open(path, "rb") as f:
+                mats[t] = pickle.load(f)
+            n_hit += 1
+            continue
+        mats[t] = _sharpe_matrix(ood, best_h, grids[t])
+        with open(path, "wb") as f:
+            pickle.dump(mats[t], f, protocol=4)
+    print(f"  Sharpe matrices: {n_hit} cache hit(s), {len(mats) - n_hit} computed")
+
+    fleet = np.concatenate([m[:len(grid)] for t, m in mats.items()
+                            if t not in EXP2B_INDEX_TICKERS], axis=1)   # (n_costs, n_tickers*seeds)
+    f_med = np.nanmedian(fleet, axis=1)
+    f_p25 = np.nanpercentile(fleet, 25, axis=1)
+    f_p75 = np.nanpercentile(fleet, 75, axis=1)
+
+    print(f"\n  {'Cost (pips)':>12}  {'Med Sharpe':>12}  {'IQR':>8}")
+    print(f"  {'-' * 38}")
+    fleet_rows = []
+    for ci, pips in enumerate(grid):
+        print(f"  {pips:>11.2f}p  {f_med[ci]:>+12.3f}  {f_p75[ci] - f_p25[ci]:>8.3f}")
+        fleet_rows.append({"cost_pips": pips, "med_sharpe": float(f_med[ci]),
+                           "iqr": float(f_p75[ci] - f_p25[ci]),
+                           "p25": float(f_p25[ci]), "p75": float(f_p75[ci])})
+
+    be_hi = _find_crossing(grid, f_med, GATE_E2B_SHARPE_HI)
+    be_zero = _find_crossing(grid, f_med, GATE_E2B_SHARPE_ZERO)
+    print(f"\n  FLEET break-even (a) Sharpe={GATE_E2B_SHARPE_HI}: {_crossing_str(be_hi)} pips RT")
+    print(f"  FLEET break-even (b) Sharpe={GATE_E2B_SHARPE_ZERO}: {_crossing_str(be_zero)} pips RT")
+
+    pair_rows = []
+    print(f"\n  {'Pair':<8} {'(a) S=0.4':>22} {'(b) S=0':>22}")
+    for t, m in mats.items():
+        med = np.nanmedian(m, axis=1)
+        a = _find_crossing(grids[t], med, GATE_E2B_SHARPE_HI)
+        b = _find_crossing(grids[t], med, GATE_E2B_SHARPE_ZERO)
+        print(f"  {t:<8} {_crossing_str(a):>22} {_crossing_str(b):>22}")
+        pair_rows.append({"ticker": t, "be_hi": a, "be_zero": b, "grid": list(grids[t]),
+                          "sharpe_at_grid": [float(x) for x in med]})
+
+    # Context vs Study 13a measured costs (descriptive; not a gate).
+    ctx = []
+    for t, measured in MEASURED_RT_PIPS_13A.items():
+        pr = next((p for p in pair_rows if p["ticker"] == t), None)
+        if pr is None:
+            continue
+        for lab, key in (("S=0.4", "be_hi"), ("S=0", "be_zero")):
+            x = pr[key]
+            # relation: 'ge' (break-even >= measured), 'lt' (break-even < measured) or
+            # 'unknown' when the grid bound cannot decide it (Bug #18: bounds are not numbers).
+            if x["status"] == "interp":
+                rel, be_val = ("ge" if x["value"] >= measured else "lt"), x["value"]
+            elif x["status"] == "above_grid":          # true break-even >= lo
+                rel, be_val = ("ge" if x["lo"] >= measured else "unknown"), x["lo"]
+            else:                                      # below_grid: true break-even < hi
+                rel, be_val = ("lt" if x["hi"] <= measured else "unknown"), x["hi"]
+            ctx.append({"ticker": t, "level": lab, "measured": measured, "be": x,
+                        "be_val": be_val, "rel": rel,
+                        "ann": _marginal_str(be_val, measured) if x["status"] == "interp" else ""})
+        sh_meas = _interp_at(pr["grid"], pr["sharpe_at_grid"], measured)
+        ctx.append({"ticker": t, "level": "sharpe_at_measured", "measured": measured,
+                    "sharpe": sh_meas})
+
+    # Artifacts
+    os.makedirs(OUT_DIR, exist_ok=True)
+    pd.DataFrame(fleet_rows).to_csv(os.path.join(OUT_DIR, "exp2b_fine_sweep.csv"), index=False)
+    pd.DataFrame([{"ticker": p["ticker"],
+                   "be_sharpe_hi_status": p["be_hi"]["status"], "be_sharpe_hi": p["be_hi"]["value"],
+                   "be_sharpe_zero_status": p["be_zero"]["status"], "be_sharpe_zero": p["be_zero"]["value"],
+                   "best_h": best_h, "grid_lo": p["grid"][0], "grid_hi": p["grid"][-1],
+                   "measured_rt_pips": MEASURED_RT_PIPS_13A.get(p["ticker"], np.nan)}
+                  for p in pair_rows]).to_csv(
+        os.path.join(OUT_DIR, "exp2b_pair_breakeven.csv"), index=False)
+
+    fig, ax = plt.subplots(figsize=(8, 4))
+    ax.fill_between(grid, f_p25, f_p75, alpha=0.2, color="steelblue", label="IQR (25-75%)")
+    ax.plot(grid, f_med, "o-", color="steelblue", lw=1.8, label="Fleet median net Sharpe")
+    ax.axhline(GATE_E2B_SHARPE_HI, color="red", lw=1.0, ls="--", label=f"Sharpe={GATE_E2B_SHARPE_HI}")
+    ax.axhline(GATE_E2B_SHARPE_ZERO, color="black", lw=0.8)
+    for x, col, lab in ((be_hi, "green", "BE (a)"), (be_zero, "purple", "BE (b)")):
+        if x["status"] == "interp":
+            ax.axvline(x["value"], color=col, lw=1.0, ls=":", label=f"{lab}={x['value']:.2f}p")
+    for t, m in MEASURED_RT_PIPS_13A.items():
+        if m > grid[-1]:
+            continue                       # index-scale cost: off this axis
+        ax.axvline(m, color="orange", lw=0.8, ls="-.", alpha=0.7)
+        ax.text(m, ax.get_ylim()[1], f" {t} 13a", fontsize=7, va="top", rotation=90)
+    ax.set_xlabel("Round-trip cost (pips)"); ax.set_ylabel("Net Sharpe (median)")
+    ax.set_title(f"Experiment 2b -- Fine cost sweep  (min_hold={best_h}h)")
+    ax.legend(fontsize=8); ax.grid(True, alpha=0.2)
+    plt.tight_layout()
+    plt.savefig(os.path.join(OUT_DIR, "exp2b_fine_sweep.png"), dpi=100, bbox_inches="tight")
+    plt.close()
+
+    # Decision rule (pre-stated by the user, 2026-12-13): does ANY ticker with a measured
+    # cost have a Sharpe-0.4 break-even that is at or above that cost?
+    clears = [c["ticker"] for c in ctx if c.get("level") == "S=0.4" and c["rel"] == "ge"]
+    undecided = [c["ticker"] for c in ctx if c.get("level") == "S=0.4" and c["rel"] == "unknown"]
+    return {"best_h": best_h, "grid": list(grid), "fleet_rows": fleet_rows,
+            "fleet_be_hi": be_hi, "fleet_be_zero": be_zero,
+            "pair_rows": pair_rows, "context": ctx,
+            "n_pairs": len([t for t in mats if t not in EXP2B_INDEX_TICKERS]),
+            "tickers_clearing": clears, "tickers_undecided": undecided,
+            "index_tickers": [t for t in mats if t in EXP2B_INDEX_TICKERS]}
+
+
+# ---------------------------------------------------------------------------
 # Experiment 3 -- Conviction filtering
 # ---------------------------------------------------------------------------
 
@@ -1769,6 +2051,94 @@ def exp5_vol_regime(all_data: list, vol_forecasts: dict) -> dict:
 # FINDINGS.md writer
 # ---------------------------------------------------------------------------
 
+def _exp2b_table_row(e2b: dict) -> str:
+    return (f"| **Exp 2b -- Refined break-even (measurement, no gate)** | Fine sweep "
+            f"{e2b['grid'][0]:.2f}-{e2b['grid'][-1]:.2f} pips RT in "
+            f"{e2b['grid'][1] - e2b['grid'][0]:.2f} steps at best_h={e2b['best_h']} min hold, "
+            f"two crossing levels "
+            f"| none (reported against Study 13a measured cost) "
+            f"| Fleet crossing at Sharpe {GATE_E2B_SHARPE_HI}: {_crossing_str(e2b['fleet_be_hi'])} pips RT; "
+            f"at Sharpe {GATE_E2B_SHARPE_ZERO}: {_crossing_str(e2b['fleet_be_zero'])} pips RT. "
+            f"See Exp 2b section. |")
+
+
+def _exp2b_section(e2b: dict, e2: dict) -> list:
+    """Auto-generated Exp 2b section.  Every number comes from the results dicts."""
+    hi, zero = e2b["fleet_be_hi"], e2b["fleet_be_zero"]
+    out = [
+        "## Exp 2b -- Refined break-even (measurement only; adds no gate)",
+        "",
+        f"Exp 2's sweep resolves the Sharpe-{GATE_E3_SHARPE} crossing only to the grid "
+        f"step (reported {e2['breakeven_cost']} pips; the next grid point is the first below the "
+        f"level). Exp 2b sweeps {e2b['grid'][0]:.2f}-{e2b['grid'][-1]:.2f} pips RT in "
+        f"{e2b['grid'][1] - e2b['grid'][0]:.2f}-pip steps over the same OOS predictions "
+        f"({e2b['n_pairs']} instruments x {N_SEEDS} seeds, min hold {e2b['best_h']}) and "
+        f"interpolates linearly between grid points. Break-even = highest cost at which "
+        f"the median net Sharpe is still at or above the level (Bug #11). A crossing outside "
+        f"the grid is shown as a bound, never a number (Bug #18).",
+        "",
+        f"**Post-hoc disclosures.** (1) The grid was first committed as "
+        f"{COST_SWEEP_FINE_ORIG[0]:.2f}-{COST_SWEEP_FINE_ORIG[-1]:.2f} pips; after the first run showed "
+        f"several Sharpe-{GATE_E2B_SHARPE_HI} crossings below {COST_SWEEP_FINE_ORIG[0]:.2f}, it was "
+        f"extended down to {COST_SWEEP_FINE[0]:.2f} for all tickers. (2) "
+        f"{', '.join(EXP2B_INDEX_TICKERS)} were added to Exp 2b only (not Exp 1-5; no other published "
+        f"number moves) with an index-scale grid tail ({INDEX_COST_GRID_EXTRA[0]:g}-"
+        f"{INDEX_COST_GRID_EXTRA[-1]:g} pips, 1 pip = 0.01 index points) because their measured "
+        f"cost is index-scale; they are excluded from the pooled fleet median. Neither change "
+        f"alters any gate; both were made after seeing results.",
+        "",
+        f"- **Fleet (a): Sharpe {GATE_E2B_SHARPE_HI} crossing = {_crossing_str(hi)} pips RT.**",
+        f"- **Fleet (b): Sharpe {GATE_E2B_SHARPE_ZERO} (zero-profit) crossing = "
+        f"{_crossing_str(zero)} pips RT.**",
+        "",
+        "| Pair | (a) Sharpe 0.4 crossing, pips RT | (b) Sharpe 0 crossing, pips RT "
+        "| Study 13a measured median RT, pips |",
+        "|---|---|---|---|",
+    ]
+    for p in e2b["pair_rows"]:
+        meas = MEASURED_RT_PIPS_13A.get(p["ticker"])
+        out.append(f"| {p['ticker']} | {_crossing_str(p['be_hi'])} | {_crossing_str(p['be_zero'])} "
+                   f"| {('%.3f' % meas) if meas is not None else 'n/a'} |")
+    out += ["", "Break-even compared with Study 13a measured median round-trip cost "
+            "(break-even >= measured cost means the sweep's net Sharpe is still above "
+            "the level at the measured cost):", ""]
+    for c in e2b["context"]:
+        if c["level"] == "sharpe_at_measured":
+            sh = c["sharpe"]
+            txt = (f"{sh:+.3f}" if np.isfinite(sh)
+                   else f"n/a (measured cost outside the {e2b['grid'][0]:.2f}-{e2b['grid'][-1]:.2f} grid)")
+            out.append(f"- {c['ticker']}: median net Sharpe at the measured cost "
+                       f"{c['measured']:.3f} pip = {txt}.")
+            continue
+        be = c["be"]
+        bound = ("" if be["status"] == "interp" else
+                 (f"true break-even >= {be['lo']:.2f} (grid bound)" if be["status"] == "above_grid"
+                  else f"true break-even < {be['hi']:.2f} (grid bound)"))
+        if c["rel"] == "unknown":
+            verdict = f"not decidable: {bound} vs measured {c['measured']:.3f}"
+        else:
+            op = ">=" if c["rel"] == "ge" else "<"
+            core = (f"break-even {c['be_val']:.3f} {op} measured {c['measured']:.3f}"
+                    if be["status"] == "interp" else f"{bound}, i.e. break-even {op} measured {c['measured']:.3f}")
+            verdict = core + c["ann"]
+        out.append(f"- {c['ticker']}, Sharpe-level {c['level']}: {verdict}.")
+    cl, ud = e2b["tickers_clearing"], e2b["tickers_undecided"]
+    out += [
+        "",
+        f"**Decision rule:** tickers with a Study 13a measured cost whose Sharpe-{GATE_E2B_SHARPE_HI} "
+        f"break-even is >= that cost: **{', '.join(cl) if cl else 'none'}**"
+        + (f"; undecidable on the grid: {', '.join(ud)}" if ud else "") + ".",
+        "",
+        "Caveats carried over, not resolved here: (i) the measured cost is a 12-day demo-account "
+        "tick median at one broker (Study 13a), the sweep is 2010-2026 history; (ii) the sweep "
+        "charges a constant cost per side and no slippage, adverse selection or spread-at-signal "
+        "effect (the live study measures those); (iii) a pip is 0.0001/0.01 by price level, so "
+        "pooled-fleet 'pips' for XAUUSD and US500 are not FX pips.",
+        "",
+    ]
+    return out
+
+
 def _write_findings(results: dict) -> None:
     e1 = results["exp1"]
     e2 = results["exp2"]
@@ -1776,6 +2146,7 @@ def _write_findings(results: dict) -> None:
     e4  = results["exp4"]
     e4b = results["exp4b"]
     e5  = results["exp5"]
+    e2b = results.get("exp2b")
     n_tickers = len(results["tickers"])
 
     def yn(x):
@@ -1860,6 +2231,7 @@ def _write_findings(results: dict) -> None:
          f"best_h={e1['best_h']} min hold, 30 seeds "
          f"| Break-even cost >= {GATE_E2_MIN_COST} pips "
          f"| {yn(e2['passed'])}. Break-even: {e2_be}. {e2_exec} |"),
+        *([_exp2b_table_row(e2b)] if e2b else []),
         (f"| **Exp 3 -- Conviction filtering** | OOS predictions bucketed by "
          f"|P(up)-0.5|; top decile / quintile / tercile at {BASELINE_PIPS_RT}-pip cost "
          f"| Net Sharpe > {GATE_E3_SHARPE} at 1.8 pip, >={GATE_E3_MIN_TRADES} trades "
@@ -1894,6 +2266,10 @@ def _write_findings(results: dict) -> None:
         "",
         "---",
         "",
+    ]
+    if e2b:
+        lines += _exp2b_section(e2b, e2) + ["---", ""]
+    lines += [
         "## What This Rules Out",
         "",
     ]
@@ -2117,8 +2493,9 @@ def _write_findings(results: dict) -> None:
         f"identical). No gate outcome changes across backends.",
         "",
         f"*Results written to `results/execution_study/`. "
-        f"Plots: exp1_decay_grid.png, exp2_cost_sweep.png. "
-        f"CSVs: exp1_decay.csv, exp2_cost_sweep.csv, exp3_deciles.csv, "
+        f"Plots: exp1_decay_grid.png, exp2_cost_sweep.png, exp2b_fine_sweep.png. "
+        f"CSVs: exp1_decay.csv, exp2_cost_sweep.csv, exp2b_fine_sweep.csv, "
+        f"exp2b_pair_breakeven.csv, exp3_deciles.csv, "
         f"exp3_selectivity.csv, exp4_vol_sizing.csv, exp5_vol_regime.csv.*",
     ]
 
@@ -2237,6 +2614,14 @@ def main():
     print("\n--- Running Experiments ---")
     e1 = exp1_decay(all_data, n_estimators)
     e2 = exp2_cost_sweep(all_data, e1["best_h"])
+    idx_data = []
+    for t in EXP2B_INDEX_TICKERS:
+        if os.path.exists(f"data/{t}_SUPER_dataset.csv"):
+            o = _collect_oos(t, n_estimators, use_cache, device=device, gap_min_h=INDEX_GAP_MASK_H)
+            if o is not None:
+                idx_data.append(o)
+    e2b = exp2b_fine_breakeven(all_data, e1["best_h"], n_estimators, use_cache,
+                               device=device, extra_data=idx_data)
     e3 = exp3_conviction(all_data)
     e4  = exp4_vol_sizing(all_data, vol_forecasts)
     e4b = exp4b_exposure_matched(all_data, vol_forecasts)
@@ -2259,7 +2644,7 @@ def main():
 
     # Step 5: Write FINDINGS.md
     _write_findings({
-        "exp1": e1, "exp2": e2, "exp3": e3, "exp4": e4, "exp4b": e4b, "exp5": e5,
+        "exp1": e1, "exp2": e2, "exp2b": e2b, "exp3": e3, "exp4": e4, "exp4b": e4b, "exp5": e5,
         "tickers": [d["ticker"] for d in all_data],
     })
 
