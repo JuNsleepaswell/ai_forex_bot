@@ -58,8 +58,9 @@ def values() -> dict:
     sys.path.insert(0, os.path.join(REPO, "src"))
     from dji30_robustness import dji30_status, h1_verdict
     from study14_combined import readme_status as study14_status
+    from study15_cot import readme_status as study15_status
     return {"tests": str(count_tests()), "gates": str(g), "fp": f"{g / 20:.1f}",
-            "dji30": dji30_status(REPO), "h1": h1_verdict(REPO), "study14": study14_status(REPO), **_carry_demean(REPO)}
+            "dji30": dji30_status(REPO), "h1": h1_verdict(REPO), "study14": study14_status(REPO), "study15": study15_status(REPO), **_carry_demean(REPO)}
 
 
 def render(text: str, vals: dict) -> str:
