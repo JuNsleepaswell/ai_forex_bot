@@ -1,0 +1,558 @@
+{
+ "meta": {
+  "sample_start": "2018-01-02",
+  "sample_end": "2026-12-15",
+  "n_days": 2336,
+  "n_signals_total": 123486,
+  "n_trades_filtered": 62374,
+  "fx_markup_pa": 1.815,
+  "fx_markup_n": 7,
+  "counts_long_short": {
+   "EURUSD": [
+    4074,
+    5108
+   ],
+   "GBPUSD": [
+    4506,
+    4671
+   ],
+   "USDJPY": [
+    6098,
+    3371
+   ],
+   "AUDUSD": [
+    4335,
+    4943
+   ],
+   "USDCAD": [
+    4823,
+    4360
+   ],
+   "NZDUSD": [
+    4009,
+    5219
+   ],
+   "XAUUSD": [
+    4029,
+    2828
+   ]
+  }
+ },
+ "eval": {
+  "gates": {
+   "S1": {
+    "value": -0.5663011386900911,
+    "pass": false,
+    "rule": "gross Sharpe > 0.3"
+   },
+   "S2": {
+    "value": -6.5153705973594205,
+    "pass": false,
+    "rule": "net Sharpe > 0.2"
+   },
+   "S3": {
+    "value": 1,
+    "pass": false,
+    "rule": "gross Sharpe > 0 in >= 2/3 sub-periods"
+   },
+   "S4": {
+    "value": -0.5663011386900911,
+    "pass": false,
+    "rule": "gross Sharpe > 95th pct of null (500 runs)",
+    "null_p95": 0.6087445135625966,
+    "null_median": 0.10175103472120933,
+    "pctile_of_strategy": 2.4
+   }
+  },
+  "sub_gross": [
+   -1.6157515526900064,
+   -0.16764001611096935,
+   0.008919776483226659
+  ],
+  "sub_net": [
+   -10.250554217333502,
+   -6.011622124641238,
+   -3.6884653074665597
+  ],
+  "killed": true,
+  "all_pass": false,
+  "gross_sharpe": -0.5663011386900911,
+  "net_sharpe": -6.5153705973594205
+ },
+ "pnl": {
+  "gross": -0.29254758682836957,
+  "cost": 3.077491652824327,
+  "fin": -0.08761989479649705,
+  "net": -3.457659134449193
+ },
+ "filtered": {
+  "fleet": {
+   "n": 62374,
+   "gross_sharpe": -0.5663011386900911,
+   "net_sharpe": -6.5153705973594205,
+   "gross_pips": -0.27233302337512677,
+   "cost_pips": 6.3973108987719245
+  },
+  "per_pattern": {
+   "engulfing": {
+    "n": 33247,
+    "gross_sharpe": -0.29375600445021005,
+    "net_sharpe": -5.578491011630597,
+    "gross_pips": -0.213219237825968,
+    "cost_pips": 6.244076518182091
+   },
+   "pin_bar": {
+    "n": 21086,
+    "gross_sharpe": -0.6683906678626782,
+    "net_sharpe": -4.955130430095597,
+    "gross_pips": -0.47400644977710654,
+    "cost_pips": 6.595258133358626
+   },
+   "inside_bar": {
+    "n": 8041,
+    "gross_sharpe": -0.3173284615659792,
+    "net_sharpe": -3.329998191058836,
+    "gross_pips": 0.012100485014285383,
+    "cost_pips": 6.511807610993658
+   }
+  },
+  "per_instrument": {
+   "EURUSD": {
+    "n": 9182,
+    "gross_sharpe": -0.34392325530314816,
+    "net_sharpe": -1.2625317302500978,
+    "gross_pips": -0.3516118492703077,
+    "cost_pips": 0.5999999999999999
+   },
+   "GBPUSD": {
+    "n": 9177,
+    "gross_sharpe": -0.4106655725934845,
+    "net_sharpe": -1.1862277087112403,
+    "gross_pips": -0.5988885256619788,
+    "cost_pips": 0.6869999999999999
+   },
+   "USDJPY": {
+    "n": 9469,
+    "gross_sharpe": 0.18108759303371036,
+    "net_sharpe": -0.8787438133004242,
+    "gross_pips": 0.44548526771569735,
+    "cost_pips": 0.929
+   },
+   "AUDUSD": {
+    "n": 9278,
+    "gross_sharpe": -0.4561109708002691,
+    "net_sharpe": -1.6344650256661213,
+    "gross_pips": -0.3048609614141046,
+    "cost_pips": 0.6719999999999999
+   },
+   "USDCAD": {
+    "n": 9183,
+    "gross_sharpe": -0.6894122159225464,
+    "net_sharpe": -2.179006126509481,
+    "gross_pips": -0.5335184580202617,
+    "cost_pips": 1.0660000000000003
+   },
+   "NZDUSD": {
+    "n": 9228,
+    "gross_sharpe": -0.49508789265060826,
+    "net_sharpe": -1.6644876552090841,
+    "gross_pips": -0.2603164282618056,
+    "cost_pips": 0.6849999999999999
+   },
+   "XAUUSD": {
+    "n": 6857,
+    "gross_sharpe": 0.18123889835039475,
+    "net_sharpe": -12.265142814918994,
+    "gross_pips": -0.34275922415051496,
+    "cost_pips": 51.928000000000004
+   }
+  },
+  "per_pattern_instrument": {
+   "engulfing|EURUSD": {
+    "n": 4975,
+    "gross_sharpe": 0.06691607134166902,
+    "net_sharpe": -0.7177568595463214,
+    "gross_pips": 0.012542713567839488,
+    "cost_pips": 0.6
+   },
+   "engulfing|GBPUSD": {
+    "n": 4920,
+    "gross_sharpe": -0.07739306665877566,
+    "net_sharpe": -0.7029628175470892,
+    "gross_pips": -0.213983739837379,
+    "cost_pips": 0.6870000000000002
+   },
+   "engulfing|USDJPY": {
+    "n": 4938,
+    "gross_sharpe": 0.05637859487677116,
+    "net_sharpe": -0.8818521368354105,
+    "gross_pips": 0.3136087484811591,
+    "cost_pips": 0.9290000000000002
+   },
+   "engulfing|AUDUSD": {
+    "n": 4970,
+    "gross_sharpe": -0.4885195820813233,
+    "net_sharpe": -1.4784344471533746,
+    "gross_pips": -0.36521126760564016,
+    "cost_pips": 0.6719999999999998
+   },
+   "engulfing|USDCAD": {
+    "n": 4922,
+    "gross_sharpe": -0.4968403449523956,
+    "net_sharpe": -1.7481509552936674,
+    "gross_pips": -0.46499390491669007,
+    "cost_pips": 1.066
+   },
+   "engulfing|NZDUSD": {
+    "n": 4966,
+    "gross_sharpe": -0.34035182889636956,
+    "net_sharpe": -1.367957340954256,
+    "gross_pips": -0.22996375352395415,
+    "cost_pips": 0.6849999999999998
+   },
+   "engulfing|XAUUSD": {
+    "n": 3556,
+    "gross_sharpe": 0.29988934934340317,
+    "net_sharpe": -10.259448592156968,
+    "gross_pips": -0.6752812148481667,
+    "cost_pips": 51.928
+   },
+   "pin_bar|EURUSD": {
+    "n": 2985,
+    "gross_sharpe": -0.30397105053333545,
+    "net_sharpe": -0.9184604410709576,
+    "gross_pips": -0.4478056951423628,
+    "cost_pips": 0.5999999999999999
+   },
+   "pin_bar|GBPUSD": {
+    "n": 3085,
+    "gross_sharpe": -0.5709258897357344,
+    "net_sharpe": -1.1119610558597235,
+    "gross_pips": -1.05478119935171,
+    "cost_pips": 0.6870000000000002
+   },
+   "pin_bar|USDJPY": {
+    "n": 3224,
+    "gross_sharpe": -0.10664185440027896,
+    "net_sharpe": -0.8029923062387239,
+    "gross_pips": 0.08278535980148477,
+    "cost_pips": 0.9290000000000002
+   },
+   "pin_bar|AUDUSD": {
+    "n": 3156,
+    "gross_sharpe": -0.24863141987199228,
+    "net_sharpe": -1.0269610993697158,
+    "gross_pips": -0.2727503168567886,
+    "cost_pips": 0.6719999999999998
+   },
+   "pin_bar|USDCAD": {
+    "n": 3133,
+    "gross_sharpe": -0.6282150564527793,
+    "net_sharpe": -1.6017264622160263,
+    "gross_pips": -0.7914458984998608,
+    "cost_pips": 1.066
+   },
+   "pin_bar|NZDUSD": {
+    "n": 3104,
+    "gross_sharpe": -0.3324316113835557,
+    "net_sharpe": -1.0987977518510372,
+    "gross_pips": -0.195264175257735,
+    "cost_pips": 0.6849999999999996
+   },
+   "pin_bar|XAUUSD": {
+    "n": 2399,
+    "gross_sharpe": -0.029517651076387853,
+    "net_sharpe": -8.367460875951558,
+    "gross_pips": -0.7188828678615997,
+    "cost_pips": 51.92799999999999
+   },
+   "inside_bar|EURUSD": {
+    "n": 1222,
+    "gross_sharpe": -0.7967785692576265,
+    "net_sharpe": -1.1957002421337202,
+    "gross_pips": -1.5991816693944463,
+    "cost_pips": 0.6
+   },
+   "inside_bar|GBPUSD": {
+    "n": 1172,
+    "gross_sharpe": -0.3159806615450383,
+    "net_sharpe": -0.6734761495754548,
+    "gross_pips": -1.0146757679181313,
+    "cost_pips": 0.6870000000000002
+   },
+   "inside_bar|USDJPY": {
+    "n": 1307,
+    "gross_sharpe": 0.667116574707116,
+    "net_sharpe": 0.191597678463646,
+    "gross_pips": 1.838408569242531,
+    "cost_pips": 0.9289999999999999
+   },
+   "inside_bar|AUDUSD": {
+    "n": 1152,
+    "gross_sharpe": -0.05674503380793422,
+    "net_sharpe": -0.5682672981665458,
+    "gross_pips": -0.13246527777778314,
+    "cost_pips": 0.6719999999999998
+   },
+   "inside_bar|USDCAD": {
+    "n": 1128,
+    "gross_sharpe": -0.15754466583469723,
+    "net_sharpe": -0.7697691693522769,
+    "gross_pips": -0.11613475177309404,
+    "cost_pips": 1.066
+   },
+   "inside_bar|NZDUSD": {
+    "n": 1158,
+    "gross_sharpe": -0.4015251363937816,
+    "net_sharpe": -0.8982460224838524,
+    "gross_pips": -0.5648531951640556,
+    "cost_pips": 0.6849999999999998
+   },
+   "inside_bar|XAUUSD": {
+    "n": 902,
+    "gross_sharpe": 0.03301448143711351,
+    "net_sharpe": -5.257418305751421,
+    "gross_pips": 1.9685144124168257,
+    "cost_pips": 51.928
+   }
+  }
+ },
+ "unfiltered": {
+  "fleet": {
+   "n": 123486,
+   "gross_sharpe": -1.0752931447363268,
+   "net_sharpe": -11.72802056425211,
+   "gross_pips": -0.06277553730787708,
+   "cost_pips": 6.360989140469365
+  },
+  "per_pattern": {
+   "engulfing": {
+    "n": 66913,
+    "gross_sharpe": -0.586291454355535,
+    "net_sharpe": -9.44705090557096,
+    "gross_pips": -0.0918790070688833,
+    "cost_pips": 6.233719755503414
+   },
+   "pin_bar": {
+    "n": 40990,
+    "gross_sharpe": -0.729769880987827,
+    "net_sharpe": -7.308299691808202,
+    "gross_pips": -0.011329592583559063,
+    "cost_pips": 6.460278750914857
+   },
+   "inside_bar": {
+    "n": 15583,
+    "gross_sharpe": -0.796477513198449,
+    "net_sharpe": -5.081066159098831,
+    "gross_pips": -0.07313097606367397,
+    "cost_pips": 6.646306166976832
+   }
+  },
+  "per_instrument": {
+   "EURUSD": {
+    "n": 18276,
+    "gross_sharpe": -1.0701509663643782,
+    "net_sharpe": -2.7074672866259912,
+    "gross_pips": -0.524151893193263,
+    "cost_pips": 0.5999999999999999
+   },
+   "GBPUSD": {
+    "n": 18286,
+    "gross_sharpe": -0.7115473447369133,
+    "net_sharpe": -2.0711214455160514,
+    "gross_pips": -0.5064475555069438,
+    "cost_pips": 0.6869999999999999
+   },
+   "USDJPY": {
+    "n": 18350,
+    "gross_sharpe": 0.5493276702095573,
+    "net_sharpe": -1.4281135683833877,
+    "gross_pips": 0.49429427792914904,
+    "cost_pips": 0.929
+   },
+   "AUDUSD": {
+    "n": 18364,
+    "gross_sharpe": -0.8686180173803891,
+    "net_sharpe": -2.953274992199061,
+    "gross_pips": -0.27444456545415297,
+    "cost_pips": 0.672
+   },
+   "USDCAD": {
+    "n": 18554,
+    "gross_sharpe": -0.772664991223342,
+    "net_sharpe": -3.4076794442584712,
+    "gross_pips": -0.27022205454350523,
+    "cost_pips": 1.0660000000000003
+   },
+   "NZDUSD": {
+    "n": 18169,
+    "gross_sharpe": -0.8140812484014843,
+    "net_sharpe": -2.929278492595077,
+    "gross_pips": -0.27720843194452,
+    "cost_pips": 0.6849999999999999
+   },
+   "XAUUSD": {
+    "n": 13487,
+    "gross_sharpe": 0.1843190014265367,
+    "net_sharpe": -16.522189059481665,
+    "gross_pips": 1.2685030028916664,
+    "cost_pips": 51.928
+   }
+  },
+  "per_pattern_instrument": {
+   "engulfing|EURUSD": {
+    "n": 10053,
+    "gross_sharpe": -0.4046362357675104,
+    "net_sharpe": -1.7744627292198134,
+    "gross_pips": -0.2553068735700837,
+    "cost_pips": 0.6
+   },
+   "engulfing|GBPUSD": {
+    "n": 9933,
+    "gross_sharpe": -0.26560927366352066,
+    "net_sharpe": -1.3185263031894539,
+    "gross_pips": -0.27394543441054336,
+    "cost_pips": 0.6869999999999999
+   },
+   "engulfing|USDJPY": {
+    "n": 9905,
+    "gross_sharpe": 0.30839611887777224,
+    "net_sharpe": -1.3172239518024234,
+    "gross_pips": 0.45866733972739554,
+    "cost_pips": 0.9290000000000003
+   },
+   "engulfing|AUDUSD": {
+    "n": 9950,
+    "gross_sharpe": -0.8754377407549118,
+    "net_sharpe": -2.514148405835126,
+    "gross_pips": -0.3303015075376941,
+    "cost_pips": 0.6719999999999999
+   },
+   "engulfing|USDCAD": {
+    "n": 10108,
+    "gross_sharpe": -0.27428211510826506,
+    "net_sharpe": -2.3605068182524294,
+    "gross_pips": -0.1009695290858814,
+    "cost_pips": 1.0660000000000003
+   },
+   "engulfing|NZDUSD": {
+    "n": 9822,
+    "gross_sharpe": -0.37021017828071096,
+    "net_sharpe": -2.07121333086389,
+    "gross_pips": -0.17873141926287667,
+    "cost_pips": 0.6849999999999999
+   },
+   "engulfing|XAUUSD": {
+    "n": 7142,
+    "gross_sharpe": 0.03344236703995462,
+    "net_sharpe": -13.793495275189818,
+    "gross_pips": 0.09231307756931637,
+    "cost_pips": 51.92799999999999
+   },
+   "pin_bar|EURUSD": {
+    "n": 5926,
+    "gross_sharpe": -0.6183867482204215,
+    "net_sharpe": -1.5511711704336375,
+    "gross_pips": -0.4667566655416787,
+    "cost_pips": 0.5999999999999999
+   },
+   "pin_bar|GBPUSD": {
+    "n": 6025,
+    "gross_sharpe": -0.6719241613423024,
+    "net_sharpe": -1.4732929828683536,
+    "gross_pips": -0.7098423236514484,
+    "cost_pips": 0.6870000000000002
+   },
+   "pin_bar|USDJPY": {
+    "n": 5996,
+    "gross_sharpe": 0.23779450511249048,
+    "net_sharpe": -0.872856471553367,
+    "gross_pips": 0.23987658438960113,
+    "cost_pips": 0.9290000000000003
+   },
+   "pin_bar|AUDUSD": {
+    "n": 6139,
+    "gross_sharpe": -0.15998119414672374,
+    "net_sharpe": -1.3283358485639911,
+    "gross_pips": -0.1108323831242928,
+    "cost_pips": 0.6719999999999999
+   },
+   "pin_bar|USDCAD": {
+    "n": 6231,
+    "gross_sharpe": -0.8204244914338134,
+    "net_sharpe": -2.3336953561481786,
+    "gross_pips": -0.6148932755576962,
+    "cost_pips": 1.066
+   },
+   "pin_bar|NZDUSD": {
+    "n": 6117,
+    "gross_sharpe": -0.4509105478289519,
+    "net_sharpe": -1.6600158573921489,
+    "gross_pips": -0.21484387771784427,
+    "cost_pips": 0.6849999999999999
+   },
+   "pin_bar|XAUUSD": {
+    "n": 4556,
+    "gross_sharpe": 0.14312286905951538,
+    "net_sharpe": -11.328065326045405,
+    "gross_pips": 2.4069578577699566,
+    "cost_pips": 51.928
+   },
+   "inside_bar|EURUSD": {
+    "n": 2297,
+    "gross_sharpe": -1.2283817637632786,
+    "net_sharpe": -1.7781186634255335,
+    "gross_pips": -1.8488463212886532,
+    "cost_pips": 0.5999999999999999
+   },
+   "inside_bar|GBPUSD": {
+    "n": 2328,
+    "gross_sharpe": -0.4282437257881548,
+    "net_sharpe": -0.9179174208503714,
+    "gross_pips": -0.9720790378007174,
+    "cost_pips": 0.687
+   },
+   "inside_bar|USDJPY": {
+    "n": 2449,
+    "gross_sharpe": 0.5246035944733768,
+    "net_sharpe": -0.1359641886387631,
+    "gross_pips": 1.2612903225806387,
+    "cost_pips": 0.929
+   },
+   "inside_bar|AUDUSD": {
+    "n": 2275,
+    "gross_sharpe": -0.4649139353611268,
+    "net_sharpe": -1.1670056342546709,
+    "gross_pips": -0.4716483516483407,
+    "cost_pips": 0.6719999999999999
+   },
+   "inside_bar|USDCAD": {
+    "n": 2215,
+    "gross_sharpe": -0.27603229270032986,
+    "net_sharpe": -1.1477059206973421,
+    "gross_pips": -0.07300225733638953,
+    "cost_pips": 1.066
+   },
+   "inside_bar|NZDUSD": {
+    "n": 2230,
+    "gross_sharpe": -0.8089371188645669,
+    "net_sharpe": -1.5065890882394188,
+    "gross_pips": -0.8820179372197116,
+    "cost_pips": 0.6849999999999998
+   },
+   "inside_bar|XAUUSD": {
+    "n": 1789,
+    "gross_sharpe": 0.2098553242738507,
+    "net_sharpe": -7.229649195958806,
+    "gross_pips": 3.0647847959753642,
+    "cost_pips": 51.928
+   }
+  }
+ },
+ "null": {
+  "p5": -0.436854751140035,
+  "p50": 0.10175103472120933,
+  "p95": 0.6087445135625966,
+  "p99": 0.8605379994421833
+ }
+}
