@@ -333,5 +333,34 @@ class TestEngine:
             assert [w["train_acc"] for w in a["win"]] == [w["train_acc"] for w in b["win"]]
             assert [w["test_acc"] for w in a["win"]] == [w["test_acc"] for w in b["win"]]
 
+    def test_h4_loader_reads_h4_file_and_wrong_timeframe_is_refused(self, tmp_path):
+        h1, h4, d1 = _synth(seed=3, days=40)
+        h4.rename_axis("time").to_csv(tmp_path / "EURUSD_H4.csv")
+        d1.rename_axis("time").to_csv(tmp_path / "EURUSD_D1.csv")
+        got = s18.load_h4("EURUSD", str(tmp_path))
+        assert len(got) == len(h4) - 1 and np.allclose(got["Close"].values, h4["Close"].values[:-1])
+        with pytest.raises(ValueError):                       # the Study 18 first-run bug: daily bars passed as H4
+            s18.build_samples("EURUSD", h1, d1, d1)
+        with pytest.raises(ValueError):
+            s18.build_samples("EURUSD", h1, h4, h4)
+
+    def test_real_data_h4_and_d1_agree_with_h1(self):
+        """On the real demo data, each completed H4/D1 bar used must reproduce the H1 prices it summarises."""
+        d = s18.DATA_DIR
+        if not all(os.path.exists(os.path.join(d, f"EURUSD_{k}.csv")) for k in ("H1", "H4", "D1")):
+            pytest.skip("demo data not present")
+        h1 = s18.load_bars("EURUSD", "H1", d)
+        h4, d1 = s18.load_h4("EURUSD", d), s18.load_bars("EURUSD", "D1", d)
+        S = s18.build_samples("EURUSD", h1, h4, d1)
+        # last completed H4 bar at T: completes no later than T, and its close equals the H1 close of its last hour
+        comp = h4.index + pd.Timedelta(hours=4)
+        pos = comp.searchsorted(S.entry_time, side="right") - 1
+        assert (comp[pos] <= S.entry_time).all() and (comp[pos] > S.entry_time - pd.Timedelta(hours=96)).all()
+        o = h4.index[pos]
+        c_h1 = h1["Close"].reindex(o + pd.Timedelta(hours=3)).values
+        c_h4 = h4["Close"].values[pos]
+        ok = np.isfinite(c_h1)
+        assert ok.mean() > 0.9 and np.isclose(c_h1[ok], c_h4[ok], atol=1e-5).mean() > 0.95
+
     def test_readme_status_before_run(self, tmp_path):
         assert "not yet run" in s18.readme_status(str(tmp_path))

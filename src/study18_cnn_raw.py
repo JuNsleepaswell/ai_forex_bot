@@ -204,6 +204,14 @@ AMENDMENTS = [           # dated; outside the constants block; none of these cha
      "workers, torch.set_num_threads(1) per worker, sample arrays written once to .npy and memory-mapped by the workers, and one result "
      "file per (instrument, window, seed) written atomically as it finishes, so a restart skips finished tasks. A test checks that an "
      "interrupted-then-resumed run is identical to an uninterrupted one."),
+    ("2026-12-15", "BUG FIX, first complete run INVALID and discarded. The first full run reported all four gates passing (CNN median "
+     "out-of-sample accuracy 0.71, fleet net Sharpe +26.7, against a null p95 of +0.72) while the XGBoost baseline sat at 0.50 -- an "
+     "implausible result that was checked before being reported. Cause: main() loaded the H4 bars with study17_candlestick.load_bars(t, 'H4'), "
+     "which only distinguishes H1 and returns the D1 file for any other kind. The 'H4' branch therefore received daily bars under the 4-hour "
+     "completion rule, i.e. the still-forming current day (including prices after the entry time). Fix: load_h4() reads the real *_H4.csv, "
+     "build_samples() now refuses inputs whose median bar spacing is not 1h/4h/24h, and the cache signature includes a checksum of the H4 "
+     "inputs. No constant, gate or design element was changed; the leaky results were deleted and are not used anywhere. The earlier unit "
+     "tests missed it because they pass the three frames to build_samples directly; new tests cover the loader and the spacing guard."),
 ]
 COST_PIPS = {k: RT_COST_POINTS[k] / PIP_POINTS for k in INSTRUMENTS}
 XGB_PARAMS = dict(n_estimators=100, max_depth=4, learning_rate=0.05, subsample=0.8, colsample_bytree=0.8,
@@ -234,8 +242,25 @@ def _tf_gather(df: pd.DataFrame, bar_seconds: int, T: pd.DatetimeIndex, n_bars: 
     return pos, ok
 
 
+def load_h4(ticker: str, data_dir: str) -> pd.DataFrame:
+    """The real H4 file.  (study17_candlestick.load_bars only knows H1 and D1 and silently returns the D1 file for
+    any other kind -- using it for H4 fed daily bars to the H4 branch; see the 2026-12-15 amendment.)"""
+    p = os.path.join(data_dir, f"{ticker}_H4.csv")
+    df = pd.read_csv(p, parse_dates=["time"]).drop_duplicates("time").sort_values("time").set_index("time")
+    return df[["Open", "High", "Low", "Close"]].astype(float).iloc[:-1]          # last row = bar still forming
+
+
+def _check_spacing(df: pd.DataFrame, hours: float, name: str) -> None:
+    med = float(np.median(np.diff(df.index.values).astype("timedelta64[s]").astype(float))) / 3600.0
+    if abs(med - hours) > 1e-9:
+        raise ValueError(f"{name} bars have median spacing {med} h, expected {hours} h (wrong file?)")
+
+
 def build_samples(ticker: str, h1: pd.DataFrame, h4: pd.DataFrame, d1: pd.DataFrame) -> Samples:
     """Raw-OHLC samples; every input uses only information completed at the decision time T = open of bar t+1."""
+    _check_spacing(h1, 1, "H1")
+    _check_spacing(h4, 4, "H4")
+    _check_spacing(d1, 24, "D1")
     times = h1.index
     n = len(h1)
     O, H, L, C = (h1[c].values.astype(float) for c in ("Open", "High", "Low", "Close"))
@@ -573,7 +598,7 @@ def run_models(S_by: dict, h1s: dict, n_jobs: int = N_WORKERS, use_cache: bool =
     Sample arrays are written once to .npy and memory-mapped by the workers.  Returns per model, per ticker:
     {'idx': OOS sample indices, 'p': (N_SEEDS, n_oos), 'win': per-window records}."""
     from joblib import Parallel, delayed
-    root = os.path.join(CACHE_DIR, _cfg_sig({t: len(S) for t, S in S_by.items()}))
+    root = os.path.join(CACHE_DIR, _cfg_sig({t: [len(S), round(float(S.X[1].sum(dtype=float)), 3)] for t, S in S_by.items()}))
     if not use_cache:
         shutil.rmtree(root, ignore_errors=True)
     os.makedirs(root, exist_ok=True)
@@ -756,7 +781,7 @@ def render(o: dict) -> str:
 def main() -> None:
     os.chdir(REPO)
     h1s = {t: load_bars(t, "H1", DATA_DIR) for t in INSTRUMENTS}
-    h4s = {t: load_bars(t, "H4", DATA_DIR) for t in INSTRUMENTS}
+    h4s = {t: load_h4(t, DATA_DIR) for t in INSTRUMENTS}
     d1s = {t: load_bars(t, "D1", DATA_DIR) for t in INSTRUMENTS}
     S_by = {t: build_samples(t, h1s[t], h4s[t], d1s[t]) for t in INSTRUMENTS}
     print({t: len(S) for t, S in S_by.items()}, flush=True)
