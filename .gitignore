@@ -36,3 +36,5 @@ venv/
 data/study17_demo/
 # Study 17 per-trade log (33 MB, reproducible from the seeded run)
 results/study17/trades.csv
+# Study 18 cached out-of-sample predictions (reproducible from the seeded run)
+results/study18/cache/
