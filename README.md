@@ -13,7 +13,7 @@ Before any methodology, here is what the research found.
 > **Study 14 (combined trend + carry portfolio, post-DJI30):** <!--gen:study14-->Study 14 (combined vol-forecast-sized trend + carry portfolio, `results/study14/FINDINGS.md`): Sharpe (net) -0.599, passive benchmark -0.092, deflated Sharpe 0.000; G1 FAIL, G2 FAIL, G3 FAIL, G4 FAIL, G5 FAIL, G6 FAIL, G7 FAIL, G8 FAIL, G9 FAIL -- path CLOSED (G1: Sharpe (net) -0.599 vs > 0.5; G5: most recent sub-period Sharpe -0.445 vs > 0.0; G8: Sharpe -0.599 vs passive benchmark -0.092; G9: deflated Sharpe 0.000 vs > 0.95)<!--/gen-->
 >
 > **Study 15 (COT small-trader contrarian, one-day screen):** <!--gen:study15-->Study 15 (retail-positioning contrarian one-day screen, `results/study15/FINDINGS.md`): gross Sharpe -0.131, net -0.419; S1 FAIL, S2 FAIL, S3 FAIL, S4 FAIL -- idea KILLED<!--/gen-->
-> **Study 17 (candlestick patterns + D1 trend filter, one-day screen):** <!--gen:study17-->Study 17 (candlestick patterns + D1 trend filter): not yet run.<!--/gen-->
+> **Study 17 (candlestick patterns + D1 trend filter, one-day screen):** <!--gen:study17-->Study 17 (candlestick patterns + D1 trend filter, one-day screen, `results/study17/FINDINGS.md`): gross Sharpe -0.566, net -6.515; S1 FAIL, S2 FAIL, S3 FAIL, S4 FAIL -- idea KILLED<!--/gen-->
 
 Walk-forward XGBoost on 15 currency pairs, 30 random seeds per window, 24-bar purge gaps between training and test. The signal is real: gross edge confirmed out-of-sample across the fleet.
 

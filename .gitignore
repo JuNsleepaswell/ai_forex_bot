@@ -34,3 +34,5 @@ venv/
 
 # Study 17: MetaQuotes-Demo history (second device; never read by other studies)
 data/study17_demo/
+# Study 17 per-trade log (33 MB, reproducible from the seeded run)
+results/study17/trades.csv
