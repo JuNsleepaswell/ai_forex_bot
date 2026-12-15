@@ -10,6 +10,7 @@ and rewritten from code by this script.
   * fp     : gates / 20 (the 1-in-20 heuristic quoted in the README), 1 decimal.
   * study14: one-line Study 14 status from results/study14/results.json.
   * h1     : H1 verdict sentence generated from the Exp 2b CSV and the robustness results.
+  * study17: one-line Study 17 status from results/study17/results.json.
   * dji30  : one-line DJI30 status from exp2b_pair_breakeven.csv + results/dji30_robustness/results.json.
 
 Usage:  python src/readme_counts.py --write   # rewrite markers
@@ -59,8 +60,10 @@ def values() -> dict:
     from dji30_robustness import dji30_status, h1_verdict
     from study14_combined import readme_status as study14_status
     from study15_cot import readme_status as study15_status
+    from study17_candlestick import readme_status as study17_status
     return {"tests": str(count_tests()), "gates": str(g), "fp": f"{g / 20:.1f}",
-            "dji30": dji30_status(REPO), "h1": h1_verdict(REPO), "study14": study14_status(REPO), "study15": study15_status(REPO), **_carry_demean(REPO)}
+            "dji30": dji30_status(REPO), "h1": h1_verdict(REPO), "study14": study14_status(REPO), "study15": study15_status(REPO),
+            "study17": study17_status(REPO), **_carry_demean(REPO)}
 
 
 def render(text: str, vals: dict) -> str:
