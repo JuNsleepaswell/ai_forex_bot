@@ -141,7 +141,7 @@ from study15_cot import marginal_str, month_thirds, sharpe_d   # shared Study 15
 
 SQRT_D = np.sqrt(ANN_DAYS)
 OUT_DIR = os.path.join("results", "study17")
-DATA_DIR = os.environ.get("AI_FOREX_DATA_DIR", os.path.join(REPO, "data"))
+DATA_DIR = os.environ.get("AI_FOREX_DATA_DIR", os.path.join(REPO, "data", "study17_demo"))
 # Dated, after-the-constants decisions go here ONLY (outside the constants block).  Both were made
 # 2026-12-15 while writing the implementation, BEFORE any result was computed.
 AMENDMENTS = [
@@ -152,7 +152,12 @@ AMENDMENTS = [
                    "and the strategy cover the same calendar span (it does NOT condition on trend direction). "
                    "No result existed."),
     ("2026-12-15", "Data source: MetaQuotes-Demo server on a second device, not the Study 13a broker. "
-                   "Prices, history depth and server UTC offset may differ. Costs remain the Study 13a measured values."),
+                   "Prices, history depth and server UTC offset may differ. Costs remain the Study 13a measured values. "
+                   "All seven instruments were pulled from this server into data/study17_demo/ (git-ignored; no other study reads it)."),
+    ("2026-12-15", "Data checks made before running (no result existed): server UTC+2 (winter), D1 bar dated d = the H1 bars of server date d "
+                   "(open/high/low/close match 100% for all seven), so D1 completion = date + 24h holds. The final row of each pulled file is the bar still "
+                   "forming at fetch time and is dropped by load_bars. The older part of the original-broker AUDUSD file (before 2025-03) is timestamped "
+                   "1 hour later than this server in every season and is not used by this study."),
 ]
 # Carry convention (Study 14 / 15: carry_sig = local rate - USD rate, X/USD quoting): a long X/USD earns
 # +carry; USD-base pairs earn the opposite; gold has no policy-rate differential.
@@ -167,7 +172,8 @@ def load_bars(ticker: str, kind: str, data_dir: str | None = None) -> pd.DataFra
     tpl = H1_FILE if kind == "H1" else D1_FILE
     p = os.path.join(data_dir or DATA_DIR, tpl.format(ticker=ticker))
     df = pd.read_csv(p, parse_dates=["time"]).drop_duplicates("time").sort_values("time").set_index("time")
-    return df[["Open", "High", "Low", "Close"]].astype(float)
+    # The final row of a freshly pulled MT5 file is the bar still forming at fetch time (AMENDMENT 4): dropped.
+    return df[["Open", "High", "Low", "Close"]].astype(float).iloc[:-1]
 
 
 def consec_from(times: pd.DatetimeIndex, k: int) -> np.ndarray:
@@ -431,8 +437,9 @@ def load_financing():
     sys.path.insert(0, SRC)
     import study14_combined as s14
     s9, _ = s14._lazy_imports()
-    fx_m = s9._load_fx_monthly(s9.DATA_DIR)
-    rates = s9._load_rates(s9.DATA_DIR)
+    lowfreq = os.path.join(DATA_DIR, "lowfreq")          # rebuilt under the Study 17 data folder (fredgraph.csv, no key)
+    fx_m = s9._load_fx_monthly(lowfreq)
+    rates = s9._load_rates(lowfreq)
     common = fx_m.index.intersection(rates.index)
     carry_sig = s9._carry_signal(rates.loc[common])
     mk, mk_n = s14.parse_fx_markup_pa(os.path.join(REPO, "results", "broker_costs", "FINDINGS.md"))
@@ -535,6 +542,8 @@ def render(r: dict) -> str:
     L += [f"- {d}: {t}" for d, t in AMENDMENTS] or ["- none"]
     L += ["", "## Limits and assumptions", "",
           "- Financing is pro-rated by hours held (4 h) at the Study 14 lagged policy-rate differential and median G10 mark-up; an actual swap is charged only if the 22:00 rollover is crossed, so this is an approximation and is negligible next to the spread. XAUUSD carry term = 0.",
+          "- The NZD policy-rate series (FRED IRSTCI01NZM156N) was discontinued after 2024-12; it was loaded as an archival raw cache (the live-fetch staleness guard was not bypassed in code), so the NZDUSD carry term is 0 after the 3-month forward-fill. Gold has no carry term. The effect on a 4-hour hold is far below the spread.",
+          "- Data: all seven instruments come from the MetaQuotes-Demo server (see the data-source amendment); prices, history depth and the server UTC offset may differ from the Study 13a broker.",
           "- Costs are the Study 13a MEDIAN round-trip cost, charged in full on every trade; the 13a p99 cost is far higher (XAUUSD especially).",
           "- Overlapping signals on one instrument stack (no netting); the three patterns often fire on the same bar.",
           "- The S4 null does not condition on the D1 trend, so it also tests whether the trend filter alone explains the result.",

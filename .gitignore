@@ -31,3 +31,6 @@ Thumbs.db
 __pycache__/
 venv/
 .env
+
+# Study 17: MetaQuotes-Demo history (second device; never read by other studies)
+data/study17_demo/
