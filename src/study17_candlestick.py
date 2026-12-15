@@ -151,6 +151,8 @@ AMENDMENTS = [
     ("2026-12-15", "S4 null eligibility additionally requires the D1 SMA to be defined at the entry bar, so the null "
                    "and the strategy cover the same calendar span (it does NOT condition on trend direction). "
                    "No result existed."),
+    ("2026-12-15", "Data source: MetaQuotes-Demo server on a second device, not the Study 13a broker. "
+                   "Prices, history depth and server UTC offset may differ. Costs remain the Study 13a measured values."),
 ]
 # Carry convention (Study 14 / 15: carry_sig = local rate - USD rate, X/USD quoting): a long X/USD earns
 # +carry; USD-base pairs earn the opposite; gold has no policy-rate differential.
