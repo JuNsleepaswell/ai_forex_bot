@@ -71,14 +71,22 @@ P_FLAT_HIGH = 0.55
 # ---- model (fixed; small; CPU only) -----------------------------------------------------------
 # Three identical-shaped branches (one per timeframe), each:
 #   Conv1d(4 -> 16, kernel 3, padding 1), ReLU, Conv1d(16 -> 16, kernel 3, padding 1), ReLU,
-#   then global average pool and global max pool over time, concatenated (32 features).
-# The three 32-vectors are concatenated (96) -> Dropout(0.3) -> Linear(96, 32) -> ReLU -> Linear(32, 1)
+#   then three read-outs over time concatenated (48 features): global average pool, global max pool, and the
+#   features at the LAST time step (the most recent bar; without it the network is translation-invariant and
+#   cannot tell the latest bars from old ones -- design revision, see DESIGN REVISION below).
+# The three 48-vectors are concatenated (144) -> Dropout(0.3) -> Linear(144, 32) -> ReLU -> Linear(32, 1)
 # -> logit; p = sigmoid(logit).  PyTorch default initialisation.  float32.  CPU only.
 CONV_CHANNELS = 16
 CONV_KERNEL = 3
 HEAD_HIDDEN = 32
 DROPOUT = 0.3
-EXPECTED_N_PARAMS = 6113          # 3*(4*16*3+16 + 16*16*3+16) + (96*32+32) + (32*1+1)
+EXPECTED_N_PARAMS = 7649          # 3*(4*16*3+16 + 16*16*3+16) + (144*32+32) + (32*1+1)
+
+# DESIGN REVISION (2026-12-15, made BEFORE the implementation was committed, before any model was trained on
+# market data and before any result was computed): the first constants commit (ebdfc82) specified only global average + max pooling
+# (6113 parameters).  A learnability check on a synthetic pattern in the last two bars showed that such a network
+# cannot locate WHERE in the window a pattern is, which is unsuitable for a next-4-bar target.  The last-step
+# read-out above was added; nothing else changed (gates, windows, recipe, costs are as first committed).
 
 # ---- training recipe (fixed) -------------------------------------------------------------------
 # Loss: binary cross-entropy with logits.  Optimiser: Adam, learning rate 1e-3, weight decay 1e-4.
