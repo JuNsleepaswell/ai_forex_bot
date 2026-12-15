@@ -175,6 +175,7 @@ GATES_COUNTED_IN_TALLY = len(GATES)
 # =============================================================================================
 # IMPLEMENTATION (added after the constants were committed in ebdfc82 and revised once in 4c131f2)
 import hashlib
+import shutil
 import importlib
 import json
 import tempfile
@@ -191,7 +192,19 @@ from study17_candlestick import (asof_d1, consec_from, d1_features, daily, load_
 OUT_DIR = os.path.join("results", "study18")
 CACHE_DIR = os.path.join(OUT_DIR, "cache")           # git-ignored
 DATA_DIR = os.environ.get("AI_FOREX_DATA_DIR", os.path.join(REPO, "data", "study17_demo"))
-AMENDMENTS = []          # dated, after-results decisions go here ONLY (outside the constants block)
+AMENDMENTS = [           # dated; outside the constants block; none of these changes a constant or a gate
+    ("2026-12-15", "Architecture revision, recorded here at the user's request. The pre-commit reference for the freeze test is "
+     "`4c131f2` (CNN with a last-step read-out, 7,649 parameters), NOT the first constants commit `ebdfc82` (pooling only, 6,113 "
+     "parameters). The revision was made before any model was trained on market data and before any result existed. Reason: the "
+     "implementation's learnability test (a synthetic pattern in the last two bars of the window) reached only 0.468 accuracy with the "
+     "pooling-only network, because global average/max pooling is translation-invariant and cannot tell the newest bars from old ones, "
+     "which is unsuitable for a next-4-bar target. With the read-out the same test passes. Gates, windows, recipe, costs unchanged."),
+    ("2026-12-15", "Orchestration only (no constant, gate or design change): the first full run was killed at 140/189 CNN window tasks "
+     "by a low-memory stop (11 worker processes each holding its own copy of the arrays; nothing had been saved). The re-run uses 4 "
+     "workers, torch.set_num_threads(1) per worker, sample arrays written once to .npy and memory-mapped by the workers, and one result "
+     "file per (instrument, window, seed) written atomically as it finishes, so a restart skips finished tasks. A test checks that an "
+     "interrupted-then-resumed run is identical to an uninterrupted one."),
+]
 COST_PIPS = {k: RT_COST_POINTS[k] / PIP_POINTS for k in INSTRUMENTS}
 XGB_PARAMS = dict(n_estimators=100, max_depth=4, learning_rate=0.05, subsample=0.8, colsample_bytree=0.8,
                   eval_metric="logloss", verbosity=0, n_jobs=1)
@@ -363,20 +376,43 @@ def train_one(Xf, yf, Xv, yv, Xt, seed: int):
             ep + 1, best_ep + 1)
 
 
-def _cnn_task(ticker, k, Xf, yf, Xv, yv, Xt, seeds):
-    res = [train_one(Xf, yf, Xv, yv, Xt, s) for s in seeds]
-    return {"ticker": ticker, "k": k, "p": np.stack([r[0] for r in res]), "train_acc": [r[1] for r in res],
-            "val_acc": [r[2] for r in res], "epochs": [r[3] for r in res]}
+def _atomic_save(path: str, **arrays) -> None:
+    """Write-then-rename so a killed process never leaves a half-written file that looks finished."""
+    tmp = path + ".tmp.npz"
+    np.savez(tmp, **arrays)
+    os.replace(tmp, path)
 
 
-def _xgb_task(ticker, k, Xf, yf, Xt, seeds):
+def _atomic_npy(path: str, arr: np.ndarray) -> None:
+    tmp = path + ".tmp.npy"
+    np.save(tmp, np.ascontiguousarray(arr))
+    os.replace(tmp, path)
+
+
+def _cnn_job(adir: str, seed: int, fit, val, test, outp: str) -> str:
+    """One task = (instrument, window, seed).  Arrays are memory-mapped from adir; the result goes to outp."""
+    if os.path.exists(outp):
+        return outp
+    import torch
+    torch.set_num_threads(1)
+    X = [np.load(os.path.join(adir, f"{n}.npy"), mmap_mode="r") for n in ("X1", "X4", "XD")]
+    y = np.load(os.path.join(adir, "y.npy"), mmap_mode="r")
+    sub = lambda ii: tuple(np.ascontiguousarray(x[ii]) for x in X)          # noqa: E731
+    p, tra, vaa, ep, _ = train_one(sub(fit), np.asarray(y[fit]), sub(val), np.asarray(y[val]), sub(test), seed)
+    _atomic_save(outp, p=p, train_acc=tra, val_acc=vaa, epochs=ep)
+    return outp
+
+
+def _xgb_job(adir: str, seed: int, tr, te, outp: str) -> str:
+    if os.path.exists(outp):
+        return outp
     from xgboost import XGBClassifier
-    p, tra = [], []
-    for s in seeds:
-        m = XGBClassifier(**XGB_PARAMS, random_state=s).fit(Xf, yf)
-        p.append(m.predict_proba(Xt)[:, 1])
-        tra.append(float((m.predict(Xf) == yf).mean()))
-    return {"ticker": ticker, "k": k, "p": np.stack(p), "train_acc": tra}
+    bf = np.load(os.path.join(adir, "bf.npy"), mmap_mode="r")
+    y = np.load(os.path.join(adir, "y.npy"), mmap_mode="r")
+    Xf, yf = np.asarray(bf[tr]), np.asarray(y[tr])
+    m = XGBClassifier(**XGB_PARAMS, random_state=seed).fit(Xf, yf)
+    _atomic_save(outp, p=m.predict_proba(np.asarray(bf[te]))[:, 1], train_acc=float((m.predict(Xf) == yf).mean()))
+    return outp
 
 
 # --------------------------------------------------------------------------- baseline features -------
@@ -528,14 +564,20 @@ def _cfg_sig(n_samples: dict) -> str:
     return hashlib.sha1(json.dumps([[k, repr(globals()[k])] for k in keys] + [sorted(n_samples.items())]).encode()).hexdigest()[:12]
 
 
-def run_models(S_by: dict, h1s: dict, n_jobs: int = 11, use_cache: bool = True) -> dict:
-    """Train/predict CNN and XGBoost over all instruments and windows.  Returns per model, per ticker:
+N_WORKERS = 4        # orchestration setting (not a design constant): CNN processes in parallel
+
+
+def run_models(S_by: dict, h1s: dict, n_jobs: int = N_WORKERS, use_cache: bool = True) -> dict:
+    """Train/predict CNN and XGBoost over all instruments, windows and seeds.  Every (model, instrument, window,
+    seed) result is written to its own file as soon as it finishes; a restart skips files that already exist.
+    Sample arrays are written once to .npy and memory-mapped by the workers.  Returns per model, per ticker:
     {'idx': OOS sample indices, 'p': (N_SEEDS, n_oos), 'win': per-window records}."""
     from joblib import Parallel, delayed
-    sig = _cfg_sig({t: len(S) for t, S in S_by.items()})
-    os.makedirs(CACHE_DIR, exist_ok=True)
-    res = {"cnn": {}, "xgb": {}}
-    todo_c, todo_x, plans, bf = [], [], {}, {}
+    root = os.path.join(CACHE_DIR, _cfg_sig({t: len(S) for t, S in S_by.items()}))
+    if not use_cache:
+        shutil.rmtree(root, ignore_errors=True)
+    os.makedirs(root, exist_ok=True)
+    plans, bf, okb, adir = {}, {}, {}, {}
     for t, S in S_by.items():
         plans[t] = []
         for (k, ts, te, xe) in make_windows(S.times[-1] + pd.Timedelta(seconds=BAR_SECONDS)):
@@ -543,51 +585,55 @@ def run_models(S_by: dict, h1s: dict, n_jobs: int = 11, use_cache: bool = True) 
             if len(fit) < MIN_TRAIN_SAMPLES or len(test) == 0 or len(np.unique(S.y[fit])) < 2 or len(val) == 0:
                 continue
             plans[t].append((k, fit, val, test))
-    for model in ("cnn", "xgb"):
-        for t in S_by:
-            cp = os.path.join(CACHE_DIR, f"{model}_{t}.npz")
-            if use_cache and os.path.exists(cp):
-                z = np.load(cp, allow_pickle=True)
-                if str(z["sig"]) == sig:
-                    res[model][t] = {"idx": z["idx"], "p": z["p"], "win": list(z["win"])}
+        adir[t] = os.path.join(root, "arrays", t)
+        os.makedirs(adir[t], exist_ok=True)
+        for name, arr in (("X1", S.X[0]), ("X4", S.X[1]), ("XD", S.X[2]), ("y", S.y)):
+            if not os.path.exists(os.path.join(adir[t], f"{name}.npy")):
+                _atomic_npy(os.path.join(adir[t], f"{name}.npy"), arr)
+        if not os.path.exists(os.path.join(adir[t], "bf.npy")):
+            _atomic_npy(os.path.join(adir[t], "bf.npy"), baseline_features(t, h1s[t]).reindex(S.times).values)
+        bfv = np.load(os.path.join(adir[t], "bf.npy"), mmap_mode="r")
+        okb[t] = np.isfinite(np.asarray(bfv)).all(axis=1)
+        del bfv
+    tdir = os.path.join(root, "tasks")
+    os.makedirs(tdir, exist_ok=True)
+    out = lambda m, t, k, s: os.path.join(tdir, f"{m}_{t}_{k:03d}_{s}.npz")     # noqa: E731
+    jobs_c, jobs_x, xplan = [], [], {}
     for t, S in S_by.items():
-        if t not in res["cnn"]:
-            for (k, fit, val, test) in plans[t]:
-                sub = lambda ii: tuple(x[ii] for x in S.X)          # noqa: E731
-                todo_c.append(delayed(_cnn_task)(t, k, sub(fit), S.y[fit], sub(val), S.y[val], sub(test), SEEDS))
-        if t not in res["xgb"]:
-            bf[t] = baseline_features(t, h1s[t]).reindex(S.times).values
-            okb = np.isfinite(bf[t]).all(axis=1)
-            for (k, fit, val, test) in plans[t]:
-                tr = np.concatenate([fit, val])
-                tr, te_ = tr[okb[tr]], test[okb[test]]
-                if len(tr) >= MIN_TRAIN_SAMPLES and len(te_) and len(np.unique(S.y[tr])) == 2:
-                    todo_x.append(delayed(_xgb_task)(t, k, bf[t][tr], S.y[tr], bf[t][te_], SEEDS))
-    print(f"  CNN tasks: {len(todo_c)}  XGB tasks: {len(todo_x)}", flush=True)
-    out_c = Parallel(n_jobs=n_jobs, backend="loky", verbose=5)(todo_c) if todo_c else []
-    out_x = Parallel(n_jobs=n_jobs, backend="threading")(todo_x) if todo_x else []
-    for model, outs in (("cnn", out_c), ("xgb", out_x)):
-        by = {}
-        for o in outs:
-            by.setdefault(o["ticker"], {})[o["k"]] = o
-        for t, d in by.items():
-            S = S_by[t]
-            okb = np.isfinite(bf[t]).all(axis=1) if model == "xgb" else None
+        for (k, fit, val, test) in plans[t]:
+            for s in SEEDS:
+                if not os.path.exists(out("cnn", t, k, s)):
+                    jobs_c.append(delayed(_cnn_job)(adir[t], s, fit, val, test, out("cnn", t, k, s)))
+            tr = np.concatenate([fit, val])
+            tr, te_ = tr[okb[t][tr]], test[okb[t][test]]
+            if len(tr) >= MIN_TRAIN_SAMPLES and len(te_) and len(np.unique(S.y[tr])) == 2:
+                xplan[(t, k)] = te_
+                for s in SEEDS:
+                    if not os.path.exists(out("xgb", t, k, s)):
+                        jobs_x.append(delayed(_xgb_job)(adir[t], s, tr, te_, out("xgb", t, k, s)))
+    done = len(os.listdir(tdir))
+    print(f"  task files already present: {done}; CNN tasks to run: {len(jobs_c)}; XGB tasks to run: {len(jobs_x)}", flush=True)
+    if jobs_c:
+        Parallel(n_jobs=n_jobs, backend="loky", verbose=5 if n_jobs > 1 else 0)(jobs_c)
+    if jobs_x:
+        Parallel(n_jobs=n_jobs, backend="threading")(jobs_x)
+    res = {"cnn": {}, "xgb": {}}
+    for model in ("cnn", "xgb"):
+        for t, S in S_by.items():
             idxs, ps, win = [], [], []
             for (k, fit, val, test) in plans[t]:
-                if k not in d:
+                te_ = test if model == "cnn" else xplan.get((t, k))
+                if te_ is None:
                     continue
-                o = d[k]
-                te_ = test if model == "cnn" else test[okb[test]]
+                zs = [np.load(out(model, t, k, s)) for s in SEEDS]
+                p = np.stack([z["p"] for z in zs])
                 idxs.append(te_)
-                ps.append(o["p"])
-                acc_te = [float(((o["p"][s] > 0.5) == (S.y[te_] == 1)).mean()) for s in range(len(SEEDS))]
-                win.append({"k": int(k), "n_test": int(len(te_)), "train_acc": o["train_acc"], "test_acc": acc_te,
-                            "epochs": o.get("epochs")})
+                ps.append(p)
+                win.append({"k": int(k), "n_test": int(len(te_)), "train_acc": [float(z["train_acc"]) for z in zs],
+                            "test_acc": [float(((p[i] > 0.5) == (S.y[te_] == 1)).mean()) for i in range(len(SEEDS))],
+                            "epochs": [int(z["epochs"]) for z in zs] if model == "cnn" else None})
             if idxs:
                 res[model][t] = {"idx": np.concatenate(idxs), "p": np.concatenate(ps, axis=1), "win": win}
-                np.savez(os.path.join(CACHE_DIR, f"{model}_{t}.npz"), idx=res[model][t]["idx"], p=res[model][t]["p"],
-                         win=np.array(win, dtype=object), sig=sig)
     return res
 
 

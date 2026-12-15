@@ -1,5 +1,6 @@
 """Study 18 (raw-price 1D CNN screen): pre-commitment, input construction / lookahead, windows, trading rule, model, engine."""
 import csv
+import glob
 import os
 import subprocess
 import sys
@@ -286,6 +287,51 @@ class TestEngine:
         assert "Study 18" in md and "Train vs test accuracy" in md and "XGBoost baseline" in md
         import shutil
         shutil.rmtree(os.path.join(REPO, "results", "study18", "cache_test_tmp"), ignore_errors=True)
+
+    def test_resumed_run_equals_uninterrupted(self, monkeypatch, tmp_path):
+        """A run that crashes part-way and is restarted gives results identical to an uninterrupted run,
+        and the restart trains only the missing tasks."""
+        for k, v in dict(MAX_EPOCHS=2, MIN_TRAIN_SAMPLES=500, TRAIN_MONTHS=6, TEST_MONTHS=2, STEP_MONTHS=2,
+                         WF_ANCHOR="2018-01-01", SEEDS=(0, 1), N_SEEDS=2).items():
+            monkeypatch.setattr(s18, k, v)
+        monkeypatch.setattr(s18, "INSTRUMENTS", ("EURUSD",))
+        h1, h4, d1 = _synth(seed=7, days=420)
+        S = {"EURUSD": s18.build_samples("EURUSD", h1, h4, d1)}
+        monkeypatch.setattr(s18, "baseline_features", lambda t, h: pd.DataFrame(
+            {"f1": np.log(h["Close"]).diff(4), "f2": np.log(h["High"] / h["Low"])}, index=h.index))
+        cnn_files = lambda root: [f for f in os.listdir(glob.glob(str(root / "*" / "tasks"))[0]) if f.startswith("cnn")]  # noqa: E731
+
+        monkeypatch.setattr(s18, "CACHE_DIR", str(tmp_path / "full"))
+        full = s18.run_models(S, {"EURUSD": h1}, n_jobs=1)
+        n_tasks = len(cnn_files(tmp_path / "full"))
+        assert n_tasks >= 4
+
+        monkeypatch.setattr(s18, "CACHE_DIR", str(tmp_path / "resumed"))
+        real, calls = s18.train_one, {"n": 0, "ran": 0}
+
+        def crashing(*a, **kw):
+            calls["n"] += 1
+            if calls["n"] == 3:
+                raise RuntimeError("simulated crash")
+            return real(*a, **kw)
+        monkeypatch.setattr(s18, "train_one", crashing)
+        with pytest.raises(RuntimeError):
+            s18.run_models(S, {"EURUSD": h1}, n_jobs=1)
+        assert len(cnn_files(tmp_path / "resumed")) == 2                      # finished tasks were kept
+        tdir = glob.glob(str(tmp_path / "resumed" / "*" / "tasks"))[0]
+        open(os.path.join(tdir, "cnn_EURUSD_099_0.npz.tmp.npz"), "wb").write(b"junk")   # half-written file: ignored
+
+        def counting(*a, **kw):
+            calls["ran"] += 1
+            return real(*a, **kw)
+        monkeypatch.setattr(s18, "train_one", counting)
+        resumed = s18.run_models(S, {"EURUSD": h1}, n_jobs=1)
+        assert calls["ran"] == n_tasks - 2                                    # only the missing tasks were trained
+        for m in ("cnn", "xgb"):
+            a, b = full[m]["EURUSD"], resumed[m]["EURUSD"]
+            assert np.array_equal(a["idx"], b["idx"]) and np.array_equal(a["p"], b["p"])
+            assert [w["train_acc"] for w in a["win"]] == [w["train_acc"] for w in b["win"]]
+            assert [w["test_acc"] for w in a["win"]] == [w["test_acc"] for w in b["win"]]
 
     def test_readme_status_before_run(self, tmp_path):
         assert "not yet run" in s18.readme_status(str(tmp_path))
