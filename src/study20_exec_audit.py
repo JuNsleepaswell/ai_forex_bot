@@ -113,3 +113,692 @@ VERDICT_DEPENDENCIES = {
 }
 OUT_DIR = "results/study20"
 # ======================================================================================================
+
+
+# IMPLEMENTATION (added after the constants were committed in 9ce3c77; the constants block above is frozen)
+# ======================================================================================================
+import argparse  # noqa: E402
+import csv  # noqa: E402
+import json  # noqa: E402
+import math  # noqa: E402
+import os  # noqa: E402
+import random  # noqa: E402
+import sys  # noqa: E402
+import time  # noqa: E402
+from dataclasses import dataclass, field  # noqa: E402
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_SRC = os.path.dirname(os.path.abspath(__file__))
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+
+# The Study 13c building blocks (single source of truth for the demo guard, slippage sign, Bug #23 commission grouping).
+from execution_live_study import (LiveAccountRefused, _filling_for, assert_demo_account, broker_to_utc,  # noqa: E402
+                                  commission_money_to_pips, group_deals_by_position, round_trip_commission_cost, slippage)
+import broker_cost_audit as bca  # noqa: E402
+
+ORDER_FIELDS = ["order_uid", "role", "attempt", "instrument", "side", "volume", "status", "bar_open_utc", "bar_open_server",
+                "bar_open_price", "session", "send_utc", "delay_after_bar_open_s", "bid_at_send", "ask_at_send", "quote_price",
+                "spread_pips", "tick_age_s", "deviation_points", "retcode", "retcode_comment", "send_to_result_s", "order_ticket",
+                "deal_ticket", "position_id", "fill_time_utc", "fill_price", "fill_volume", "send_to_fill_s_clock",
+                "slip_vs_bar_open_pips", "slip_vs_quote_pips", "pip_size", "tick_value", "tick_size", "offset_hours", "recovered"]
+EVENT_FIELDS = ["utc", "instrument", "bar_open_utc", "event", "detail"]
+RT_FIELDS = ["rt_uid", "instrument", "side", "volume", "position_id", "entry_bar_utc", "exit_bar_utc", "entry_session", "exit_session",
+             "exit_in_rollover", "entry_delay_s", "exit_delay_s", "entry_bar_open", "entry_fill", "exit_bar_open", "exit_fill",
+             "entry_spread_pips", "exit_spread_pips", "entry_slip_pips", "exit_slip_pips", "entry_slip_quote_pips", "exit_slip_quote_pips",
+             "entry_latency_s", "exit_latency_s", "commission_money", "commission_pips", "swap_money", "swap_cost_pips",
+             "all_in_cost_pips", "all_in_plus_swap_pips", "pip_size", "valid_for_gate", "note"]
+FILES = {"orders": ("orders.csv", ORDER_FIELDS), "events": ("events.csv", EVENT_FIELDS), "roundtrips": ("roundtrips.csv", RT_FIELDS)}
+
+
+# --------------------------------------------------------------------------- guard ----------------------
+def assert_study20_account(mt5) -> object:
+    """Demo guard (the Study 13c one) + server equality + hedging account.  No flag, argument or variable bypasses it."""
+    info = assert_demo_account(mt5)
+    if EXPECTED_SERVER == SERVER_PLACEHOLDER:
+        raise LiveAccountRefused("REFUSING TO RUN: EXPECTED_SERVER is still the placeholder; set it to the Study 13a broker's "
+                                 "account_info().server on the original computer (its own commit, before any data).")
+    if getattr(info, "server", None) != EXPECTED_SERVER:
+        raise LiveAccountRefused(f"REFUSING TO RUN: connected server {getattr(info, 'server', None)!r} is not the Study 13a broker "
+                                 f"server {EXPECTED_SERVER!r}.")
+    if REQUIRE_HEDGING_ACCOUNT and getattr(info, "margin_mode", None) != mt5.ACCOUNT_MARGIN_MODE_RETAIL_HEDGING:
+        raise LiveAccountRefused(f"REFUSING TO RUN: margin_mode {getattr(info, 'margin_mode', None)} is not a hedging account; "
+                                 "a netting account would merge the random positions.")
+    return info
+
+
+def _order_send(mt5, request: dict):
+    """The ONLY place an order leaves this program: re-asserts the guard first."""
+    assert_study20_account(mt5)
+    return mt5.order_send(request)
+
+
+# --------------------------------------------------------------------------- pure helpers --------------
+def iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def parse_iso(s: str) -> datetime:
+    return datetime.strptime(s, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc)
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def bar_draw(symbol: str, bar_utc: datetime) -> tuple[bool, int]:
+    """(send?, side).  Deterministic in (RNG_SEED, symbol, bar): a restart never re-draws."""
+    rng = random.Random(f"{RNG_SEED}|{symbol}|{iso(bar_utc)}")
+    send = rng.random() < ORDER_PROB
+    side = 1 if rng.random() < 0.5 else -1
+    return send, side
+
+
+def instrument_order(bar_utc: datetime) -> list:
+    lst = list(INSTRUMENTS)
+    random.Random(f"{RNG_SEED}|order|{iso(bar_utc)}").shuffle(lst)
+    return lst
+
+
+def session_of(bar_server: datetime) -> str:
+    return bca._assign_session(bar_server.hour, bar_server.minute)
+
+
+def entry_allowed(bar_server: datetime) -> tuple[bool, str]:
+    """Server-time eligibility of an entry at this bar open."""
+    s = session_of(bar_server)
+    if s not in ENTRY_SESSIONS:
+        return False, f"session_{s.lower()}"
+    if bar_server.weekday() == 4 and bar_server.hour >= NO_ENTRY_FRIDAY_FROM_SERVER_HOUR:
+        return False, "friday_late"
+    if bar_server.weekday() >= 5:
+        return False, "weekend"
+    return True, ""
+
+
+def entry_uid(symbol: str, bar_utc: datetime) -> str:
+    return f"{symbol}|{iso(bar_utc)}"
+
+
+def due_time(entry_bar_utc: datetime) -> datetime:
+    return entry_bar_utc + timedelta(seconds=HOLD_BARS * BAR_SECONDS)
+
+
+def floor_hour(dt: datetime) -> datetime:
+    return dt.replace(minute=0, second=0, microsecond=0)
+
+
+def slip_pips(side: int, fill: float, ref: float, pip: float) -> float:
+    """Positive = worse for us (13c convention)."""
+    return slippage(side, fill, ref) / pip
+
+
+def swap_cost_pips(deals, volume: float, tick_value: float, tick_size: float, pip: float) -> tuple[float, float]:
+    """(swap money credited (+) / charged (-), cost in pips (positive = cost)) summed over every deal of the position."""
+    sw = float(sum(getattr(d, "swap", 0.0) for d in deals))
+    return sw, commission_money_to_pips(-sw, volume, tick_value, tick_size, pip)
+
+
+def deviation_points(spread_points: float) -> int:
+    return int(max(MIN_DEVIATION_POINTS, math.ceil(DEVIATION_SPREAD_MULT * spread_points)))
+
+
+def rt_row(entry: dict, exit_: dict, deals, tick_value: float, tick_size: float, pip: float, note: str = "") -> dict:
+    """One completed round trip from its two filled order rows and ALL the position's deals (Bug #23)."""
+    vol = float(entry["fill_volume"])
+    comm_money = round_trip_commission_cost(group_deals_by_position(deals).get(int(entry["position_id"]), []))
+    comm_pips = commission_money_to_pips(comm_money, vol, tick_value, tick_size, pip)
+    sw_money, sw_pips = swap_cost_pips(deals, vol, tick_value, tick_size, pip)
+    e_sl, x_sl = float(entry["slip_vs_bar_open_pips"]), float(exit_["slip_vs_bar_open_pips"])
+    all_in = e_sl + x_sl + comm_pips
+    on_time = (float(entry["delay_after_bar_open_s"]) <= MAX_ENTRY_DELAY_S and float(exit_["delay_after_bar_open_s"]) <= MAX_EXIT_DELAY_S
+               and abs(float(exit_["fill_volume"]) - vol) < 1e-9 and not entry.get("recovered") and not exit_.get("recovered"))
+    finite = all(np.isfinite(v) for v in (e_sl, x_sl, comm_pips))
+    exit_srv = parse_iso(exit_["bar_open_server"])
+    return {"rt_uid": entry["order_uid"], "instrument": entry["instrument"], "side": entry["side"], "volume": vol,
+            "position_id": entry["position_id"], "entry_bar_utc": entry.get("bar_open_utc", ""), "exit_bar_utc": exit_.get("bar_open_utc", ""),
+            "entry_session": entry.get("session", ""), "exit_session": exit_.get("session", ""), "exit_in_rollover": int(session_of(exit_srv) == "Rollover"),
+            "entry_delay_s": entry.get("delay_after_bar_open_s", ""), "exit_delay_s": exit_.get("delay_after_bar_open_s", ""),
+            "entry_bar_open": entry.get("bar_open_price", ""), "entry_fill": entry.get("fill_price", ""), "exit_bar_open": exit_.get("bar_open_price", ""),
+            "exit_fill": exit_.get("fill_price", ""), "entry_spread_pips": entry.get("spread_pips", ""), "exit_spread_pips": exit_.get("spread_pips", ""),
+            "entry_slip_pips": e_sl, "exit_slip_pips": x_sl, "entry_slip_quote_pips": entry.get("slip_vs_quote_pips", ""),
+            "exit_slip_quote_pips": exit_.get("slip_vs_quote_pips", ""), "entry_latency_s": entry.get("send_to_result_s", ""),
+            "exit_latency_s": exit_.get("send_to_result_s", ""), "commission_money": comm_money, "commission_pips": comm_pips,
+            "swap_money": sw_money, "swap_cost_pips": sw_pips, "all_in_cost_pips": all_in, "all_in_plus_swap_pips": all_in + sw_pips,
+            "pip_size": pip, "valid_for_gate": int(bool(on_time and finite)), "note": note}
+
+
+# --------------------------------------------------------------------------- store ---------------------
+class Store:
+    """Append-only CSV tables under out_dir.  Every write is flushed + fsynced; nothing is ever rewritten."""
+
+    def __init__(self, out_dir: str):
+        self.dir = out_dir
+        os.makedirs(out_dir, exist_ok=True)
+        for name, (fn, fields) in FILES.items():
+            p = os.path.join(out_dir, fn)
+            if not os.path.exists(p):
+                with open(p, "w", newline="", encoding="utf-8") as f:
+                    csv.DictWriter(f, fieldnames=fields).writeheader()
+
+    def path(self, name: str) -> str:
+        return os.path.join(self.dir, FILES[name][0])
+
+    def append(self, name: str, row: dict) -> None:
+        fields = FILES[name][1]
+        with open(self.path(name), "a", newline="", encoding="utf-8") as f:
+            csv.DictWriter(f, fieldnames=fields, extrasaction="ignore").writerow({k: row.get(k, "") for k in fields})
+            f.flush()
+            os.fsync(f.fileno())
+
+    def read(self, name: str) -> pd.DataFrame:
+        try:
+            return pd.read_csv(self.path(name))
+        except (FileNotFoundError, pd.errors.EmptyDataError):
+            return pd.DataFrame(columns=FILES[name][1])
+
+
+# --------------------------------------------------------------------------- run state -----------------
+@dataclass
+class Ctx:
+    mt5: object
+    store: Store
+    offset_hours: int
+    sleep: object = time.sleep
+    clock: object = now_utc
+    open_pos: dict = field(default_factory=dict)       # symbol -> [entry order row dict]
+    handled: set = field(default_factory=set)          # entry uids already decided (sent or skipped)
+    n_valid: dict = field(default_factory=dict)        # symbol -> valid completed round trips
+    sym_info: dict = field(default_factory=dict)       # symbol -> (pip, tick_value, tick_size, volume_min, point)
+
+
+def server_of(ctx: Ctx, utc: datetime) -> datetime:
+    return (utc + timedelta(hours=ctx.offset_hours)).replace(tzinfo=None)
+
+
+def log_event(ctx: Ctx, symbol: str, bar_utc: datetime, event: str, detail: str = "") -> None:
+    ctx.store.append("events", {"utc": iso(ctx.clock()), "instrument": symbol, "bar_open_utc": iso(bar_utc), "event": event, "detail": detail})
+
+
+def load_symbol_info(ctx: Ctx, symbol: str) -> tuple:
+    si = ctx.mt5.symbol_info(symbol)
+    if si is None:
+        raise RuntimeError(f"symbol_info({symbol}) is None")
+    if not si.visible:
+        ctx.mt5.symbol_select(symbol, True)
+    t = (float(si.point) * PIP_POINTS, float(si.trade_tick_value), float(si.trade_tick_size), float(si.volume_min), float(si.point))
+    ctx.sym_info[symbol] = t
+    return t
+
+
+def forming_bar(ctx: Ctx, symbol: str, bar_utc: datetime, k_back: int = 0):
+    """Open price of the H1 bar that opened at bar_utc, read k_back bars behind the forming bar; None if absent/mismatched.
+    Position-based (no datetime bounds => no Bug #22 exposure)."""
+    rates = ctx.mt5.copy_rates_from_pos(symbol, ctx.mt5.TIMEFRAME_H1, k_back, 1)
+    if rates is None or len(rates) == 0:
+        return None
+    want = int((bar_utc + timedelta(hours=ctx.offset_hours)).timestamp())
+    return float(rates[0]["open"]) if int(rates[0]["time"]) == want else None
+
+
+def snapshot(ctx: Ctx, symbol: str) -> dict | None:
+    tick = ctx.mt5.symbol_info_tick(symbol)
+    if tick is None or tick.bid <= 0 or tick.ask <= 0:
+        return None
+    t_utc = broker_to_utc(getattr(tick, "time_msc", tick.time * 1000) / 1000.0, ctx.offset_hours)
+    return {"bid": float(tick.bid), "ask": float(tick.ask), "age": (ctx.clock() - t_utc).total_seconds()}
+
+
+def _wait_deal(ctx: Ctx, deal_ticket: int, tries: int = 15, pause: float = 0.2):
+    for _ in range(tries):
+        d = ctx.mt5.history_deals_get(ticket=deal_ticket)
+        if d:
+            return d[0]
+        ctx.sleep(pause)
+    return None
+
+
+def send_market(ctx: Ctx, symbol: str, role: str, uid: str, side: int, volume: float, bar_utc: datetime, bar_open: float | None,
+                position_id: int | None, attempt: int = 1) -> dict:
+    """Send ONE market order and log it.  Returns the order row (status 'filled' or 'rejected')."""
+    mt5 = ctx.mt5
+    pip, tick_value, tick_size, _vmin, point = ctx.sym_info[symbol]
+    q = snapshot(ctx, symbol)
+    row = {"order_uid": uid, "role": role, "attempt": attempt, "instrument": symbol, "side": side, "volume": volume,
+           "bar_open_utc": iso(bar_utc), "bar_open_server": iso(bar_utc + timedelta(hours=ctx.offset_hours)),
+           "bar_open_price": "" if bar_open is None else bar_open, "session": session_of(server_of(ctx, bar_utc)),
+           "pip_size": pip, "tick_value": tick_value, "tick_size": tick_size, "offset_hours": ctx.offset_hours}
+    if q is None:
+        row.update(status="no_quote")
+        ctx.store.append("orders", row)
+        return row
+    quote = q["ask"] if side > 0 else q["bid"]
+    dev = deviation_points((q["ask"] - q["bid"]) / point)
+    req = {"action": mt5.TRADE_ACTION_DEAL, "symbol": symbol, "volume": volume,
+           "type": mt5.ORDER_TYPE_BUY if side > 0 else mt5.ORDER_TYPE_SELL, "price": quote, "deviation": dev, "magic": MAGIC,
+           "comment": f"s20{'E' if role == 'entry' else 'X'}{bar_utc:%y%m%d%H}", "type_time": mt5.ORDER_TIME_GTC, "type_filling": _filling_for(mt5, symbol, False)}
+    if position_id is not None:
+        req["position"] = int(position_id)
+    t_send, p0 = ctx.clock(), time.perf_counter()
+    res = _order_send(mt5, req)
+    lat = time.perf_counter() - p0
+    row.update(send_utc=iso(t_send), delay_after_bar_open_s=(t_send - bar_utc).total_seconds(), bid_at_send=q["bid"], ask_at_send=q["ask"],
+               quote_price=quote, spread_pips=(q["ask"] - q["bid"]) / pip, tick_age_s=q["age"], deviation_points=dev, send_to_result_s=lat)
+    if res is None:
+        row.update(status="rejected", retcode="", retcode_comment=f"order_send None: {mt5.last_error()}")
+        ctx.store.append("orders", row)
+        return row
+    row.update(retcode=res.retcode, retcode_comment=getattr(res, "comment", ""), order_ticket=getattr(res, "order", ""),
+               deal_ticket=getattr(res, "deal", ""))
+    if res.retcode != mt5.TRADE_RETCODE_DONE:
+        row.update(status="rejected")
+        ctx.store.append("orders", row)
+        return row
+    d = _wait_deal(ctx, int(res.deal))
+    if d is None:
+        row.update(status="filled_no_deal", fill_price=getattr(res, "price", ""), fill_volume=getattr(res, "volume", ""))
+        ctx.store.append("orders", row)
+        return row
+    fill_t = broker_to_utc(getattr(d, "time_msc", d.time * 1000) / 1000.0, ctx.offset_hours)
+    row.update(status="filled", position_id=int(d.position_id), fill_time_utc=iso(fill_t), fill_price=float(d.price), fill_volume=float(d.volume),
+               send_to_fill_s_clock=(fill_t - t_send).total_seconds(), slip_vs_quote_pips=slip_pips(side, float(d.price), quote, pip),
+               slip_vs_bar_open_pips=("" if bar_open is None else slip_pips(side, float(d.price), bar_open, pip)))
+    ctx.store.append("orders", row)
+    return row
+
+
+# --------------------------------------------------------------------------- entries and exits --------
+def try_entry(ctx: Ctx, symbol: str, bar_utc: datetime) -> str:
+    """Decide and (maybe) send the entry for (symbol, bar).  Idempotent: a handled bar is never decided twice."""
+    uid = entry_uid(symbol, bar_utc)
+    if uid in ctx.handled:
+        return "handled"
+    ctx.handled.add(uid)
+    ok, why = entry_allowed(server_of(ctx, bar_utc))
+    if not ok:
+        if why != "weekend":                                  # weekend bars are not logged (market closed)
+            log_event(ctx, symbol, bar_utc, "not_eligible", why)
+        return why
+    send, side = bar_draw(symbol, bar_utc)
+    if not send:
+        log_event(ctx, symbol, bar_utc, "not_selected")
+        return "not_selected"
+    n_open = len(ctx.open_pos.get(symbol, []))
+    if ctx.n_valid.get(symbol, 0) + n_open >= MIN_ROUND_TRIPS:
+        log_event(ctx, symbol, bar_utc, "sample_complete")
+        return "sample_complete"
+    if n_open >= MAX_OPEN_PER_INSTRUMENT:
+        log_event(ctx, symbol, bar_utc, "cap_reached")
+        return "cap_reached"
+    delay = (ctx.clock() - bar_utc).total_seconds()
+    if delay > MAX_ENTRY_DELAY_S:
+        log_event(ctx, symbol, bar_utc, "late", f"{delay:.1f}s after bar open")
+        return "late"
+    bar_open, deadline = None, time.monotonic() + BAR_OPEN_WAIT_S
+    while True:
+        bar_open = forming_bar(ctx, symbol, bar_utc, 0)
+        if bar_open is not None or time.monotonic() >= deadline:
+            break
+        ctx.sleep(0.1)
+    if bar_open is None:
+        log_event(ctx, symbol, bar_utc, "no_bar")
+        return "no_bar"
+    q = snapshot(ctx, symbol)
+    if q is None or q["age"] > MAX_TICK_AGE_S:
+        log_event(ctx, symbol, bar_utc, "stale_tick", "" if q is None else f"{q['age']:.1f}s")
+        return "stale_tick"
+    if (ctx.clock() - bar_utc).total_seconds() > MAX_ENTRY_DELAY_S:
+        log_event(ctx, symbol, bar_utc, "late", "after bar/quote lookup")
+        return "late"
+    row = send_market(ctx, symbol, "entry", uid, side, ctx.sym_info[symbol][3], bar_utc, bar_open, None)
+    log_event(ctx, symbol, bar_utc, "sent", f"{row['status']} side={side}")
+    if row["status"] == "filled":
+        ctx.open_pos.setdefault(symbol, []).append(row)
+    return row["status"]
+
+
+def do_exit(ctx: Ctx, symbol: str, pos: dict) -> bool:
+    """Close one position with a market order at (or after) its due bar open; retry until filled.  Returns True when closed."""
+    entry_bar = parse_iso(pos["bar_open_utc"])
+    due = due_time(entry_bar)
+    side = -int(pos["side"])
+    uid = f"{pos['order_uid']}|exit"
+    attempt = 0
+    while True:
+        attempt += 1
+        live = ctx.mt5.positions_get(ticket=int(pos["position_id"]))
+        if not live:
+            ctx.store.append("events", {"utc": iso(ctx.clock()), "instrument": symbol, "bar_open_utc": iso(due), "event": "position_missing",
+                                        "detail": str(pos["position_id"])})
+            if not _recover_exit(ctx, symbol, pos, uid):
+                _close_out_missing(ctx, symbol, pos)
+            return True
+        cur_bar = floor_hour(ctx.clock())
+        k = int(round((cur_bar - due).total_seconds() / BAR_SECONDS))
+        bar_open = forming_bar(ctx, symbol, due, max(k, 0))
+        row = send_market(ctx, symbol, "exit", uid, side, float(pos["fill_volume"]), due, bar_open, int(pos["position_id"]), attempt)
+        if row["status"] == "filled":
+            deals = list(ctx.mt5.history_deals_get(position=int(pos["position_id"])) or [])
+            pip, tv, ts, _v, _p = ctx.sym_info[symbol]
+            note = "" if bar_open is not None else "exit_bar_open_unavailable"
+            if bar_open is None:
+                row["slip_vs_bar_open_pips"] = float("nan")
+            rt = rt_row(pos, row, deals, tv, ts, pip, note)
+            ctx.store.append("roundtrips", rt)
+            ctx.open_pos[symbol] = [p for p in ctx.open_pos.get(symbol, []) if p["order_uid"] != pos["order_uid"]]
+            if rt["valid_for_gate"]:
+                ctx.n_valid[symbol] = ctx.n_valid.get(symbol, 0) + 1
+            return True
+        ctx.sleep(EXIT_RETRY_S)
+
+
+def _recover_exit(ctx: Ctx, symbol: str, pos: dict, exit_uid: str) -> bool:
+    """The exit order was filled and logged but the process died before the round-trip row was written: rebuild it from the logged rows."""
+    orders = ctx.store.read("orders")
+    ex = orders[(orders.order_uid == exit_uid) & (orders.status == "filled")] if len(orders) else orders
+    if not len(ex):
+        return False
+    row = _clean(ex.iloc[-1].to_dict())
+    if row.get("slip_vs_bar_open_pips") is None:
+        row["slip_vs_bar_open_pips"] = float("nan")
+    deals = list(ctx.mt5.history_deals_get(position=int(pos["position_id"])) or [])
+    pip, tv, ts, _v, _p = ctx.sym_info[symbol]
+    rt = rt_row(pos, row, deals, tv, ts, pip, "recovered_after_restart")
+    ctx.store.append("roundtrips", rt)
+    ctx.open_pos[symbol] = [p for p in ctx.open_pos.get(symbol, []) if p["order_uid"] != pos["order_uid"]]
+    if rt["valid_for_gate"]:
+        ctx.n_valid[symbol] = ctx.n_valid.get(symbol, 0) + 1
+    return True
+
+
+def _close_out_missing(ctx: Ctx, symbol: str, pos: dict) -> None:
+    """Position vanished (closed by someone else / broker): record an INVALID round trip so the state is consistent."""
+    ctx.store.append("roundtrips", {"rt_uid": pos["order_uid"], "instrument": symbol, "side": pos["side"], "volume": pos["fill_volume"],
+                                    "position_id": pos["position_id"], "entry_bar_utc": pos["bar_open_utc"], "valid_for_gate": 0,
+                                    "note": "position_missing_at_exit"})
+    ctx.open_pos[symbol] = [p for p in ctx.open_pos.get(symbol, []) if p["order_uid"] != pos["order_uid"]]
+
+
+def process_hour(ctx: Ctx, bar_utc: datetime) -> None:
+    """All orders for one H1 bar open: due exits first, then the entry decision, instruments in seeded random order."""
+    for symbol in instrument_order(bar_utc):
+        for pos in list(ctx.open_pos.get(symbol, [])):
+            if due_time(parse_iso(pos["bar_open_utc"])) <= bar_utc:
+                do_exit(ctx, symbol, pos)
+        try_entry(ctx, symbol, bar_utc)
+
+
+def all_done(ctx: Ctx) -> bool:
+    return all(ctx.n_valid.get(s, 0) >= MIN_ROUND_TRIPS and not ctx.open_pos.get(s) for s in INSTRUMENTS)
+
+
+# --------------------------------------------------------------------------- resume ----------------------
+def resume_state(ctx: Ctx) -> None:
+    """Rebuild handled bars, valid counts and open positions from the CSVs, then reconcile with the broker."""
+    orders, rts = ctx.store.read("orders"), ctx.store.read("roundtrips")
+    ev = ctx.store.read("events")
+    ctx.handled = set(f"{r.instrument}|{r.bar_open_utc}" for r in ev.itertuples() if r.event != "position_missing")
+    ctx.handled |= set(orders.loc[orders.role == "entry", "order_uid"].astype(str)) if len(orders) else set()
+    done = set(rts["rt_uid"].astype(str)) if len(rts) else set()
+    ctx.n_valid = {s: int(((rts.instrument == s) & (rts.valid_for_gate == 1)).sum()) if len(rts) else 0 for s in INSTRUMENTS}
+    ctx.open_pos = {s: [] for s in INSTRUMENTS}
+    if len(orders):
+        ent = orders[(orders.role == "entry") & (orders.status == "filled")]
+        for r in ent.to_dict("records"):
+            if str(r["order_uid"]) not in done:
+                ctx.open_pos[r["instrument"]].append(_clean(r))
+    live = ctx.mt5.positions_get() or []
+    known = {int(p["position_id"]) for lst in ctx.open_pos.values() for p in lst}
+    for p in live:
+        if getattr(p, "magic", None) == MAGIC and int(p.ticket) not in known and p.symbol in INSTRUMENTS:
+            # an order was sent but its row never reached the CSV (crash): keep it consistent, never gate-valid
+            bar = floor_hour(broker_to_utc(p.time, ctx.offset_hours))
+            row = {"order_uid": entry_uid(p.symbol, bar), "role": "entry", "instrument": p.symbol, "side": 1 if p.type == 0 else -1,
+                   "volume": p.volume, "fill_volume": p.volume, "status": "filled", "bar_open_utc": iso(bar), "position_id": int(p.ticket),
+                   "fill_price": p.price_open, "recovered": 1, "session": session_of(server_of(ctx, bar)), "delay_after_bar_open_s": 1e9,
+                   "slip_vs_bar_open_pips": float("nan"), "spread_pips": "", "send_to_result_s": "", "slip_vs_quote_pips": ""}
+            ctx.store.append("orders", row)
+            ctx.handled.add(row["order_uid"])
+            ctx.open_pos[p.symbol].append(row)
+
+
+def _clean(r: dict) -> dict:
+    return {k: (None if (isinstance(v, float) and math.isnan(v)) else v) for k, v in r.items()}
+
+
+# --------------------------------------------------------------------------- report -------------------
+def assumed_pips(symbol: str) -> float:
+    return ASSUMED_RT_POINTS[symbol] / PIP_POINTS
+
+
+def _pct(x, q):
+    x = np.asarray(x, float)
+    x = x[np.isfinite(x)]
+    return float(np.percentile(x, q)) if len(x) else float("nan")
+
+
+def evaluate_g1(rts: pd.DataFrame) -> dict:
+    per, any_short = {}, False
+    v = rts[rts.valid_for_gate == 1] if len(rts) else rts
+    for s in INSTRUMENTS:
+        x = v[v.instrument == s]["all_in_cost_pips"].astype(float).values if len(v) else np.array([])
+        n = int(len(x))
+        a = assumed_pips(s)
+        med = float(np.median(x)) if n else float("nan")
+        rel = med / a - 1.0 if n else float("nan")
+        short = n < MIN_ROUND_TRIPS
+        any_short |= short
+        per[s] = {"n_valid": n, "assumed_pips": a, "median_pips": med, "p90_pips": _pct(x, REPORT_PERCENTILE), "mean_pips": float(np.mean(x)) if n else float("nan"),
+                  "rel_dev": rel, "insufficient": short, "pass": bool((not short) and abs(rel) <= GATE_G1_REL_TOL + 1e-12)}
+    verdict = INSUFFICIENT_SAMPLE if any_short else ("PASS" if all(per[s]["pass"] for s in INSTRUMENTS) else "FAIL")
+    return {"verdict": verdict, "per_instrument": per}
+
+
+def strengthened_verdicts(ev: dict) -> list:
+    """Published verdicts strengthened because the realized median EXCEEDS the assumed cost (only instruments with a sample)."""
+    over = [s for s in INSTRUMENTS if not ev["per_instrument"][s]["insufficient"] and ev["per_instrument"][s]["rel_dev"] > 0]
+    out = []
+    for name, syms in VERDICT_DEPENDENCIES.items():
+        hit = [s for s in syms if s in over]
+        if hit:
+            out.append((name, hit))
+    return out
+
+
+def build_report(orders: pd.DataFrame, rts: pd.DataFrame, events: pd.DataFrame) -> dict:
+    ev = evaluate_g1(rts)
+    v = rts[rts.valid_for_gate == 1] if len(rts) else rts
+    comp, sess = {}, []
+    for s in INSTRUMENTS:
+        x = v[v.instrument == s] if len(v) else v
+        comp[s] = {k: _pct(x[c].astype(float), 50) if len(x) else float("nan") for k, c in
+                   (("entry_slip", "entry_slip_pips"), ("exit_slip", "exit_slip_pips"), ("commission", "commission_pips"),
+                    ("entry_spread", "entry_spread_pips"), ("exit_spread", "exit_spread_pips"), ("entry_slip_quote", "entry_slip_quote_pips"),
+                    ("exit_slip_quote", "exit_slip_quote_pips"), ("entry_latency_s", "entry_latency_s"), ("exit_latency_s", "exit_latency_s"),
+                    ("swap_cost", "swap_cost_pips"), ("all_in_plus_swap", "all_in_plus_swap_pips"))}
+        comp[s]["entry_latency_p90"] = _pct(x["entry_latency_s"].astype(float), 90) if len(x) else float("nan")
+        comp[s]["exits_in_rollover"] = int(x["exit_in_rollover"].astype(float).sum()) if len(x) else 0
+        for ses in ("Asian", "London", "Overlap", "NY", "Thin"):
+            y = x[x.entry_session == ses]["all_in_cost_pips"].astype(float).values if len(x) else np.array([])
+            sess.append({"instrument": s, "session": ses, "n": int(len(y)), "median": _pct(y, 50), "p90": _pct(y, REPORT_PERCENTILE),
+                         "assumed": assumed_pips(s)})
+    cnt = events.event.value_counts().to_dict() if len(events) else {}
+    n_dec = sum(cnt.get(k, 0) for k in ("not_selected", "sent", "late", "no_bar", "stale_tick", "sample_complete", "cap_reached"))
+    rej = int(((orders.status == "rejected").sum())) if len(orders) else 0
+    return {"g1": ev, "components": comp, "sessions": sess, "events": cnt, "selected_share": (1 - cnt.get("not_selected", 0) / n_dec) if n_dec else float("nan"), "n_decisions": int(n_dec), "rejected_orders": rej,
+            "n_orders": int(len(orders)), "strengthened": strengthened_verdicts(ev), "invalid_rts": int(((rts.valid_for_gate == 0).sum())) if len(rts) else 0}
+
+
+def _f(x, f="{:.2f}"):
+    return "n/a" if x is None or (isinstance(x, float) and not np.isfinite(x)) else f.format(x)
+
+
+def render(r: dict) -> str:
+    g = r["g1"]
+    L = ["# Study 20 -- execution audit on demo (random-direction minimum-lot market orders at H1 bar opens)", "",
+         "Auto-generated by `src/study20_exec_audit.py --report`; no hand-entered numbers. Constants and gate G1 were committed in `9ce3c77` before any data existed. "
+         "Measurement only: the P&L of the random trades is irrelevant.", "",
+         f"**{DEMO_LOWER_BOUND_STATEMENT}**", "",
+         "## Verdict", "", f"**G1 (realized median all-in cost within {GATE_G1_REL_TOL:.0%} of the Study 13a assumed cost, all four instruments): {g['verdict']}**", "",
+         "| Instrument | valid round trips | assumed (pips) | realized median | realized p90 | realized mean | median vs assumed | G1 |", "|---|---|---|---|---|---|---|---|"]
+    for s in INSTRUMENTS:
+        p = g["per_instrument"][s]
+        res = INSUFFICIENT_SAMPLE if p["insufficient"] else ("PASS" if p["pass"] else "FAIL")
+        L.append(f"| {s} | {p['n_valid']} | {_f(p['assumed_pips'])} | {_f(p['median_pips'])} | {_f(p['p90_pips'])} | {_f(p['mean_pips'])} | "
+                 f"{_f(p['rel_dev'] * 100, '{:+.0f}%')} | {res} |")
+    L += ["", f"Minimum {MIN_ROUND_TRIPS} valid round trips per instrument for any verdict. All-in = entry slippage vs bar open + exit slippage vs bar open + commission "
+          "(summed over every deal of the position, Bug #23); swap is reported separately.", "",
+          "## What published verdicts does this strengthen?", ""]
+    if g["verdict"] == INSUFFICIENT_SAMPLE and all(g["per_instrument"][s]["insufficient"] for s in INSTRUMENTS):
+        L.append("Not yet evaluable (insufficient sample on every instrument).")
+    elif r["strengthened"]:
+        L.append("Realized median cost EXCEEDS the assumed cost for the instruments below, so these published verdicts (which rest on the Study 13a cost) are strengthened:")
+        L.append("")
+        L += [f"- {name} -- instruments with realized > assumed: {', '.join(hit)}" for name, hit in r["strengthened"]]
+    else:
+        L.append("Realized median cost does not exceed the assumed cost on any evaluated instrument: nothing is strengthened; where it is lower, "
+                 "the cost-based verdicts are weakened but not overturned by this audit.")
+    L += ["", "## Cost components (median over valid round trips, pips)", "",
+          "| Instrument | entry slip vs bar open | exit slip vs bar open | commission | entry spread | exit spread | entry slip vs quote | exit slip vs quote | swap cost | latency entry med / p90 (s) | exits in Rollover |",
+          "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for s in INSTRUMENTS:
+        c = r["components"][s]
+        L.append(f"| {s} | {_f(c['entry_slip'], '{:+.2f}')} | {_f(c['exit_slip'], '{:+.2f}')} | {_f(c['commission'])} | {_f(c['entry_spread'])} | {_f(c['exit_spread'])} | "
+                 f"{_f(c['entry_slip_quote'], '{:+.2f}')} | {_f(c['exit_slip_quote'], '{:+.2f}')} | {_f(c['swap_cost'], '{:+.3f}')} | "
+                 f"{_f(c['entry_latency_s'], '{:.2f}')} / {_f(c['entry_latency_p90'], '{:.2f}')} | {c['exits_in_rollover']} |")
+    L += ["", "Slippage vs bar open contains the half-spread crossed plus any price drift between the bar open and the fill; latency is the clock-independent duration of the "
+          "order_send call (the deal-time based latency is in orders.csv with a clock caveat).", "",
+          "## All-in cost by entry session (median / p90 pips; n round trips; descriptive only)", "",
+          "| Instrument | Session | n | median | p90 | assumed | median / assumed |", "|---|---|---|---|---|---|---|"]
+    for x in r["sessions"]:
+        ratio = x["median"] / x["assumed"] if np.isfinite(x["median"]) else float("nan")
+        L.append(f"| {x['instrument']} | {x['session']} | {x['n']} | {_f(x['median'])} | {_f(x['p90'])} | {_f(x['assumed'])} | {_f(ratio, '{:.2f}x')} |")
+    L += ["", "Sessions are the Study 13a server-time buckets of the ENTRY bar; cells with few round trips are noisy.", "",
+          "## Run log", "",
+          f"- Bars decided: {r['n_decisions']}; share selected for an order: {_f(r['selected_share'], '{:.2f}')} (pre-set probability {ORDER_PROB}).",
+          f"- Event counts: {', '.join(f'{k} {v}' for k, v in sorted(r['events'].items())) or 'none'}.",
+          f"- Orders sent/logged: {r['n_orders']}; rejected: {r['rejected_orders']}; round trips not valid for the gate: {r['invalid_rts']} (late, partial, recovered or missing-bar).", "",
+          "## Limits", "",
+          "- " + DEMO_LOWER_BOUND_STATEMENT,
+          "- Minimum lot only: no market impact; commission is converted to pips at the minimum lot.",
+          "- The cost is measured against the MT5 H1 bar Open (Bid-based), which is the price the backtests assume.",
+          "- Orders for the four instruments are sent one after another within a bar open (seeded random order); the delay after the bar open is logged per order.", ""]
+    return "\n".join(L)
+
+
+def readme_status(repo: str) -> str:
+    p = os.path.join(repo, OUT_DIR, "results.json")
+    if not os.path.exists(p):
+        return "Study 20 (execution audit on demo, `results/study20/FINDINGS.md`): not yet run -- needs the original computer and the Study 13a broker demo account"
+    r = json.load(open(p, encoding="utf-8"))
+    g = r["g1"]
+    n = {s: g["per_instrument"][s]["n_valid"] for s in INSTRUMENTS}
+    med = ", ".join(f"{s} {g['per_instrument'][s]['median_pips']:.2f} vs {g['per_instrument'][s]['assumed_pips']:.2f}" for s in INSTRUMENTS
+                    if np.isfinite(g["per_instrument"][s]["median_pips"]))
+    return (f"Study 20 (execution audit on demo, `results/study20/FINDINGS.md`): G1 {g['verdict']}; realized median vs assumed round-trip cost in pips: "
+            f"{med or 'no data'}; valid round trips {n}")
+
+
+def write_report(store: Store, out_dir: str) -> dict:
+    r = build_report(store.read("orders"), store.read("roundtrips"), store.read("events"))
+    with open(os.path.join(out_dir, "results.json"), "w", encoding="utf-8") as f:
+        json.dump(r, f, indent=1, default=float)
+    with open(os.path.join(out_dir, "FINDINGS.md"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(render(r))
+    return r
+
+
+# --------------------------------------------------------------------------- live loop -----------------
+def _detect_offset(mt5) -> int:
+    bca.mt5 = mt5
+    return int(bca._detect_broker_offset()["offset_hours"])
+
+
+def run_loop(ctx: Ctx, max_hours: int | None = None) -> None:
+    """Sleep to each hourly bar open, process it, repeat until every instrument has its valid round trips.  max_hours is for tests."""
+    n = 0
+    while not all_done(ctx):
+        now = ctx.clock()
+        nxt = floor_hour(now) + timedelta(hours=1)
+        # catch up the CURRENT bar after a restart (late entries are skipped and logged; due exits are sent now)
+        cur = floor_hour(now)
+        if any(entry_uid(sym, cur) not in ctx.handled for sym in INSTRUMENTS):
+            process_hour(ctx, cur)
+            n += 1
+            if max_hours is not None and n >= max_hours:
+                return
+            continue
+        wait = (nxt - ctx.clock()).total_seconds() - 0.3
+        if wait > 0:
+            ctx.sleep(min(wait, 30.0))
+            continue
+        while ctx.clock() < nxt:
+            ctx.sleep(0.01)
+        process_hour(ctx, nxt)
+        n += 1
+        try:
+            ctx.offset_hours = _detect_offset(ctx.mt5)         # DST can move it; done AFTER the orders of this bar
+        except Exception as e:                                 # keep the previous offset
+            print(f"[WARN] offset re-detect failed: {e}")
+        if max_hours is not None and n >= max_hours:
+            return
+
+
+def _check_clock(ctx: Ctx) -> float:
+    """Median tick age over a few ticks: a large value means this PC's clock is off (entries would be skipped as stale)."""
+    ages = [q["age"] for _ in range(5) for s in INSTRUMENTS if (q := snapshot(ctx, s)) is not None for _ in [ctx.sleep(0.2)]]
+    med = float(np.median(ages)) if ages else float("nan")
+    if not np.isfinite(med) or abs(med) > MAX_TICK_AGE_S / 2:
+        print(f"[WARN] median tick age {med:.2f}s: check this computer's clock (NTP) before trusting the audit")
+    return med
+
+
+def run(args) -> None:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    import MetaTrader5 as mt5
+    if not mt5.initialize():
+        raise RuntimeError(f"MT5 initialize() failed: {mt5.last_error()}")
+    try:
+        info = assert_study20_account(mt5)                   # FIRST thing after connect.  No bypass exists.
+        print(f"[MT5] demo account verified; server={info.server}; hedging; balance={info.balance:.2f}")
+        off = _detect_offset(mt5)
+        print(f"[MT5] broker offset UTC{off:+d}")
+        out_dir = os.path.join(REPO, OUT_DIR)
+        ctx = Ctx(mt5=mt5, store=Store(out_dir), offset_hours=off)
+        for s in INSTRUMENTS:
+            t = load_symbol_info(ctx, s)
+            print(f"[{s}] pip={t[0]} tick_value={t[1]} tick_size={t[2]} volume_min={t[3]}")
+        with open(os.path.join(out_dir, "run_meta.jsonl"), "a", encoding="utf-8") as f:       # no account login (public repo)
+            f.write(json.dumps({"start_utc": iso(now_utc()), "offset_hours": off, "server": info.server, "instruments": INSTRUMENTS,
+                                "order_prob": ORDER_PROB, "rng_seed": RNG_SEED, "hold_bars": HOLD_BARS, "check_only": bool(args.check_only)}) + "\n")
+        if args.check_only:
+            return
+        resume_state(ctx)
+        print(f"[resume] valid round trips {ctx.n_valid}; open { {k: len(v) for k, v in ctx.open_pos.items()} }")
+        _check_clock(ctx)
+        run_loop(ctx)
+        write_report(ctx.store, out_dir)
+        print("[done] 300 valid round trips per instrument; report written")
+    finally:
+        mt5.shutdown()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Study 20 execution audit (DEMO account of the Study 13a broker only)")
+    ap.add_argument("--check_only", action="store_true", help="connect, run the guards, read symbol info; send nothing")
+    ap.add_argument("--report", action="store_true", help="regenerate results/study20/FINDINGS.md from the CSVs (no broker needed)")
+    a = ap.parse_args()
+    if a.report:
+        out_dir = os.path.join(REPO, OUT_DIR)
+        write_report(Store(out_dir), out_dir)
+        print("report written")
+        return
+    run(a)
+
+
+if __name__ == "__main__":
+    main()
