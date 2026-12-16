@@ -1,3 +1,8 @@
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import live_guard  # noqa: E402
+live_guard.require_flag(__file__)   # refuses to run without --i-understand-this-trades (before the trading stack is imported or MT5 is touched)
 import MetaTrader5 as mt5
 import pandas as pd
 import numpy as np
@@ -33,6 +38,7 @@ print(f"--- 🚀 AI Fleet Paper Trader (v{VERSION}) ---")
 if not mt5.initialize():
     print("MT5 initialize() failed. Error code =", mt5.last_error())
     sys.exit()
+live_guard.startup_guard(mt5, __file__)   # prints account type + server; a non-demo account needs the stacking audit (these older traders fail it)
 print(f"Connected to Account: {mt5.account_info().login}")
 
 # 2. Load RL Models

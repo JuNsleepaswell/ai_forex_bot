@@ -121,6 +121,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 sys.path.insert(0, SRC)
+import live_guard  # noqa: E402
 import order_state  # noqa: E402
 EDGE_COST_MULTIPLE_MIN = 2.0       # report-only standard from the owner (gross edge >= 2-3x cost); not a gate
 AMENDMENTS: list = [       # dated, post-constants decisions ONLY (outside the frozen block)
@@ -667,9 +668,12 @@ def main() -> None:
         finally:
             mt5.shutdown()
     elif stage == "probe":
+        if not live_guard.consume_flag():
+            live_guard.refuse(__file__, f"the probe places market orders; start it with {live_guard.FLAG}")
         mt5 = _mt5()
         try:
             require_guard(mt5)
+            live_guard.startup_guard(mt5, __file__)
             syms = tuple(a for a in sys.argv[2:] if a in ALL_SYMBOLS) or ALL_SYMBOLS
             c = {**load_json("commission.json"), **commission_probe(mt5, syms)}
             save("commission.json", c)

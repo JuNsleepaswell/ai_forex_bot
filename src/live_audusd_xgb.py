@@ -36,6 +36,7 @@ import pandas as pd
 import pandas_ta as ta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import live_guard  # noqa: E402
 import order_state  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -442,6 +443,7 @@ def _resolve_filling(mt5) -> int:
     return mode
 
 
+MAX_POSITIONS_PER_SYMBOL = live_guard.MAX_POSITIONS_PER_SYMBOL   # stacking audit: enforced in open_position via live_guard.position_slot_free
 RECONCILE_WINDOW_S = 30.0   # Bug #28
 ORDER_STATE_UNKNOWN = False  # set when an order's outcome could not be observed: it may have filled, so no new entries
 
@@ -522,6 +524,9 @@ def open_position(mt5, direction: int, sl_price: float, lot_size: float) -> bool
         "type_time": mt5.ORDER_TIME_GTC,
         "type_filling": _resolve_filling(mt5),
     }
+    if not live_guard.position_slot_free(mt5, SYMBOL, MAGIC, MAX_POSITIONS_PER_SYMBOL):
+        print(f"[OPEN] REFUSED: {SYMBOL} already holds {MAX_POSITIONS_PER_SYMBOL} position(s)/order(s) of this script (MAX_POSITIONS_PER_SYMBOL)")
+        return False
     known = {p.ticket for p in (mt5.positions_get(symbol=SYMBOL) or []) if p.magic == MAGIC}
     result = mt5.order_send(req)
     ok = result is not None and result.retcode == mt5.TRADE_RETCODE_DONE
@@ -777,6 +782,7 @@ def run(
     """
     mt5 = _mt5_import()
     connect_mt5(mt5, login=login, server=server, password=password)
+    live_guard.startup_guard(mt5, __file__)       # account type + server first; non-demo needs the stacking audit
 
     # Print broker constraints; capture minimum SL distance for clamping.
     min_sl_dist = print_broker_constraints(mt5)
@@ -906,6 +912,7 @@ def main() -> None:
     # Windows terminals that default to cp1252.
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+    live_guard.require_flag(__file__)      # refuses to run without --i-understand-this-trades (removes it from argv)
     parser = argparse.ArgumentParser(description="AUDUSD XGBoost Live Trader (MT5)")
     parser.add_argument("--no_retrain",     action="store_true",
                         help="Load existing model instead of retraining")

@@ -231,7 +231,7 @@ class TestDemoGuard:
 
         monkeypatch.setattr(argparse.ArgumentParser, "add_argument", spy)
         monkeypatch.setattr(els, "run", lambda args: None)
-        monkeypatch.setattr(sys, "argv", ["x"])
+        monkeypatch.setattr(sys, "argv", ["x", "--i-understand-this-trades"])   # the startup flag is consumed before argparse, it is not a guard bypass
         els.main()
         assert set(seen["opts"]) - {"-h"} == {"--check_only", "--dry_run"}
 

@@ -1,3 +1,8 @@
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import live_guard  # noqa: E402
+live_guard.require_flag(__file__)   # refuses to run without --i-understand-this-trades (before the trading stack is imported or MT5 is touched)
 import MetaTrader5 as mt5
 import pandas as pd
 import pandas_ta as ta
@@ -66,6 +71,7 @@ print(f"--- AI Forex Bot: DRL PRO Sniper ({TICKER}) ---")
 if not mt5.initialize():
     print("initialize() failed, error code =", mt5.last_error())
     sys.exit()
+live_guard.startup_guard(mt5, __file__)   # prints account type + server; a non-demo account needs the stacking audit (these older traders fail it)
 print(f"Connected to Account: {mt5.account_info().login}")
 
 trade_symbol = f"{TICKER}{BROKER_SUFFIX}"

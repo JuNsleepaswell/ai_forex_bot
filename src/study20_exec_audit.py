@@ -124,6 +124,9 @@ import math  # noqa: E402
 import os  # noqa: E402
 import random  # noqa: E402
 import sys  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import live_guard  # noqa: E402
 import time  # noqa: E402
 from dataclasses import dataclass, field  # noqa: E402
 from datetime import datetime, timedelta, timezone  # noqa: E402
@@ -765,6 +768,7 @@ def run(args) -> None:
         raise RuntimeError(f"MT5 initialize() failed: {mt5.last_error()}")
     try:
         info = assert_study20_account(mt5)                   # FIRST thing after connect.  No bypass exists.
+        live_guard.startup_guard(mt5, __file__)             # account type + server first
         print(f"[MT5] demo account verified; server={info.server}; hedging; balance={info.balance:.2f}")
         off = _detect_offset(mt5)
         print(f"[MT5] broker offset UTC{off:+d}")
@@ -789,6 +793,7 @@ def run(args) -> None:
 
 
 def main() -> None:
+    _flag = live_guard.consume_flag()        # --i-understand-this-trades: required for any run that can place orders
     ap = argparse.ArgumentParser(description="Study 20 execution audit (DEMO account of the Study 13a broker only)")
     ap.add_argument("--check_only", action="store_true", help="connect, run the guards, read symbol info; send nothing")
     ap.add_argument("--report", action="store_true", help="regenerate results/study20/FINDINGS.md from the CSVs (no broker needed)")
@@ -804,6 +809,8 @@ def main() -> None:
         write_report(Store(out_dir), out_dir)
         print("report written")
         return
+    if not a.check_only and not _flag:
+        live_guard.refuse(__file__, f"this run places orders; start it with {live_guard.FLAG}")
     run(a)
 
 
