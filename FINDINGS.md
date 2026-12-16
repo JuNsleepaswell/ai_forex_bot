@@ -67,7 +67,7 @@ Break-even compared with Study 13a measured median round-trip cost (break-even >
 
 **Decision rule:** tickers with a Study 13a measured cost whose Sharpe-0.4 break-even is >= that cost: **DJI30**.
 
-Caveats carried over, not resolved here: (i) the measured cost is a 12-day demo-account tick median at one broker (Study 13a), the sweep is 2010-2026 history; (ii) the sweep charges a constant cost per side and no slippage, adverse selection or spread-at-signal effect (the live study measures those); (iii) a pip is 0.0001/0.01 by price level, so pooled-fleet 'pips' for XAUUSD and US500 are not FX pips.
+Caveats carried over, not resolved here: (i) the measured cost is a 12-day tick median from a prop-firm evaluation account's server (Study 13a; since expired; likely simulated execution, not a retail broker's real fills), the sweep is 2010-2026 history; (ii) the sweep charges a constant cost per side and no slippage, adverse selection or spread-at-signal effect (the live study measures those); (iii) a pip is 0.0001/0.01 by price level, so pooled-fleet 'pips' for XAUUSD and US500 are not FX pips.
 
 ---
 

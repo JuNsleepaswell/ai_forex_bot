@@ -41,8 +41,10 @@ class TestPreCommit:
         new = open(os.path.join(REPO, "src", "study20_exec_audit.py"), encoding="utf-8").read()
         assert _norm_block(old[old.index(KEY):]) == _norm_block(new[new.index(KEY):new.index(IMPL_MARK)])
 
+    @pytest.mark.xfail(strict=True, reason="Study 20 is NOT RUNNABLE (amendment 2026-12-16): the placeholder guard is deliberately kept. "
+                                           "Remove this marker only when a future retail-broker baseline sets EXPECTED_SERVER.")
     def test_expected_server_is_set(self):
-        """FAILS while EXPECTED_SERVER is still the placeholder.  Set it on the original computer, in its own commit, before any data."""
+        """Fails while EXPECTED_SERVER is still the placeholder (kept as a strict xfail so setting it is a deliberate, visible act)."""
         assert s20.EXPECTED_SERVER != s20.SERVER_PLACEHOLDER, "EXPECTED_SERVER is still the placeholder"
 
     def test_gate_and_design_values(self):
@@ -59,7 +61,25 @@ class TestPreCommit:
     def test_gate_registered_once(self):
         rows = list(csv.DictReader(open(os.path.join(REPO, "results", "gate_registry.csv"), encoding="utf-8")))
         r = [x for x in rows if "Study 20" in x["study"]]
-        assert len(r) == 1 and int(r[0]["gates"]) == s20.GATES_COUNTED_IN_TALLY == 1
+        assert len(r) == 1 and s20.GATES_COUNTED_IN_TALLY == 1          # frozen constant: what it WAS registered as
+        assert r[0]["gates"] == "N/A"                                   # amendment 2026-12-16: never evaluated, not counted, not pass/fail
+
+    def test_na_gate_is_not_counted_in_the_tally(self):
+        import readme_counts
+        rows = list(csv.DictReader(open(os.path.join(REPO, "results", "gate_registry.csv"), encoding="utf-8")))
+        assert readme_counts.count_gates() == sum(int(x["gates"]) for x in rows if x["gates"] != "N/A")
+
+    def test_placeholder_still_refuses_so_it_can_never_run_elsewhere(self):
+        assert s20.EXPECTED_SERVER == s20.SERVER_PLACEHOLDER
+        with pytest.raises(s20.LiveAccountRefused, match="placeholder"):
+            s20.assert_study20_account(FakeMT5(FakeClock(datetime(2026, 3, 2, tzinfo=UTC))))
+
+    def test_not_runnable_note_is_generated_from_results_and_matches_the_file(self):
+        txt = s20.render_not_runnable(REPO)
+        for needle in ("NOT RUNNABLE", "prop-firm", "N/A", "simulated", "retail broker demo account", "re-run the Study 13a cost audit",
+                       "Study 17", "Study 18", "DJI30", "EURUSD", "cost-independent"):
+            assert needle in txt
+        assert open(os.path.join(REPO, "results", "study20", "FINDINGS.md"), encoding="utf-8").read().replace("\r\n", "\n") == txt
 
 
 # =========================================================================== fake broker ===============
@@ -201,7 +221,7 @@ class TestGuard:
         assert "os.environ" not in src and "getenv" not in src
         assert body.count(".order_send(") == 1                      # only inside _order_send
         flags = [ln for ln in body.splitlines() if "add_argument(" in ln]
-        assert len(flags) == 2 and all(("--check_only" in f or "--report" in f) for f in flags)
+        assert len(flags) == 3 and all(("--check_only" in f or "--report" in f or "--note" in f) for f in flags)
 
 
 # =========================================================================== schedule ================
@@ -473,7 +493,7 @@ class TestGateAndReport:
         assert "FAIL" in full and "strengthened" in full and "by entry session" in full and "| EURUSD | London | 300 |" in full
 
     def test_readme_status_before_and_after(self, tmp_path):
-        assert "not yet run" in s20.readme_status(str(tmp_path))
+        assert "NOT RUNNABLE" in s20.readme_status(str(tmp_path))
         d = tmp_path / "results" / "study20"
         d.mkdir(parents=True)
         rep = s20.build_report(pd.DataFrame(columns=s20.ORDER_FIELDS), _rts({k: a * 1.5 for k, a in self.A.items()}), pd.DataFrame(columns=s20.EVENT_FIELDS))

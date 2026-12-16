@@ -1748,6 +1748,7 @@ def _write_findings(
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     lines = [
         "# Study 13a — MT5 Broker Cost Audit\n\n",
+        "**Correction (2026-12-16): the account behind every figure in this study was a prop-firm evaluation account (it has since expired), not a retail broker's demo. Its server's execution is likely simulated rather than a retail broker's real fills, so the spread, commission and swap figures may not represent what a retail account pays. Nothing below was recomputed; see `results/study20/FINDINGS.md` for which verdicts depend on them.**\n\n",
         f"**Generated:** {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}  \n",
         "**Scope:** Measurement only. No gates, no strategy. Pipeline count: 48 (unchanged).\n\n",
         "---\n\n",
@@ -2076,7 +2077,7 @@ def _write_findings(
 
     lines += ["\n---\n\n", "## Commission Sources\n\n"]
     lines.append(
-        "**Commission model (confirmed 2026-08-26, UTC+3 ECN demo account):**  \n"
+        "**Commission model (confirmed 2026-08-26, UTC+3 prop-firm evaluation account server, likely simulated execution):**  \n"
         "Commission is charged **once per round trip**, on the DEAL_ENTRY_IN leg only.  \n"
         "The DEAL_ENTRY_OUT leg carries commission=0.0 on every observed position.  \n"
         "Evidence: XAUUSD probe position 69694529 -- IN deal commission=-0.0500 (0.01 lot = $5/lot), "
@@ -2200,7 +2201,7 @@ def _write_findings(
 
     lines.append("### Limitations\n\n")
     lines.append(
-        "- **Demo account**: measured on one ECN demo account (UTC+3 server). "
+        "- **Demo account**: measured on one prop-firm evaluation account's server (UTC+3; since expired; likely simulated execution, not a retail broker's real fills). "
         "Commission structure and spread distribution may differ on live accounts or other brokers.\n"
         "- **12 trading days of tick history**: spread distributions are short-sample. "
         "Major events (Fed decisions, NFP) may not be represented.\n"

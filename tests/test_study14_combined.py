@@ -44,6 +44,7 @@ class TestPreCommit:
         import csv
         with open(os.path.join(REPO, "results", "gate_registry.csv"), newline="", encoding="utf-8") as f:
             rows = list(csv.DictReader(f))
+        rows = [r for r in rows if r["gates"].strip() != "N/A"]       # N/A = registered but never evaluated (Study 20), not counted
         study14 = sum(int(r["gates"]) for r in rows if r["study"].startswith("Study 14"))
         total = sum(int(r["gates"]) for r in rows)
         assert study14 == len(s14.GATES)

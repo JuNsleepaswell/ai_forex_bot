@@ -42,7 +42,7 @@ def count_tests() -> int:
 
 def count_gates() -> int:
     with open(os.path.join(REPO, "results", "gate_registry.csv"), newline="", encoding="utf-8") as f:
-        return sum(int(r["gates"]) for r in csv.DictReader(f))
+        return sum(int(r["gates"]) for r in csv.DictReader(f) if r["gates"].strip() != "N/A")   # N/A = registered but never evaluated
 
 
 def _carry_demean(repo: str) -> dict:
@@ -78,11 +78,11 @@ def values() -> dict:
     from study17_candlestick import readme_status as study17_status
     from study18_cnn_raw import readme_status as study18_status
     from hurdle_table import readme_status as hurdle_status
-    from study20_exec_audit import readme_status as study20_status
+    from study20_exec_audit import readme_status as study20_status, dependence_summary as dep13a_summary
     return {"tests": str(count_tests()), "gates": str(g), "fp": f"{g / 20:.1f}",
             "dji30": dji30_status(REPO), "h1": h1_verdict(REPO), "study14": study14_status(REPO), "study15": study15_status(REPO),
             "study17": study17_status(REPO),
-            "study18": study18_status(REPO), "hurdle": hurdle_status(REPO), "study19": study19_status(REPO), "study20": study20_status(REPO), **_carry_demean(REPO)}
+            "study18": study18_status(REPO), "hurdle": hurdle_status(REPO), "study19": study19_status(REPO), "study20": study20_status(REPO), "dep13a": dep13a_summary(REPO), **_carry_demean(REPO)}
 
 
 def render(text: str, vals: dict) -> str:

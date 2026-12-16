@@ -1,5 +1,7 @@
 # Study 13a — MT5 Broker Cost Audit
 
+**Correction (2026-12-16): the account behind every figure in this study was a prop-firm evaluation account (it has since expired), not a retail broker's demo. Its server's execution is likely simulated rather than a retail broker's real fills, so the spread, commission and swap figures may not represent what a retail account pays. Nothing below was recomputed; see `results/study20/FINDINGS.md` for which verdicts depend on them.**
+
 **Generated:** 2026-08-27 06:50 UTC  
 **Scope:** Measurement only. No gates, no strategy. Pipeline count: 48 (unchanged).
 
@@ -929,7 +931,7 @@ Rollover / weighted-median ratio: **1.00**
 
 ## Commission Sources
 
-**Commission model (confirmed 2026-08-26, UTC+3 ECN demo account):**  
+**Commission model (confirmed 2026-08-26, UTC+3 prop-firm evaluation account server, likely simulated execution):**  
 Commission is charged **once per round trip**, on the DEAL_ENTRY_IN leg only.  
 The DEAL_ENTRY_OUT leg carries commission=0.0 on every observed position.  
 Evidence: XAUUSD probe position 69694529 -- IN deal commission=-0.0500 (0.01 lot = $5/lot), OUT deal commission=0.0000.  GER40 (position 69700649) and NDX100 (position 69694552) both zero on all legs (spread-only).  
@@ -1043,7 +1045,7 @@ Extreme cases from this universe:
 
 ### Limitations
 
-- **Demo account**: measured on one ECN demo account (UTC+3 server). Commission structure and spread distribution may differ on live accounts or other brokers.
+- **Demo account**: measured on one prop-firm evaluation account's server (UTC+3; since expired; likely simulated execution, not a retail broker's real fills). Commission structure and spread distribution may differ on live accounts or other brokers.
 - **12 trading days of tick history**: spread distributions are short-sample. Major events (Fed decisions, NFP) may not be represented.
 - **Rollover bucket not live-validated**: sourced from `copy_ticks_range` archive. The archive may understate rollover spikes.
 - **Three provisional fixed-quote symbols**: ETHUSD (spread_float=False), XAGUSD (spread_float=False, p99≈median), JP225 (only two observed spread values: 1000 and 2000 pts). Cost figures for these instruments are based on broker-stated minimum spreads and may not reflect live execution.

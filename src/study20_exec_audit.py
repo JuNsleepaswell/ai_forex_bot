@@ -693,7 +693,8 @@ def render(r: dict) -> str:
 def readme_status(repo: str) -> str:
     p = os.path.join(repo, OUT_DIR, "results.json")
     if not os.path.exists(p):
-        return "Study 20 (execution audit on demo, `results/study20/FINDINGS.md`): not yet run -- needs the original computer and the Study 13a broker demo account"
+        return (f"Study 20 (execution audit on demo, `results/study20/FINDINGS.md`): NOT RUNNABLE ({NOT_RUNNABLE_DATE}) -- the Study 13a account was a "
+                "prop-firm evaluation account that has expired; G1 never evaluated (N/A in the registry, not counted); code kept, guard placeholder kept")
     r = json.load(open(p, encoding="utf-8"))
     g = r["g1"]
     n = {s: g["per_instrument"][s]["n_valid"] for s in INSTRUMENTS}
@@ -791,13 +792,105 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Study 20 execution audit (DEMO account of the Study 13a broker only)")
     ap.add_argument("--check_only", action="store_true", help="connect, run the guards, read symbol info; send nothing")
     ap.add_argument("--report", action="store_true", help="regenerate results/study20/FINDINGS.md from the CSVs (no broker needed)")
+    ap.add_argument("--note", action="store_true", help="regenerate the NOT RUNNABLE FINDINGS.md (no broker needed)")
     a = ap.parse_args()
+    if a.note:
+        os.makedirs(os.path.join(REPO, OUT_DIR), exist_ok=True)
+        open(os.path.join(REPO, OUT_DIR, "FINDINGS.md"), "w", encoding="utf-8", newline="\n").write(render_not_runnable(REPO))
+        print("note written")
+        return
     if a.report:
         out_dir = os.path.join(REPO, OUT_DIR)
         write_report(Store(out_dir), out_dir)
         print("report written")
         return
     run(a)
+
+
+
+# ======================================================================================================
+# AMENDMENT 2026-12-16 (outside the frozen constants above; the constants block is untouched)
+# ======================================================================================================
+# Study 20 is NOT RUNNABLE.  The Study 13a "broker" was a prop-firm evaluation account; it has expired and a new
+# account on the same server cannot be opened, so the baseline account is no longer accessible and G1 was never
+# evaluated (registry: N/A, neither pass nor fail).  The code and the placeholder guard are kept on purpose: the
+# placeholder means this program can never place an order against any other server.
+NOT_RUNNABLE_DATE = "2026-12-16"
+NOT_RUNNABLE_REASON = ("the Study 13a account was a prop-firm evaluation account (not a retail broker demo); it has expired and a new "
+                       "account on the same server cannot be opened, so the baseline account is no longer accessible")
+FUTURE_WORK = ("A valid execution study needs a retail broker demo account. It must (1) re-run the Study 13a cost audit "
+               "(`src/broker_cost_audit.py`) on that broker first, and only then (2) run the Study 20 execution audit against that "
+               "new baseline (set `EXPECTED_SERVER` to that broker's server in its own commit before any data).")
+
+
+def dependence_rows(repo: str = REPO) -> list:
+    """Published verdicts that rest on the Study 13a cost figures, with numbers read from the existing results (no hand entry)."""
+    rows = []
+    pb = pd.read_csv(os.path.join(repo, "results", "execution_study", "exp2b_pair_breakeven.csv"))
+    pb = pb[pb.measured_rt_pips.notna()]
+    for r in pb.itertuples():
+        be, ms = float(r.be_sharpe_hi), float(r.measured_rt_pips)
+        if be < ms:
+            rows.append(("H1 directional path (Exp 2b), " + r.ticker, "cost-conditional",
+                         f"Sharpe-0.4 break-even {be:.3g} vs 13a measured {ms:.3g} pips RT: the true cost would have to be below "
+                         f"{be / ms:.0%} of the measured figure to flip it. Holds unless the real cost is that much lower."))
+        else:
+            rows.append(("H1 directional path (Exp 2b), " + r.ticker, "cleared Exp 2b post-hoc",
+                         f"break-even {be:.3g} vs measured {ms:.3g} pips RT; then failed the DJI30 robustness study (see next row)."))
+    dj = json.load(open(os.path.join(repo, "results", "dji30_robustness", "results.json"), encoding="utf-8"))
+    c4 = dj["check4"]
+    rows.append(("DJI30 robustness study (closes H1 path)", "financing-conditional, NOT shown robust here",
+                 f"fails G4 on financing: Sharpe {c4['sharpe_before']:.3f} before swap, {c4['sharpe_after']:.3f} after, gate 0.4; the swap rates "
+                 f"are the 13a server's (long {c4['swap']['swap_long']}, short {c4['swap']['swap_short']}). A prop-firm server's swaps may differ from a "
+                 "retail broker's, so this verdict is only as good as that swap table; it was not re-run here."))
+    s17 = json.load(open(os.path.join(repo, "results", "study17", "results.json"), encoding="utf-8"))["eval"]["gates"]
+    rows.append(("Study 17 candlestick patterns (KILLED)", "cost-independent",
+                 f"killed on the GROSS gates S1 (gross Sharpe {s17['S1']['value']:+.3f} vs 0.3) and S4 (strategy at {s17['S4']['pctile_of_strategy']}th "
+                 "percentile of the null); costs never entered those gates, so any change to the 13a cost cannot revive it."))
+    s18 = json.load(open(os.path.join(repo, "results", "study18", "results.json"), encoding="utf-8"))["eval"]["gates"]
+    per = s18["S1"]["per_instrument"]
+    gap = {k: v["edge_pips"] / v["cost_pips"] for k, v in per.items()}
+    best = max(gap, key=gap.get)
+    rows.append(("Study 18 raw-price CNN (KILLED)", "cost-independent (closed by S4 alone)",
+                 f"S4 (gross Sharpe vs the random-entry null; strategy at the {s18['S4']['pctile_of_strategy']}th percentile, needs > 95th) uses no cost and "
+                 f"closes it by itself. S1 also fails against the 13a cost on all 7 instruments; the closest is {best} with edge {gap[best]:.0%} of its cost "
+                 f"({per[best]['edge_pips']:.2f} vs {per[best]['cost_pips']:.2f} pips), and S1 needs 3 of 7, so a lower true cost would not change the verdict."))
+    return rows
+
+
+def dependence_summary(repo: str = REPO) -> str:
+    """One paragraph for the README Limitations list, built from dependence_rows (numbers come from the existing results)."""
+    pb = pd.read_csv(os.path.join(repo, "results", "execution_study", "exp2b_pair_breakeven.csv"))
+    pb = pb[pb.measured_rt_pips.notna() & (pb.be_sharpe_hi < pb.measured_rt_pips)]
+    ratios = {r.ticker: float(r.be_sharpe_hi) / float(r.measured_rt_pips) for r in pb.itertuples()}
+    h1 = ", ".join(f"{k} {v:.0%}" for k, v in ratios.items())
+    dj = json.load(open(os.path.join(repo, "results", "dji30_robustness", "results.json"), encoding="utf-8"))["check4"]
+    s17 = json.load(open(os.path.join(repo, "results", "study17", "results.json"), encoding="utf-8"))["eval"]["gates"]
+    s18 = json.load(open(os.path.join(repo, "results", "study18", "results.json"), encoding="utf-8"))["eval"]["gates"]
+    return (f"H1 closure on {', '.join(ratios)} holds unless the true round-trip cost is below this share of the 13a figure ({h1}); "
+            f"the DJI30 failure (Sharpe {dj['sharpe_after']:.3f} after the 13a server's swaps vs the 0.4 gate) is only as good as that swap table and was not re-run; "
+            f"Study 17 (gross Sharpe {s17['S1']['value']:+.3f}) and Study 18 (S4: strategy at the {s18['S4']['pctile_of_strategy']}th percentile of the null) "
+            "were closed on gross, cost-free gates and do not depend on the 13a cost. Detail: `results/study20/FINDINGS.md`")
+
+
+def render_not_runnable(repo: str = REPO) -> str:
+    L = [f"# Study 20 -- execution audit on demo: NOT RUNNABLE", "",
+         "Auto-generated by `src/study20_exec_audit.py --note`; numbers are read from the existing results, none entered by hand.", "",
+         f"## Amendment {NOT_RUNNABLE_DATE} (outside the frozen constants)", "",
+         f"**Status: NOT RUNNABLE.** {NOT_RUNNABLE_REASON[0].upper()}{NOT_RUNNABLE_REASON[1:]}. G1 was never evaluated: in `results/gate_registry.csv` it is "
+         "marked **N/A** (neither a pass nor a fail) and is not counted in the gate tally. No order was ever sent and no data exist.", "",
+         "The code and tests are kept. `EXPECTED_SERVER` stays at its placeholder, so the guard refuses to run and the program can never trade against a "
+         "server other than the one a future baseline names.", "",
+         "## What this changes about Study 13a", "",
+         "The Study 13a cost figures (spread, $5/lot commission, swaps) were measured on a **prop-firm evaluation account's server**, not on a retail "
+         "broker's demo. Execution there is likely **simulated** rather than a retail broker's real fills, so the figures may not represent what a retail "
+         "account pays. Direction of any error is unknown. Nothing published was recomputed.", "",
+         "## Which published verdicts depend on the 13a cost figures", "",
+         "| Verdict | Dependence on 13a | Why it still holds (or does not) |", "|---|---|---|"]
+    L += [f"| {a} | {b} | {c} |" for a, b, c in dependence_rows(repo)]
+    L += ["", "The hurdle table (descriptive, no gate) uses the same cost figures; its break-even accuracies shift with a different cost and no verdict rests on it.", "",
+          "## Future work", "", FUTURE_WORK, ""]
+    return "\n".join(L)
 
 
 if __name__ == "__main__":

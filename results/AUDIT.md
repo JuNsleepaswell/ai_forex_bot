@@ -1063,7 +1063,7 @@ was charged on both legs. This doubled the commission and produced a false EURUS
 **Correct formula:** `rt_pts = spread_pts + comm_pts`. Commission is already per-RT; no factor of 2.
 
 **Corrected EURUSD all-in cost:**
-- Spread: ~0.1 pip (floating, demo account)
+- Spread: ~0.1 pip (floating; measured on a prop-firm evaluation account's server, likely simulated execution -- correction 2026-12-16)
 - Commission: $5/lot per RT = 5 points = 0.5 pip (tick_val=$1/pt, tick_sz=pt=0.00001)
 - All-in: **0.6 pip** — exactly at the 0.6 pip break-even, not 83% above it.
 
