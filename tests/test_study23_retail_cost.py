@@ -256,3 +256,74 @@ class TestCommissionBound:
         assert ev["parts"]["USDCAD"]["max_margin_pips"] == pytest.approx(0.75 - 3.0 / (10 / 1.4)) and ev["decision"]["c1"] == "INCOMPLETE"
         txt = s23.render({"symbols": syms}, comm, {}, {}, ev)
         assert "Logical bound" in txt and "commission bound" in txt
+
+
+# --- Bug #28: a timed-out order may fill late -------------------------------------------------------------------------------
+import order_state  # noqa: E402
+
+
+class LateFillBroker:
+    """order_send returns 10012 (timeout); the position only appears after `fill_after` polls of positions_get."""
+    TRADE_ACTION_DEAL, ORDER_TYPE_BUY, ORDER_TYPE_SELL, POSITION_TYPE_BUY = 1, 0, 1, 0
+    ORDER_TIME_GTC, ORDER_FILLING_IOC, TRADE_RETCODE_DONE, DEAL_ENTRY_IN = 0, 1, 10009, 0
+
+    def __init__(self, fill_after=3, fills=True):
+        self.polls, self.fill_after, self.fills, self.pos, self.sent = 0, fill_after, fills, [], []
+
+    def order_send(self, req):
+        self.sent.append(req)
+        if req.get("position"):
+            self.pos = [p for p in self.pos if p.ticket != req["position"]]
+            return NS(retcode=10009)
+        return NS(retcode=10012, comment="Request timeout", deal=0)
+
+    def positions_get(self, symbol=None, ticket=None):
+        self.polls += 1
+        if self.fills and self.polls >= self.fill_after and not self.pos and not any(r.get("position") for r in self.sent):
+            self.pos = [NS(ticket=777, magic=230_023, symbol="USDJPY", type=0)]
+        return [p for p in self.pos if ticket is None or p.ticket == ticket]
+
+    def history_deals_get(self, *a, **k):
+        return []
+
+
+class TestBug28LateFill:
+    def test_reconcile_finds_a_late_fill_and_never_says_failed(self):
+        b = LateFillBroker(fill_after=4)
+        rec = order_state.reconcile_order(b, "USDJPY", 230_023, set(), window_s=30, interval_s=1, sleep=lambda s: None,
+                                          clock=iter(range(0, 1000, 1)).__next__)
+        assert rec == {"state": "filled", "tickets": [777]}
+
+    def test_unobserved_order_is_possibly_filled_not_failed(self):
+        b = LateFillBroker(fills=False)
+        rec = order_state.reconcile_order(b, "USDJPY", 230_023, set(), window_s=5, interval_s=1, sleep=lambda s: None,
+                                          clock=iter(range(0, 1000, 1)).__next__)
+        assert rec["state"] == "unknown_possibly_filled" and rec["tickets"] == []
+
+    def test_known_positions_are_not_mistaken_for_the_new_one(self):
+        b = LateFillBroker(fills=False)
+        b.pos = [NS(ticket=5, magic=230_023, symbol="USDJPY", type=0)]
+        rec = order_state.reconcile_order(b, "USDJPY", 230_023, {5}, window_s=2, interval_s=1, sleep=lambda s: None,
+                                          clock=iter(range(0, 1000, 1)).__next__)
+        assert rec["state"] == "unknown_possibly_filled"
+
+    def test_probe_closes_the_late_fill_and_stops_without_retry(self, monkeypatch):
+        b = LateFillBroker(fill_after=2)
+        b.terminal_info = lambda: NS(trade_allowed=True)
+        b.symbol_info = lambda s: NS(volume_min=0.01, point=0.001)
+        b.symbol_select = lambda s, f: True
+        b.symbol_info_tick = lambda s: NS(ask=162.0, bid=161.99)
+        monkeypatch.setattr(s23, "require_guard", lambda m: None)
+        monkeypatch.setattr(s23.time, "sleep", lambda s: None)
+        monkeypatch.setattr(s23, "RECONCILE_WINDOW_S", 5.0)
+        monkeypatch.setattr(s23, "_recent_deals", lambda m: [])
+        out = s23.commission_probe(b, ("USDJPY",))
+        opens = [r for r in b.sent if not r.get("position")]
+        assert len(opens) == 1                                  # no retry of the timed-out open
+        assert out["USDJPY"]["stopped"] and out["USDJPY"]["trips"][0]["reconcile"] == "filled"
+        assert out["USDJPY"]["trips"][0]["late_fills_closed"] == [True]
+        assert b.pos == []                                      # the late fill was closed, nothing left untracked
+
+    def test_position_ticket_comes_from_the_orders_own_deal(self):
+        b = NS(history_deals_get=lambda ticket=None: [NS(position_id=4242)], positions_get=lambda symbol=None: [NS(ticket=1, magic=230_023, symbol="X")])
+        assert order_state.position_ticket_of(b, NS(deal=9), "X", 230_023, set()) == 4242

@@ -121,12 +121,21 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 sys.path.insert(0, SRC)
+import order_state  # noqa: E402
 EDGE_COST_MULTIPLE_MIN = 2.0       # report-only standard from the owner (gross edge >= 2-3x cost); not a gate
 AMENDMENTS: list = [       # dated, post-constants decisions ONLY (outside the frozen block)
     ("2026-12-16", "Note, not a rule change: because spread >= 0, all-in cost >= commission.  If a pair's measured commission alone is >= its gross edge, "
                    "C1 is decided as FAIL for that pair regardless of spread (a logical bound; the 10-day tick requirement is untouched and still governs every "
                    "pair that is not decided this way).  For an undecided pair the maximum possible margin (gross edge - commission) is reported and C1 stays INCOMPLETE; "
                    "no tick recorder was started."),
+    ("2026-12-16", "Owner decision after the probe, recorded as an amendment (not a rule change): C1 stays INCOMPLETE; USDJPY is FAIL by the commission bound; USDCAD is undecided "
+                   "but its maximum possible margin at zero spread is below the 2-3x standard (see the table), so no forward test is warranted.  The measured commission was "
+                   "$4.00 per lot per round trip ($2.00 per side) on all three symbols.  The demo quotes showed a zero spread at every probe open; that is a feed artefact "
+                   "and is NOT used as Fusion's spread."),
+    ("2026-12-16", "Probe incident (Bug #28): earlier probe attempts got retcode 10012 (request timeout) and I treated them as unplaced; they filled late, leaving 7 untracked "
+                   "0.01-lot positions (6 USDJPY, 1 USDCAD).  All 7 were closed on the demo; no positions or pending orders remain.  The probe now reconciles after any "
+                   "non-DONE result (src/order_state.py), closes anything that appeared, and stops without retry; the close position is chosen by the order's own deal / "
+                   "position id, not by 'first position with our magic'.  The commission numbers rest on deals grouped by position id (2 deals per trip), so they are unaffected."),
 ]
 CACHE = os.path.join(OUT_DIR, "cache")
 NY = ZoneInfo("America/New_York")
@@ -390,6 +399,31 @@ def measure_ticks(mt5, guard: dict, symbols=ALL_SYMBOLS) -> dict:
     return res
 
 
+RECONCILE_WINDOW_S = 60.0
+
+
+def _recent_deals(mt5):
+    """Deals of the last day, with server-clock bounds (Bug #22)."""
+    now = dt.datetime.now(dt.timezone.utc)
+    off = dt.timedelta(hours=server_offset_hours(now.date()))
+    return mt5.history_deals_get(now - dt.timedelta(days=1) + off, now + dt.timedelta(days=1) + off) or []
+
+
+def order_state_close(mt5, sym, ticket, vol) -> bool:
+    """Close one of OUR probe positions by ticket (demo guard re-checked)."""
+    require_guard(mt5)
+    pos = [p for p in (mt5.positions_get(ticket=ticket) or []) if p.magic == MAGIC]
+    if not pos:
+        return False
+    tk = mt5.symbol_info_tick(sym)
+    side_sell = pos[0].type == mt5.POSITION_TYPE_BUY
+    r = mt5.order_send({"action": mt5.TRADE_ACTION_DEAL, "symbol": sym, "volume": vol, "position": ticket,
+                        "type": mt5.ORDER_TYPE_SELL if side_sell else mt5.ORDER_TYPE_BUY, "price": tk.bid if side_sell else tk.ask,
+                        "deviation": 50, "magic": MAGIC, "comment": "study23_cost_probe_close", "type_time": mt5.ORDER_TIME_GTC,
+                        "type_filling": mt5.ORDER_FILLING_IOC})
+    return r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
+
+
 def commission_probe(mt5, symbols=ALL_SYMBOLS) -> dict:
     """N_ROUND_TRIPS minimum-lot market round trips per symbol.  Demo only: the guard is re-checked immediately before every order."""
     if not mt5.terminal_info().trade_allowed:
@@ -403,21 +437,26 @@ def commission_probe(mt5, symbols=ALL_SYMBOLS) -> dict:
         for _ in range(N_ROUND_TRIPS):
             require_guard(mt5)
             tk = mt5.symbol_info_tick(sym)
+            known = {p.ticket for p in (mt5.positions_get(symbol=sym) or []) if p.magic == MAGIC}
             r = mt5.order_send({"action": mt5.TRADE_ACTION_DEAL, "symbol": sym, "volume": vol, "type": mt5.ORDER_TYPE_BUY, "price": tk.ask,
                                 "deviation": 50, "magic": MAGIC, "comment": "study23_cost_probe", "type_time": mt5.ORDER_TIME_GTC,
                                 "type_filling": mt5.ORDER_FILLING_IOC})
             if r is None or r.retcode != mt5.TRADE_RETCODE_DONE:
-                trips.append({"ok": False, "stage": "open", "retcode": getattr(r, "retcode", None), "comment": getattr(r, "comment", None)})
+                # Bug #28: a timeout is not a failure; the order may fill late.  Reconcile, close anything that appeared, then stop (no retry).
+                rec = order_state.reconcile_order(mt5, sym, MAGIC, known, deals_fn=lambda: _recent_deals(mt5), window_s=RECONCILE_WINDOW_S)
+                closed = [order_state_close(mt5, sym, t, vol) for t in rec["tickets"]]
+                trips.append({"ok": False, "stage": "open", "retcode": getattr(r, "retcode", None), "comment": getattr(r, "comment", None),
+                              "reconcile": rec["state"], "late_fills_closed": closed})
                 out[sym] = {"trips": trips, "n_ok": sum(1 for t in trips if t.get("ok")), "commission_per_lot_median": None, "stopped": True}
-                print(f"[probe] {sym}: open failed (retcode {getattr(r, 'retcode', None)}); STOPPING, no retry", flush=True)
+                print(f"[probe] {sym}: open not DONE (retcode {getattr(r, 'retcode', None)}), reconcile={rec['state']}; STOPPING, no retry", flush=True)
                 return out                                  # an order that fails or times out ends the probe: never retried
             time.sleep(HOLD_SECONDS)
-            pos = [p for p in (mt5.positions_get(symbol=sym) or []) if p.magic == MAGIC]
-            if not pos:
+            ticket = order_state.position_ticket_of(mt5, r, sym, MAGIC, known)
+            if ticket is None:
                 trips.append({"ok": False, "stage": "no_position_found"})
                 out[sym] = {"trips": trips, "n_ok": 0, "commission_per_lot_median": None, "stopped": True}
                 return out
-            ticket, cr = pos[0].ticket, None
+            cr = None
             for _attempt in range(3):
                 tk2 = mt5.symbol_info_tick(sym)
                 cr = mt5.order_send({"action": mt5.TRADE_ACTION_DEAL, "symbol": sym, "volume": vol, "type": mt5.ORDER_TYPE_SELL, "position": ticket,
