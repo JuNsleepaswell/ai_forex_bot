@@ -69,6 +69,7 @@ DEFINITE_REJECTIONS = frozenset({10004,   # requote
                                  10015,   # invalid price
                                  10016,   # invalid stops
                                  10019})  # no money
+RETCODE_PARTIAL = 10010
 SUCCESS_RETCODES = frozenset({10009})   # done (10008 'placed' on a market order is unexpected, so it is looked up)
 
 
@@ -82,7 +83,36 @@ def is_ambiguous(result) -> bool:
     if result is None:
         return True
     rc = getattr(result, "retcode", None)
-    return rc not in DEFINITE_REJECTIONS and rc not in SUCCESS_RETCODES
+    return rc not in DEFINITE_REJECTIONS and rc not in SUCCESS_RETCODES and rc != RETCODE_PARTIAL   # 10010 is handled explicitly, not polled
 
 
 is_indeterminate = is_ambiguous   # earlier name
+
+
+def is_partial(result) -> bool:
+    return result is not None and getattr(result, "retcode", None) == RETCODE_PARTIAL
+
+
+def fill_from_deals(mt5, result, entry) -> dict | None:
+    """What a DONE / PARTIAL request actually executed, from deal history (never from the requested volume).
+
+    Returns {"position_id", "volume", "price" (volume-weighted), "commission", "deals": [...]} summed over the deals of the result's position
+    with the given entry type (mt5.DEAL_ENTRY_IN / DEAL_ENTRY_OUT), or None when the deals cannot be found."""
+    pid = None
+    if getattr(result, "deal", 0):
+        first = mt5.history_deals_get(ticket=result.deal) or []
+        pid = first[0].position_id if first else None
+    if pid is None and getattr(result, "order", 0):
+        pid = result.order
+    if not pid:
+        return None
+    deals = [d for d in (mt5.history_deals_get(position=pid) or []) if d.entry == entry and d.volume > 0]
+    if not deals:
+        return None
+    vol = float(sum(d.volume for d in deals))
+    return {"position_id": pid, "volume": vol, "price": float(sum(d.price * d.volume for d in deals) / vol),
+            "commission": float(sum(d.commission for d in deals)), "deals": deals}
+
+
+def shortfall_message(symbol, requested, filled) -> str:
+    return f"[{symbol}] PARTIAL FILL (10010): requested {requested}, filled {filled}, shortfall {round(requested - filled, 8)}; remainder NOT resubmitted"

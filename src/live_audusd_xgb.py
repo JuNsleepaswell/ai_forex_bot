@@ -472,8 +472,14 @@ def close_position(mt5, position) -> bool:
         "type_time": mt5.ORDER_TIME_GTC,
         "type_filling": _resolve_filling(mt5),
     }
+    vol_before = position.volume
     result = mt5.order_send(req)
     ok = result is not None and result.retcode == mt5.TRADE_RETCODE_DONE
+    if order_state.is_partial(result):
+        fill = order_state.fill_from_deals(mt5, result, mt5.DEAL_ENTRY_OUT)
+        done = fill["volume"] if fill else 0.0
+        print(order_state.shortfall_message(SYMBOL, vol_before, done) + f"  ticket={position.ticket}: the remainder stays open")
+        return False                                   # not closed: the caller re-reads the broker's position, never resubmits here
     if not ok and order_state.is_ambiguous(result):
         # Bug #28: an ambiguous result (None, 10012 timeout, 10031, unrecognised) may still execute.  Look before calling it failed.
         rec = order_state.reconcile_close(mt5, SYMBOL, position.ticket, window_s=RECONCILE_WINDOW_S)
@@ -520,13 +526,23 @@ def open_position(mt5, direction: int, sl_price: float, lot_size: float) -> bool
     result = mt5.order_send(req)
     ok = result is not None and result.retcode == mt5.TRADE_RETCODE_DONE
     sl_pips = abs(price - sl_price) / PIP
+    if order_state.is_partial(result):
+        # 10010: the filled part is a real position (it carries the SL sent with the order).  Its size comes from deal history; the
+        # shortfall is logged and the remainder is NOT resubmitted.
+        fill = order_state.fill_from_deals(mt5, result, mt5.DEAL_ENTRY_IN)
+        if fill is None:
+            global ORDER_STATE_UNKNOWN
+            ORDER_STATE_UNKNOWN = True
+            print("[OPEN] PARTIAL fill (10010) but deals not found in history: ORDER STATE UNKNOWN, no further entries until restart")
+            return False
+        print(order_state.shortfall_message(SYMBOL, lot_size, fill["volume"]) + f"  position={fill['position_id']} price={fill['price']:.5f}")
+        return True
     if not ok and order_state.is_ambiguous(result):
         # Bug #28: an ambiguous result may still fill.  Poll positions / deals by magic before treating the order as failed.
         rec = order_state.reconcile_order(mt5, SYMBOL, MAGIC, known, deals_fn=lambda: _recent_deals(mt5), window_s=RECONCILE_WINDOW_S)
         if rec["state"] == "filled":
             print(f"[OPEN] order filled although the request returned {getattr(result, 'retcode', None)}; position(s) {rec['tickets']} (Bug #28)")
             return True
-        global ORDER_STATE_UNKNOWN
         ORDER_STATE_UNKNOWN = True
         print("[OPEN] ORDER STATE UNKNOWN (possibly filled): no further entries until restart; check the account")
     if ok:
@@ -861,8 +877,8 @@ def run(
             if can_exit and signal != pos_dir:
                 print(f"[EXEC] Close {'BUY' if pos.type==0 else 'SELL'}  "
                       f"held={bars_held}h  min_hold={MIN_HOLD_HOURS}h")
-                close_position(mt5, pos)
-                pos = None
+                closed = close_position(mt5, pos)
+                pos = None if closed else get_current_position(mt5)   # a partial / failed close leaves a position: never open on top of it
                 time.sleep(1)  # brief pause before re-entering on same bar
 
         if pos is None and signal != 0 and can_enter and not ORDER_STATE_UNKNOWN:
