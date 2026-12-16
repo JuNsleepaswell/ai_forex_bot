@@ -13,6 +13,7 @@ and rewritten from code by this script.
   * study17: one-line Study 17 status from results/study17/results.json.
   * study18: one-line Study 18 status from results/study18/results.json.
   * hurdle : one-line hurdle-table summary from results/hurdle_table/hurdle_table.csv (descriptive only).
+  * study19: one-line Study 19 feasibility verdict from results/study19/feasibility.json (no gates).
   * dji30  : one-line DJI30 status from exp2b_pair_breakeven.csv + results/dji30_robustness/results.json.
 
 Usage:  python src/readme_counts.py --write   # rewrite markers
@@ -56,6 +57,17 @@ def _carry_demean(repo: str) -> dict:
             "dm_filters": f"vol {v[0]}, momentum {v[1]}, risk-off {v[2]}"}
 
 
+def study19_status(repo: str) -> str:
+    p = os.path.join(repo, "results", "study19", "feasibility.json")
+    if not os.path.exists(p):
+        return "Study 19 (`results/study19/NOTE.md`): not yet run"
+    import json
+    f = json.load(open(p, encoding="utf-8"))
+    return (f"Study 19 (`results/study19/NOTE.md`): {f['verdict']} as a trading study -- at most {f['max_clean_generous']:.0f} clean (post-cutoff) central-bank "
+            f"release events across all eight banks vs {f['n_needed_min_pooled']:.0f}-{f['n_needed_max_pooled']:.0f} needed (pooled, 1h/4h/24h); "
+            f"{f['cells_testable']} of {f['cells']} cells testable")
+
+
 def values() -> dict:
     g = count_gates()
     sys.path.insert(0, os.path.join(REPO, "src"))
@@ -68,7 +80,7 @@ def values() -> dict:
     return {"tests": str(count_tests()), "gates": str(g), "fp": f"{g / 20:.1f}",
             "dji30": dji30_status(REPO), "h1": h1_verdict(REPO), "study14": study14_status(REPO), "study15": study15_status(REPO),
             "study17": study17_status(REPO),
-            "study18": study18_status(REPO), "hurdle": hurdle_status(REPO), **_carry_demean(REPO)}
+            "study18": study18_status(REPO), "hurdle": hurdle_status(REPO), "study19": study19_status(REPO), **_carry_demean(REPO)}
 
 
 def render(text: str, vals: dict) -> str:

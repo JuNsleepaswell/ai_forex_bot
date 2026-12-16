@@ -18,6 +18,8 @@ Before any methodology, here is what the research found.
 
 > **Hurdle table (descriptive only; no gates, nothing registered):** <!--gen:hurdle-->Hurdle table (descriptive only, `results/hurdle_table/FINDINGS.md`): H4 break-even accuracy 0.521-0.851 across the seven instruments; 9 of 21 instrument-horizon cells have enough non-overlapping trades to detect their own break-even accuracy (80% power, 5%); 0 are unreachable<!--/gen-->
 
+> **Study 19 (LLM reading of central-bank text, Step 0 feasibility; no gates, not registered):** <!--gen:study19-->Study 19 (`results/study19/NOTE.md`): NOT TESTABLE as a trading study -- at most 289 clean (post-cutoff) central-bank release events across all eight banks vs 15166-34101 needed (pooled, 1h/4h/24h); 0 of 60 cells testable<!--/gen-->
+
 Walk-forward XGBoost on 15 currency pairs, 30 random seeds per window, 24-bar purge gaps between training and test. The signal is real: gross edge confirmed out-of-sample across the fleet.
 
 Break-even is **0.6 pip round-trip**. A retail raw-spread ECN account costs 0.8–0.9 pips — above the threshold. CME Euro FX futures (6E), the best available retail alternative, price at **0.62 pips** at the cheapest realistic commission (AMP Futures, $1.50 RT). The gap between break-even and the best retail futures execution is 3.3%. The edge exists and is not reachable.

@@ -1,0 +1,11 @@
+{
+ "verdict": "NOT TESTABLE",
+ "max_clean_generous": 289.4,
+ "n_needed_min_pooled": 15166.350312732791,
+ "n_needed_max_pooled": 34100.75672119263,
+ "best_cell_n_needed": 1168.1386842753325,
+ "cells_testable": 0,
+ "cells": 60,
+ "decisions_h1": 544.2958904109589,
+ "decisions_d1": 1127.832876712329
+}
