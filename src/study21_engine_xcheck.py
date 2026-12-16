@@ -317,7 +317,19 @@ def render(r: dict) -> str:
             seen.setdefault(m["class"], []).append(m)
         for c, ms in seen.items():
             L.append(f"- {s} / {c}: " + "; ".join(f"{m['side']} {m['pattern']} {int(m['direction']):+d} signal {m['signal_time']} [{m['cause']}]" for m in ms[:5]))
-    L += ["", "## Spread handling (reported, not a gate)", "", "| Instrument | median (fill pips - bar pips) | p90 | EA median entry spread (pips) | pattern-label disagreements among matches |", "|---|---|---|---|---|"]
+    L += ["", "## Data-coverage note (not a bug)", "",
+          "Some bars exist in the tester's tick history but are absent from the stored H1 file in `data/study17_demo` (the Study 17 data). Python's consecutive-bar rule "
+          "then correctly drops the trades that need them, while the EA, whose bars are built from ticks, takes them. This is a difference in the data each engine saw, not "
+          "a defect in either rule implementation. Affected signal dates (unmatched trades whose cause is `stored_bar_gap`):", ""]
+    for s, v in r["per"].items():
+        days = sorted({m["signal_time"][:10] for m in v["mismatches"] if m["cause"] == "stored_bar_gap"})
+        L.append(f"- {s}: {len(days)} days, {v['mismatch_causes']['stored_bar_gap']} trades: " + (", ".join(days) or "none"))
+    L += ["", "## Bug #27 (logged in the README; Study 17 code unchanged and not re-run)", "",
+          "Pin-bar wicks that equal exactly 2/3 of the range (for example 60 of 90 points) are decided by floating-point rounding in `lower >= (2/3) * range`. The correct answer "
+          "at an exact tie is that the bar qualifies; each engine gets some of those ties wrong, on different bars. Unmatched trades with cause `pin_exact_two_thirds_tie`: " +
+          "; ".join(f"{s} {v['mismatch_causes']['pin_exact_two_thirds_tie']} of {v['n_py']}" for s, v in r["per"].items()) +
+          ". The errors go in both directions (Python-only and EA-only trades) and no sign dominates. Study 17's verdict is unaffected because it failed on gross Sharpe.", "",
+          "## Spread handling (reported, not a gate)", "", "| Instrument | median (fill pips - bar pips) | p90 | EA median entry spread (pips) | pattern-label disagreements among matches |", "|---|---|---|---|---|"]
     for s, v in r["per"].items():
         L.append(f"| {s} | {_f(v['spread_handling_median_pips'])} | {_f(v['spread_handling_p90_pips'])} | {_f(v['ea_median_spread_entry_pips'])} | {v['pattern_label_disagreements']} |")
     L += ["", "Fill-based pips include the spread (long fills at the ask, exits at the bid), so they sit below bar-based pips by about the spread; that is a cost, not a "

@@ -31,6 +31,17 @@ Examples (first 5 per instrument and class):
 - USDJPY / pattern_definition: python_only engulfing -1 signal 2025-07-03 13:00:00 [stored_bar_gap]; python_only inside_bar -1 signal 2025-05-26 17:00:00 [bars_differ_or_other]; ea_only inside_bar -1 signal 2025-05-26 19:00:00 [bars_differ_or_other]
 - USDJPY / consecutive_gap: ea_only engulfing +1 signal 2021-06-16 12:00:00 [stored_bar_gap]; ea_only engulfing +1 signal 2021-06-18 19:00:00 [stored_bar_gap]; ea_only engulfing +1 signal 2024-07-02 12:00:00 [stored_bar_gap]; ea_only pin_bar +1 signal 2025-01-07 04:00:00 [stored_bar_gap]; ea_only engulfing -1 signal 2025-07-03 12:00:00 [stored_bar_gap]
 
+## Data-coverage note (not a bug)
+
+Some bars exist in the tester's tick history but are absent from the stored H1 file in `data/study17_demo` (the Study 17 data). Python's consecutive-bar rule then correctly drops the trades that need them, while the EA, whose bars are built from ticks, takes them. This is a difference in the data each engine saw, not a defect in either rule implementation. Affected signal dates (unmatched trades whose cause is `stored_bar_gap`):
+
+- EURUSD: 2 days, 4 trades: 2024-07-02, 2026-02-26
+- USDJPY: 7 days, 10 trades: 2021-06-16, 2021-06-18, 2024-07-02, 2025-01-07, 2025-07-03, 2025-10-23, 2026-02-26
+
+## Bug #27 (logged in the README; Study 17 code unchanged and not re-run)
+
+Pin-bar wicks that equal exactly 2/3 of the range (for example 60 of 90 points) are decided by floating-point rounding in `lower >= (2/3) * range`. The correct answer at an exact tie is that the bar qualifies; each engine gets some of those ties wrong, on different bars. Unmatched trades with cause `pin_exact_two_thirds_tie`: EURUSD 7 of 9182; USDJPY 0 of 9469. The errors go in both directions (Python-only and EA-only trades) and no sign dominates. Study 17's verdict is unaffected because it failed on gross Sharpe.
+
 ## Spread handling (reported, not a gate)
 
 | Instrument | median (fill pips - bar pips) | p90 | EA median entry spread (pips) | pattern-label disagreements among matches |
