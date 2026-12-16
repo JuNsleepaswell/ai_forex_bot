@@ -8,7 +8,9 @@
  },
  "parts": {},
  "notes": [
-  "fewer than 10 trading days (or no ticks) for: USDJPY, USDCAD, EURUSD"
+  "fewer than 10 trading days (or no ticks) for: USDJPY, USDCAD, EURUSD",
+  "USDJPY: commission unmeasured (0 of 3 round trips)",
+  "USDCAD: commission unmeasured (0 of 3 round trips)"
  ],
  "recost": null
 }

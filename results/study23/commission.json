@@ -1,0 +1,26 @@
+{
+ "USDJPY": {
+  "trips": [
+   {
+    "ok": false,
+    "stage": "open",
+    "retcode": 10012,
+    "comment": "Request timeout"
+   },
+   {
+    "ok": false,
+    "stage": "open",
+    "retcode": 10012,
+    "comment": "Request timeout"
+   },
+   {
+    "ok": false,
+    "stage": "open",
+    "retcode": 10012,
+    "comment": "Request timeout"
+   }
+  ],
+  "n_ok": 0,
+  "commission_per_lot_median": null
+ }
+}

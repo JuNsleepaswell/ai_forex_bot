@@ -195,7 +195,8 @@ class TestEvaluate:
         st = {p: {"hour_weights": [1.0 if h == 8 else 0.0 for h in range(24)]} for p in s23.GATED_PAIRS}
         comm = {p: {"n_ok": 3, "commission_per_lot_median": 6.0} for p in s23.GATED_PAIRS}
         bad = {p: {"reproduced": False} for p in s23.GATED_PAIRS}
-        assert s23.evaluate({"symbols": self.syms(12)}, comm, st, bad)["decision"]["c1"] == "INCOMPLETE"
+        low = {p: {"n_ok": 3, "commission_per_lot_median": 1.0} for p in s23.GATED_PAIRS}      # below both edges: the bound does not decide
+        assert s23.evaluate({"symbols": self.syms(12)}, low, st, bad)["decision"]["c1"] == "INCOMPLETE"
         good = {p: {"reproduced": True} for p in s23.GATED_PAIRS}
         ev = s23.evaluate({"symbols": self.syms(12)}, comm, st, good)
         # spread 3 points = 0.3 pip; commission $6/lot: USDJPY 6/(1000/150)=0.9 pip, USDCAD 6/(10/1.4)=0.84 pip
@@ -230,3 +231,28 @@ class TestReport:
         assert "C1" in txt and "Fusion Markets demo account" in txt and "MetaQuotes-Demo bar data" in txt and "Demo pricing may differ from live" in txt
         assert "login" not in txt.lower().replace("the login number is not recorded", "")
         assert s23.readme_status(REPO).startswith("Study 23")
+
+
+class TestCommissionBound:
+    def test_commission_at_or_above_edge_fails_the_pair_without_any_spread(self):
+        d = s23.decide({}, commission={"USDJPY": 0.533, "USDCAD": 0.6})
+        assert d["per_pair"]["USDJPY"]["decided_by"] == "commission bound" and not d["per_pair"]["USDJPY"]["pass"]
+        assert d["c1"] == "INCOMPLETE" and d["per_pair"]["USDCAD"] is None        # 0.6 < 0.75: still undecided, never assumed
+
+    def test_both_bounded_is_a_closing_fail(self):
+        assert s23.decide({}, commission={"USDJPY": 0.9, "USDCAD": 0.8})["c1"] == "FAIL"
+
+    def test_bound_does_not_override_a_measured_all_in_cost(self):
+        d = s23.decide({"USDJPY": 0.4, "USDCAD": 0.5}, commission={"USDJPY": 0.1, "USDCAD": 0.1})
+        assert d["c1"] == "PASS" and d["per_pair"]["USDJPY"]["decided_by"] == "all-in cost"
+
+    def test_evaluate_reports_max_margin_without_ticks(self):
+        full = {"n_ticks": 0, "first_utc": "NaT", "last_utc": "NaT", "d1_bars_in_window": 0, "session_weighted_median_points": None,
+                "overall_median_points": None, "p90_points": None, "swap_long": 0.0, "swap_short": 0.0, "swap_mode": 1}
+        syms = {p: {**full, "trading_days": 0, "rate_mid": 150.0 if p == "USDJPY" else 1.4} for p in s23.ALL_SYMBOLS}
+        comm = {"USDJPY": {"n_ok": 3, "commission_per_lot_median": 6.0, "trips": []}, "USDCAD": {"n_ok": 3, "commission_per_lot_median": 3.0, "trips": []}}
+        ev = s23.evaluate({"symbols": syms}, comm, {}, {})
+        assert ev["parts"]["USDJPY"]["commission_pips"] == pytest.approx(0.9) and ev["decision"]["per_pair"]["USDJPY"]["decided_by"] == "commission bound"
+        assert ev["parts"]["USDCAD"]["max_margin_pips"] == pytest.approx(0.75 - 3.0 / (10 / 1.4)) and ev["decision"]["c1"] == "INCOMPLETE"
+        txt = s23.render({"symbols": syms}, comm, {}, {}, ev)
+        assert "Logical bound" in txt and "commission bound" in txt

@@ -121,7 +121,13 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 sys.path.insert(0, SRC)
-AMENDMENTS: list = []       # dated, post-constants decisions ONLY (outside the frozen block)
+EDGE_COST_MULTIPLE_MIN = 2.0       # report-only standard from the owner (gross edge >= 2-3x cost); not a gate
+AMENDMENTS: list = [       # dated, post-constants decisions ONLY (outside the frozen block)
+    ("2026-12-16", "Note, not a rule change: because spread >= 0, all-in cost >= commission.  If a pair's measured commission alone is >= its gross edge, "
+                   "C1 is decided as FAIL for that pair regardless of spread (a logical bound; the 10-day tick requirement is untouched and still governs every "
+                   "pair that is not decided this way).  For an undecided pair the maximum possible margin (gross edge - commission) is reported and C1 stays INCOMPLETE; "
+                   "no tick recorder was started."),
+]
 CACHE = os.path.join(OUT_DIR, "cache")
 NY = ZoneInfo("America/New_York")
 SERVER_SWITCH = dt.date(2022, 6, 30)     # Study 22 clock rule for the MetaQuotes-Demo bars (Eastern+7 before, EU-DST UTC+2/+3 after)
@@ -230,13 +236,22 @@ def commission_pips(comm_per_lot_usd: float, sym: str, rate: float) -> float:
     return comm_per_lot_usd / pip_value_usd_per_lot(sym, rate)
 
 
-def decide(all_in: dict, edge: dict = None) -> dict:
-    """C1: PASS if all-in cost < gross edge on at least one gated pair; FAIL if both fail; INCOMPLETE if a gated pair is unmeasured (None)."""
+def decide(all_in: dict, edge: dict = None, commission: dict = None) -> dict:
+    """C1: PASS if all-in cost < gross edge on at least one gated pair; FAIL if both fail; INCOMPLETE if a gated pair is undecided.
+    Logical bound (spread >= 0 so all-in cost >= commission): a pair whose measured commission alone is >= its gross edge FAILS regardless of
+    spread, even with no tick history.  A pair with a measured commission below the edge but no spread stays undecided; its maximum possible
+    margin is edge - commission."""
     edge = GROSS_EDGE_PIPS if edge is None else edge
+    commission = commission or {}
     per = {}
     for p in GATED_PAIRS:
-        c = all_in.get(p)
-        per[p] = None if c is None else {"all_in": c, "edge": edge[p], "margin": edge[p] - c, "pass": bool(c < edge[p])}
+        c, cp = all_in.get(p), commission.get(p)
+        if c is not None:
+            per[p] = {"all_in": c, "edge": edge[p], "margin": edge[p] - c, "pass": bool(c < edge[p]), "decided_by": "all-in cost", "commission_pips": cp}
+        elif cp is not None and cp >= edge[p]:
+            per[p] = {"all_in": None, "edge": edge[p], "margin": None, "pass": False, "decided_by": "commission bound", "commission_pips": cp}
+        else:
+            per[p] = None
     if any(v is None for v in per.values()):
         return {"c1": "INCOMPLETE", "per_pair": per}
     return {"c1": "PASS" if any(v["pass"] for v in per.values()) else "FAIL", "per_pair": per}
@@ -375,12 +390,12 @@ def measure_ticks(mt5, guard: dict, symbols=ALL_SYMBOLS) -> dict:
     return res
 
 
-def commission_probe(mt5) -> dict:
+def commission_probe(mt5, symbols=ALL_SYMBOLS) -> dict:
     """N_ROUND_TRIPS minimum-lot market round trips per symbol.  Demo only: the guard is re-checked immediately before every order."""
     if not mt5.terminal_info().trade_allowed:
         raise RuntimeError("TERMINAL: algorithmic trading is disabled (switch on the 'Algo Trading' button in MT5); no order was placed")
     out = {}
-    for sym in ALL_SYMBOLS:
+    for sym in symbols:
         info = mt5.symbol_info(sym)
         mt5.symbol_select(sym, True)
         vol = float(info.volume_min)
@@ -413,6 +428,7 @@ def commission_probe(mt5) -> dict:
             time.sleep(2)
             deals = [d for d in (mt5.history_deals_get(position=ticket) or []) if d.position_id == ticket and d.symbol == sym and d.volume > 0]
             comm = sum(abs(d.commission) for d in deals)         # Bug #23: only the deals of OUR position id
+            print(f'[probe] {sym}: round trip done, {len(deals)} deals', flush=True)
             trips.append({"ok": len(deals) >= 2, "deals": len(deals), "volume": vol, "commission_account_ccy": float(comm),
                           "fee_account_ccy": float(sum(abs(d.fee) for d in deals)), "per_lot": float(comm / vol),
                           "entries": sorted(int(d.entry) for d in deals), "spread_paid_points": float((tk.ask - tk.bid) / info.point)})
@@ -430,30 +446,33 @@ def load_json(name: str) -> dict:
 
 def evaluate(meas: dict, comm: dict, tr_stats: dict, repro: dict) -> dict:
     """Pure function of the committed measurement files."""
-    notes, all_in, parts = [], {}, {}
+    notes, all_in, parts, cpips = [], {}, {}, {}
     syms = meas.get("symbols", {})
     short = [s for s in ALL_SYMBOLS if s not in syms or syms[s]["trading_days"] < MIN_TRADING_DAYS]
     if short:
         notes.append(f"fewer than {MIN_TRADING_DAYS} trading days (or no ticks) for: {', '.join(short)}")
     for p in GATED_PAIRS:
         c = comm.get(p, {})
+        all_in[p] = None
+        measured = c.get("n_ok", 0) >= MIN_SUCCESSFUL_ROUND_TRIPS and p in syms
+        if not measured:
+            notes.append(f"{p}: commission unmeasured ({c.get('n_ok', 0)} of {MIN_SUCCESSFUL_ROUND_TRIPS} round trips)")
+        else:
+            cp = commission_pips(c["commission_per_lot_median"], p, syms[p]["rate_mid"])
+            cpips[p] = cp
+            parts[p] = {"commission_pips": cp, "spread_pips": None, "max_margin_pips": GROSS_EDGE_PIPS[p] - cp,
+                        "edge_over_commission": (GROSS_EDGE_PIPS[p] / cp) if cp > 0 else None}
         if p in short or p not in tr_stats:
-            all_in[p] = None
             continue
         hist = pd.read_csv(os.path.join(REPO, OUT_DIR, f"spread_hist_{p}.csv"))
         wq = weighted_quantile_points(hist, np.array(tr_stats[p]["hour_weights"]))
         spread = None if wq["points"] is None else wq["points"] / PIP_POINTS
         if not repro.get(p, {}).get("reproduced"):
             notes.append(f"{p}: the regenerated Study 18 trade list does not reproduce the published trade count / gross edge")
-            all_in[p] = None
-        elif c.get("n_ok", 0) < MIN_SUCCESSFUL_ROUND_TRIPS or spread is None:
-            notes.append(f"{p}: commission unmeasured ({c.get('n_ok', 0)} of {MIN_SUCCESSFUL_ROUND_TRIPS} round trips) or no spread")
-            all_in[p] = None
-        else:
-            cp = commission_pips(c["commission_per_lot_median"], p, syms[p]["rate_mid"])
-            all_in[p] = spread + cp
-            parts[p] = {"spread_pips": spread, "commission_pips": cp, "uncovered_weight": wq["uncovered_weight"]}
-    return {"decision": decide(all_in), "parts": parts, "notes": notes}
+        elif measured and spread is not None:
+            all_in[p] = spread + cpips[p]
+            parts[p].update({"spread_pips": spread, "uncovered_weight": wq["uncovered_weight"]})
+    return {"decision": decide(all_in, commission=cpips), "parts": parts, "notes": notes}
 
 
 def _pips(points) -> str:
@@ -475,13 +494,25 @@ def render(meas: dict, comm: dict, tr_stats: dict, repro: dict, ev: dict, recost
         L += ["**C1 INCOMPLETE -- neither a pass nor a fail.** " + "; ".join(ev["notes"])]
     L += ["", "| Pair | gross edge (Study 18 XGBoost, pips/trade) | spread at signal hours (pips) | commission (pips) | all-in cost (pips) | margin (pips) | below edge? | Study 13a assumed cost (pips) |",
           "|---|---|---|---|---|---|---|---|"]
+    fmt = lambda x, f="{:.3f}": "n/a" if x is None else f.format(x)  # noqa: E731
     for p in GATED_PAIRS:
-        v, pt = d["per_pair"][p], ev["parts"].get(p)
-        if v is None or pt is None:
-            L.append(f"| {p} | {GROSS_EDGE_PIPS[p]:+.3f} | n/a | n/a | n/a | n/a | n/a | {STUDY13A_COST_PIPS[p]:.3f} |")
+        v, pt = d["per_pair"][p], ev["parts"].get(p) or {}
+        status = "n/a (undecided)" if v is None else ("YES" if v["pass"] else "NO" + (" (commission bound)" if v["decided_by"] == "commission bound" else ""))
+        L.append(f"| {p} | {GROSS_EDGE_PIPS[p]:+.3f} | {fmt(pt.get('spread_pips'))} | {fmt(pt.get('commission_pips'))} | {fmt(None if v is None else v['all_in'])} | "
+                 f"{fmt(None if v is None else v['margin'], '{:+.3f}')} | {status} | {STUDY13A_COST_PIPS[p]:.3f} |")
+    L += ["", "## Logical bound from the commission alone", "",
+          "Spread >= 0, so all-in cost >= commission. A pair whose measured commission alone is at or above its gross edge FAILS regardless of spread (a logical bound, not an "
+          "amendment of the 10-day requirement). A pair with a measured commission below the edge stays undecided without a spread; its maximum possible margin is gross edge - commission, "
+          f"reached only at zero spread. Standard used for the last column: gross edge >= {EDGE_COST_MULTIPLE_MIN:g}x cost.", "",
+          "| Pair | gross edge | commission (pips) | max possible margin = edge - commission | edge / commission | meets 2x even at zero spread? | decided by |", "|---|---|---|---|---|---|---|"]
+    for p in GATED_PAIRS:
+        pt, v = ev["parts"].get(p), d["per_pair"][p]
+        if pt:
+            ratio = pt["edge_over_commission"]
+            L.append(f"| {p} | {GROSS_EDGE_PIPS[p]:+.3f} | {pt['commission_pips']:.3f} | {pt['max_margin_pips']:+.3f} | {fmt(ratio, '{:.2f}x')} | "
+                     f"{'YES' if ratio is not None and ratio >= EDGE_COST_MULTIPLE_MIN else 'NO'} | {'commission bound' if v and v['decided_by'] == 'commission bound' else ('all-in cost' if v else 'undecided: no spread measured')} |")
         else:
-            L.append(f"| {p} | {v['edge']:+.3f} | {pt['spread_pips']:.3f} | {pt['commission_pips']:.3f} | {v['all_in']:.3f} | {v['margin']:+.3f} | "
-                     f"{'YES' if v['pass'] else 'NO'} | {STUDY13A_COST_PIPS[p]:.3f} |")
+            L.append(f"| {p} | {GROSS_EDGE_PIPS[p]:+.3f} | n/a (commission not measured) | n/a | n/a | n/a | undecided |")
     if recost:
         L += ["", "## Implied net Sharpe (C1 passed; Study 18 sizing and financing, cost replaced by the measured all-in cost)", "",
               "| Pair | net Sharpe (median of 5 seeds) | per seed |", "|---|---|---|"]
@@ -518,6 +549,10 @@ def render(meas: dict, comm: dict, tr_stats: dict, repro: dict, ev: dict, recost
             per_trip = ", ".join("{:.2f}".format(t["per_lot"]) for t in ok)
             spr = ", ".join("{:.0f}".format(t["spread_paid_points"]) for t in ok)
             L.append(f"| {s} | {c['n_ok']}/{len(c['trips'])} | {'n/a' if med is None else '{:.2f}'.format(med)} | {per_trip} | {spr} |")
+    for s_, c_ in comm.items():
+        bad = [f"{t.get('stage')} retcode {t.get('retcode')} ({t.get('comment')})" for t in c_["trips"] if not t.get("ok")]
+        if bad:
+            L.append(f"\nFailed round trips for {s_}: " + "; ".join(bad) + ".")
     L += ["", "## Measurement 5: swap (reference) and rollover crossings in the Study 18 baseline", "",
           "| Symbol | swap long | swap short | swap mode | Study 18 trades crossing 17:00 New York |", "|---|---|---|---|---|"]
     for s in ALL_SYMBOLS:
@@ -543,7 +578,8 @@ def readme_status(repo: str) -> str:
     if not os.path.exists(p):
         return "Study 23 (retail broker cost re-check, `results/study23/FINDINGS.md`): not run yet"
     r = json.load(open(p, encoding="utf-8"))
-    cells = [f"{k} all-in {v['all_in']:.2f} vs edge {v['edge']:.2f} pips" for k, v in r["decision"]["per_pair"].items() if v]
+    cells = [(f"{k} all-in {v['all_in']:.2f} vs edge {v['edge']:.2f} pips" if v["all_in"] is not None else f"{k} commission {v['commission_pips']:.2f} >= edge {v['edge']:.2f} pips")
+             for k, v in r["decision"]["per_pair"].items() if v]
     return f"Study 23 (retail broker cost re-check, `results/study23/FINDINGS.md`): C1 {r['decision']['c1']}" + (f" ({'; '.join(cells)})" if cells else "")
 
 
@@ -578,7 +614,8 @@ def main() -> None:
         mt5 = _mt5()
         try:
             require_guard(mt5)
-            c = commission_probe(mt5)
+            syms = tuple(a for a in sys.argv[2:] if a in ALL_SYMBOLS) or ALL_SYMBOLS
+            c = {**load_json("commission.json"), **commission_probe(mt5, syms)}
             save("commission.json", c)
             print({s: (v["n_ok"], v["commission_per_lot_median"]) for s, v in c.items()})
         finally:
