@@ -18,6 +18,7 @@ and rewritten from code by this script.
   * study21: one-line Study 21 status from results/study21/results.json (engine cross-check; gates X1-X3).
   * study22: one-line Study 22 status from results/study22/results.json (intraday momentum; gates S1-S5).
   * study23: one-line Study 23 status from results/study23/results.json (retail broker cost re-check; gate C1).
+  * study24: one-line Study 24 status from results/study24/results.json (turn-of-the-month effect in US500; gates T1-T5).
   * dji30  : one-line DJI30 status from exp2b_pair_breakeven.csv + results/dji30_robustness/results.json.
 
 Usage:  python src/readme_counts.py --write   # rewrite markers
@@ -84,11 +85,12 @@ def values() -> dict:
     from study21_engine_xcheck import readme_status as study21_status
     from study22_intraday_mom import readme_status as study22_status
     from study23_retail_cost import readme_status as study23_status
+    from study24_turn_of_month import readme_status as study24_status
     from study20_exec_audit import readme_status as study20_status, dependence_summary as dep13a_summary
     return {"tests": str(count_tests()), "gates": str(g), "fp": f"{g / 20:.1f}",
             "dji30": dji30_status(REPO), "h1": h1_verdict(REPO), "study14": study14_status(REPO), "study15": study15_status(REPO),
             "study17": study17_status(REPO),
-            "study18": study18_status(REPO), "hurdle": hurdle_status(REPO), "study19": study19_status(REPO), "study20": study20_status(REPO), "study21": study21_status(REPO), "study22": study22_status(REPO), "study23": study23_status(REPO), "dep13a": dep13a_summary(REPO), **_carry_demean(REPO)}
+            "study18": study18_status(REPO), "hurdle": hurdle_status(REPO), "study19": study19_status(REPO), "study20": study20_status(REPO), "study21": study21_status(REPO), "study22": study22_status(REPO), "study23": study23_status(REPO), "study24": study24_status(REPO), "dep13a": dep13a_summary(REPO), **_carry_demean(REPO)}
 
 
 def render(text: str, vals: dict) -> str:
