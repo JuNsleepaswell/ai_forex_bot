@@ -784,7 +784,7 @@ def _order_row(intent: dict, st: InstState, q: dict, **kw) -> dict:
 
 def _finish_fill(ctx: Ctx, st: InstState, intent: dict, q: dict, side: int,
                  deal, send_time: datetime, result_time: datetime,
-                 order_ticket: int, retcode, retcode_comment: str) -> dict:
+                 order_ticket: int, retcode, retcode_comment: str, status: str = "FILLED") -> dict:
     fill_price = float(deal.price)
     fill_time = broker_to_utc(getattr(deal, "time_msc", deal.time * 1000) / 1000.0,
                               ctx.offset_hours)
@@ -792,7 +792,7 @@ def _finish_fill(ctx: Ctx, st: InstState, intent: dict, q: dict, side: int,
     slip_mid = slippage(side, fill_price, q["mid"])
     slip_quote = slippage(side, fill_price, quote_ref)
     row = _order_row(
-        intent, st, q, status="FILLED", send_time_utc=_iso(send_time),
+        intent, st, q, status=status, send_time_utc=_iso(send_time),
         result_time_utc=_iso(result_time), retcode=retcode,
         retcode_comment=retcode_comment, order_ticket=order_ticket,
         deal_ticket=deal.ticket, position_id=deal.position_id,
@@ -824,7 +824,7 @@ def send_market(ctx: Ctx, st: InstState, uid: str, arm: str, role: str, side: in
     send_time = _now()
     res = _order_send(mt5, req)
     result_time = _now()
-    if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
+    if res is None or res.retcode not in (mt5.TRADE_RETCODE_DONE, order_state.RETCODE_PARTIAL):
         # Bug #28: a non-DONE result (above all a 10012 timeout) does not mean the order failed.  Look for the fill first.
         # A definite refusal (10004/10006/10013-10016/10019) executed nothing: no waiting.  Ambiguous outcomes are looked up.
         window = RECONCILE_WINDOW_S if order_state.is_ambiguous(res) else 0.0
@@ -851,6 +851,8 @@ def send_market(ctx: Ctx, st: InstState, uid: str, arm: str, role: str, side: in
                          retcode_comment="" if res is None else res.comment)
         _record_order(ctx, row)
         return row
+    if order_state.is_partial(res):
+        return _finish_partial(ctx, st, intent, q, side, role, volume, res, None, send_time, result_time)
     deal = None
     if getattr(res, "deal", 0):
         dl = mt5.history_deals_get(ticket=res.deal)
@@ -866,6 +868,32 @@ def send_market(ctx: Ctx, st: InstState, uid: str, arm: str, role: str, side: in
         return row
     return _finish_fill(ctx, st, intent, q, side, deal, send_time, result_time,
                         res.order, res.retcode, res.comment)
+
+
+def _finish_partial(ctx, st, intent, q, side, role, requested, res, deal, send_time, result_time) -> dict:
+    """10010: the filled part is real.  Volume, price and commission come from deal history (summed over the position's deals of this
+    leg); the shortfall is logged and the remainder is NOT resubmitted."""
+    mt5 = ctx.mt5
+    entry = mt5.DEAL_ENTRY_OUT if role == "exit" else mt5.DEAL_ENTRY_IN
+    fill = order_state.fill_from_deals(mt5, res, entry)
+    if fill is None:                                   # filled part cannot be read: unknown state, block entries, do not guess a volume
+        st.unknown_order = True
+        row = _order_row(intent, st, q, status="UNKNOWN_POSSIBLY_FILLED", send_time_utc=_iso(send_time), result_time_utc=_iso(result_time),
+                         retcode=res.retcode, retcode_comment="PARTIAL but deals not found in history")
+        _record_order(ctx, row)
+        return row
+    agg = SimpleNamespace(price=fill["price"], volume=fill["volume"], commission=fill["commission"], ticket=fill["deals"][-1].ticket,
+                          position_id=fill["position_id"], time=fill["deals"][-1].time,
+                          time_msc=getattr(fill["deals"][-1], "time_msc", fill["deals"][-1].time * 1000))
+    print(order_state.shortfall_message(st.symbol, requested, fill["volume"]))
+    note = f"PARTIAL: requested {requested}, filled {fill['volume']}, shortfall {round(requested - fill['volume'], 8)}; remainder not resubmitted"
+    if role == "exit":     # only part of the position closed: it stays open; `volume` (the entered size) is kept for the round-trip maths
+        left = round((st.open_pos.get("remaining_volume", st.open_pos["volume"]) if st.open_pos else 0.0) - fill["volume"], 8)
+        if st.open_pos is not None:
+            st.open_pos["remaining_volume"] = left
+        return _finish_fill(ctx, st, intent, q, side, agg, send_time, result_time, res.order, res.retcode, note + f"; {left} still open",
+                            status="PARTIAL_EXIT")
+    return _finish_fill(ctx, st, intent, q, side, agg, send_time, result_time, res.order, res.retcode, note)
 
 
 def send_limit(ctx: Ctx, st: InstState, uid: str, side: int, volume: float,
@@ -1125,7 +1153,7 @@ def process_bar(ctx: Ctx, st: InstState, bars: pd.DataFrame, model_cutoff_utc: s
         if st.open_pos is not None and not ctx.dry_run and st.open_pos["side"] != target:
             pos = st.open_pos
             exit_uid = uuid.uuid4().hex[:8]
-            ex = send_market(ctx, st, exit_uid, pos["arm"], "exit", -pos["side"], pos["volume"],
+            ex = send_market(ctx, st, exit_uid, pos["arm"], "exit", -pos["side"], pos.get("remaining_volume", pos["volume"]),
                              sig, q, position_ticket=pos["position_id"])
             if ex["status"] == "FILLED":
                 finalize_round_trip(ctx, st, ex)

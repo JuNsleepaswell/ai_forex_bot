@@ -191,3 +191,90 @@ class TestAmbiguityClassification:
         q = {"bid": 1.1, "ask": 1.10002, "mid": 1.10001, "point": 1e-5, "tick_value": 1.0, "tick_size": 1e-5, "time": els._now()}
         row = els.send_market(ctx, st, "d2", "M", "entry", 1, 0.01, {"bar_utc": els._now(), "bar_close": 1.1}, q)
         assert row["status"] == "UNKNOWN_POSSIBLY_FILLED" and m2.polls_total > 2 and st.unknown_order is True
+
+
+# ------------------------------------------------------------------------------ 10010 partial fill
+class PartialFake(FakeMT5):
+    """Fills `frac` of the requested volume (in two deals when two=True) and answers 10010."""
+    def __init__(self, frac=0.4, two=False, **kw):
+        super().__init__(**kw)
+        self.frac, self.two, self.requests = frac, two, []
+
+    def order_send(self, req):
+        if req["action"] != self.TRADE_ACTION_DEAL:
+            return super().order_send(req)
+        self.requests.append(req)                              # what the trader asked for (the fake's own slices are not requests)
+        want = req["volume"]
+        got = round(want * self.frac, 2)
+        parts = [round(got / 2, 2), round(got - round(got / 2, 2), 2)] if self.two else [got]
+        res = None
+        for v in parts:
+            r = dict(req, volume=v)
+            if "position" in req:
+                pos = next(p for p in self.positions if p.ticket == req["position"])
+                self._deal(r, self.bid, self.DEAL_ENTRY_OUT, pos.ticket, 0.0)
+                pos.volume = round(pos.volume - v, 2)
+                if pos.volume <= 0:
+                    self.positions.remove(pos)
+                res = NS(retcode=10010, deal=self.deals[-1].ticket, order=self.deals[-1].ticket, comment="partial", volume=v)
+            elif res is None:
+                res = FakeMT5.order_send(self, r)
+                res.retcode = 10010
+            else:                                              # second slice joins the same position
+                d = self._deal(r, self.ask, self.DEAL_ENTRY_IN, self.positions[-1].ticket, self.entry_commission)
+                self.positions[-1].volume = round(self.positions[-1].volume + v, 2)
+        return res
+
+
+class TestPartialFill10010:
+    def test_live_audusd_open_partial_is_a_real_position_with_logged_shortfall(self, capsys):
+        la.ORDER_STATE_UNKNOWN = False
+        m = PartialFake(frac=0.4)
+        assert la.open_position(m, 1, sl_price=1.0990, lot_size=0.10) is True
+        out = capsys.readouterr().out
+        assert "PARTIAL FILL (10010)" in out and "requested 0.1, filled 0.04" in out and "NOT resubmitted" in out
+        assert len(m.requests) == 1                                            # exactly one order: the remainder is not resubmitted
+        assert [p.volume for p in m.positions] == [0.04] and la.ORDER_STATE_UNKNOWN is False
+
+    def test_live_audusd_partial_close_leaves_the_remainder_and_reports_not_closed(self, capsys):
+        m = PartialFake(frac=1.0)
+        FakeMT5.order_send(m, {"action": 1, "type": 0, "symbol": "AUDUSD", "volume": 0.10, "magic": la.MAGIC, "comment": "t"})
+        m.frac = 0.3
+        pos = m.positions[0]
+        n = len(m.requests)
+        assert la.close_position(m, pos) is False
+        assert len(m.requests) - n == 1 and [p.volume for p in m.positions] == [0.07]
+        assert "remainder stays open" in capsys.readouterr().out
+
+    def test_execution_entry_partial_uses_the_deal_volume_not_the_requested_one(self, tmp_path):
+        m = PartialFake(frac=0.5, two=True)
+        ctx, st, _ = _ctx(tmp_path, mt5=m)
+        ctx.mt5 = m
+        q = {"bid": m.bid, "ask": m.ask, "mid": 1.10001, "point": 1e-5, "tick_value": 1.0, "tick_size": 1e-5, "time": els._now()}
+        row = els.send_market(ctx, st, "p1", "M", "entry", 1, 0.10, {"bar_utc": els._now(), "bar_close": 1.1}, q)
+        assert row["status"] == "FILLED" and float(row["filled_volume"]) == 0.05          # two deals summed
+        assert "PARTIAL: requested 0.1, filled 0.05, shortfall 0.05" in row["retcode_comment"]
+        assert len(m.requests) == 1                                                       # not resubmitted
+        els._on_entry_filled(ctx, st, row, {"bar_utc": els._now()}, q)
+        assert st.open_pos["volume"] == 0.05 and st.unknown_order is False
+
+    def test_execution_exit_partial_keeps_the_position_open_with_the_remainder(self, tmp_path):
+        m = PartialFake(frac=1.0)
+        ctx, st, _ = _ctx(tmp_path, mt5=m)
+        FakeMT5.order_send(m, {"action": 1, "type": 0, "symbol": "EURUSD", "volume": 0.10, "magic": els.MAGIC, "comment": "e"})
+        pos = m.positions[0]
+        st.open_pos = {"position_id": pos.ticket, "side": 1, "volume": 0.10}
+        m.frac = 0.4
+        q = {"bid": m.bid, "ask": m.ask, "mid": 1.10001, "point": 1e-5, "tick_value": 1.0, "tick_size": 1e-5, "time": els._now()}
+        row = els.send_market(ctx, st, "p2", "M", "exit", -1, 0.10, {"bar_utc": els._now(), "bar_close": 1.1}, q, position_ticket=pos.ticket)
+        assert row["status"] == "PARTIAL_EXIT" and float(row["filled_volume"]) == 0.04
+        assert st.open_pos["volume"] == 0.10 and st.open_pos["remaining_volume"] == 0.06   # entered size kept for the round-trip maths
+        assert [p.volume for p in m.positions] == [0.06]
+
+    def test_partial_with_unreadable_deals_is_unknown_not_guessed(self, tmp_path):
+        m = PartialFake(frac=0.5)
+        m.history_deals_get = lambda *a, **k: []
+        ctx, st, _ = _ctx(tmp_path, mt5=m)
+        q = {"bid": m.bid, "ask": m.ask, "mid": 1.10001, "point": 1e-5, "tick_value": 1.0, "tick_size": 1e-5, "time": els._now()}
+        row = els.send_market(ctx, st, "p3", "M", "entry", 1, 0.10, {"bar_utc": els._now(), "bar_close": 1.1}, q)
+        assert row["status"] == "UNKNOWN_POSSIBLY_FILLED" and st.unknown_order is True
