@@ -2129,8 +2129,8 @@ def _exp2b_section(e2b: dict, e2: dict) -> list:
         f"break-even is >= that cost: **{', '.join(cl) if cl else 'none'}**"
         + (f"; undecidable on the grid: {', '.join(ud)}" if ud else "") + ".",
         "",
-        "Caveats carried over, not resolved here: (i) the measured cost is a 12-day demo-account "
-        "tick median at one broker (Study 13a), the sweep is 2010-2026 history; (ii) the sweep "
+        "Caveats carried over, not resolved here: (i) the measured cost is a 12-day "
+        "tick median from a prop-firm evaluation account's server (Study 13a; since expired; likely simulated execution, not a retail broker's real fills), the sweep is 2010-2026 history; (ii) the sweep "
         "charges a constant cost per side and no slippage, adverse selection or spread-at-signal "
         "effect (the live study measures those); (iii) a pip is 0.0001/0.01 by price level, so "
         "pooled-fleet 'pips' for XAUUSD and US500 are not FX pips.",

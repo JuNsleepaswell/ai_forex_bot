@@ -161,7 +161,7 @@ Gates: Sharpe >= 0.4 at median cost, >= 0.4 at p99, >= 30 OOS trades. P99 is rep
 
 ## Limitations
 
-1. **Demo-account costs.** All Study 13a cost figures came from a demo account.
+1. **Prop-firm evaluation account costs.** All Study 13a cost figures came from a prop-firm evaluation account's server (since expired; likely simulated execution, not a retail broker's real fills; correction 2026-12-16).
    Live spreads are typically wider, especially at the p99 tail.
 2. **Spread history: 12 days.** Seasonal variation is not captured; p99 figures
    understate true tail costs.
