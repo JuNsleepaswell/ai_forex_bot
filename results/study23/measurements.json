@@ -1,0 +1,64 @@
+{
+ "offset": {
+  "offset_hours": 1,
+  "offset_bar_cross_check": 1,
+  "agreement": true
+ },
+ "symbols": {
+  "USDJPY": {
+   "n_ticks": 0,
+   "first_utc": "NaT",
+   "last_utc": "NaT",
+   "d1_bars_in_window": 1,
+   "trading_days": 0,
+   "session_weighted_median_points": null,
+   "p90_points": null,
+   "overall_median_points": null,
+   "by_session": {},
+   "digits": 3,
+   "swap_long": 7.26,
+   "swap_short": -18.25,
+   "swap_mode": 1,
+   "rate_mid": 162.101
+  },
+  "EURUSD": {
+   "n_ticks": 0,
+   "first_utc": "NaT",
+   "last_utc": "NaT",
+   "d1_bars_in_window": 43,
+   "trading_days": 0,
+   "session_weighted_median_points": null,
+   "p90_points": null,
+   "overall_median_points": null,
+   "by_session": {},
+   "digits": 5,
+   "swap_long": -6.74,
+   "swap_short": 2.81,
+   "swap_mode": 1,
+   "rate_mid": 1.07197
+  },
+  "USDCAD": {
+   "n_ticks": 0,
+   "first_utc": "NaT",
+   "last_utc": "NaT",
+   "d1_bars_in_window": 0,
+   "trading_days": 0,
+   "session_weighted_median_points": null,
+   "p90_points": null,
+   "overall_median_points": null,
+   "by_session": {},
+   "digits": 5,
+   "swap_long": 3.17,
+   "swap_short": -9.81,
+   "swap_mode": 1,
+   "rate_mid": 1.4460899999999999
+  }
+ },
+ "guard": {
+  "server": "FusionMarkets-Demo",
+  "trade_mode": 0,
+  "margin_mode": 2,
+  "currency": "USD",
+  "leverage": 500
+ }
+}

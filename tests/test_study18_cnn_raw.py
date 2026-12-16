@@ -43,7 +43,7 @@ class TestPreCommit:
 
     def test_gates_registered(self):
         rows = list(csv.DictReader(open(os.path.join(REPO, "results", "gate_registry.csv"), encoding="utf-8")))
-        r = [x for x in rows if "Study 18" in x["study"]]
+        r = [x for x in rows if x["study"].startswith("Study 18")]
         assert len(r) == 1 and int(r[0]["gates"]) == s18.GATES_COUNTED_IN_TALLY == 4
 
     def test_costs_sizing_identical_to_study17(self):

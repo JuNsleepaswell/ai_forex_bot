@@ -1,0 +1,14 @@
+{
+ "decision": {
+  "c1": "INCOMPLETE",
+  "per_pair": {
+   "USDJPY": null,
+   "USDCAD": null
+  }
+ },
+ "parts": {},
+ "notes": [
+  "fewer than 10 trading days (or no ticks) for: USDJPY, USDCAD, EURUSD"
+ ],
+ "recost": null
+}
