@@ -175,22 +175,22 @@ class TestAmbiguityClassification:
     def test_definite_rejection_makes_no_extra_polls_in_either_trader(self, tmp_path):
         m = CountingFake(10016)
         assert la.open_position(m, 1, sl_price=1.0990, lot_size=0.01) is False
-        assert m.polls_total == 1 and la.ORDER_STATE_UNKNOWN is False         # only the pre-send snapshot, no waiting
+        assert m.polls_total <= 2 and la.ORDER_STATE_UNKNOWN is False         # position-limit check + pre-send snapshot only, no waiting
         m2 = CountingFake(10019)
         ctx, st, _ = _ctx(tmp_path, mt5=m2)
         q = {"bid": 1.1, "ask": 1.10002, "mid": 1.10001, "point": 1e-5, "tick_value": 1.0, "tick_size": 1e-5, "time": els._now()}
         row = els.send_market(ctx, st, "d1", "M", "entry", 1, 0.01, {"bar_utc": els._now(), "bar_close": 1.1}, q)
-        assert row["status"] == "REJECTED" and m2.polls_total == 1 and st.unknown_order is False
+        assert row["status"] == "REJECTED" and m2.polls_total <= 2 and st.unknown_order is False
 
     def test_unrecognised_code_polls_and_is_treated_as_unknown(self, tmp_path):
         m = CountingFake(12345)
         assert la.open_position(m, 1, sl_price=1.0990, lot_size=0.01) is False
-        assert m.polls_total > 2 and la.ORDER_STATE_UNKNOWN is True
+        assert m.polls_total > 3 and la.ORDER_STATE_UNKNOWN is True
         m2 = CountingFake(12345)
         ctx, st, _ = _ctx(tmp_path, mt5=m2)
         q = {"bid": 1.1, "ask": 1.10002, "mid": 1.10001, "point": 1e-5, "tick_value": 1.0, "tick_size": 1e-5, "time": els._now()}
         row = els.send_market(ctx, st, "d2", "M", "entry", 1, 0.01, {"bar_utc": els._now(), "bar_close": 1.1}, q)
-        assert row["status"] == "UNKNOWN_POSSIBLY_FILLED" and m2.polls_total > 2 and st.unknown_order is True
+        assert row["status"] == "UNKNOWN_POSSIBLY_FILLED" and m2.polls_total > 3 and st.unknown_order is True
 
 
 # ------------------------------------------------------------------------------ 10010 partial fill

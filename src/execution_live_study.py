@@ -195,6 +195,7 @@ from execution_study import (                                    # noqa: E402
 from live_audusd_xgb import FEATURE_COLS, compute_features      # noqa: E402
 import reconcile_features as rf                                   # noqa: E402
 import broker_cost_audit as bca                                   # noqa: E402
+import live_guard                                                 # noqa: E402
 import order_state                                                # noqa: E402
 from types import SimpleNamespace                                 # noqa: E402
 
@@ -264,6 +265,7 @@ def assert_demo_account(mt5) -> object:
     return info
 
 
+MAX_POSITIONS_PER_SYMBOL = live_guard.MAX_POSITIONS_PER_SYMBOL   # stacking audit: enforced in send_market (entries) and send_limit via live_guard.position_slot_free
 RECONCILE_WINDOW_S = 30.0   # Bug #28: how long to look for a late fill after a non-DONE result before declaring anything
 
 
@@ -820,6 +822,12 @@ def send_market(ctx: Ctx, st: InstState, uid: str, arm: str, role: str, side: in
            "type_filling": _filling_for(mt5, st.symbol, False)}
     if position_ticket is not None:
         req["position"] = position_ticket
+    if position_ticket is None and not live_guard.position_slot_free(mt5, st.symbol, MAGIC, MAX_POSITIONS_PER_SYMBOL):
+        row = _order_row(intent, st, q, status="BLOCKED_POSITION_LIMIT", send_time_utc=_iso(_now()), result_time_utc=_iso(_now()),
+                         retcode="", retcode_comment=f"{st.symbol} already holds {MAX_POSITIONS_PER_SYMBOL} position(s)/order(s) of this script")
+        _record_order(ctx, row)
+        print(f"[{st.symbol}] entry REFUSED: MAX_POSITIONS_PER_SYMBOL={MAX_POSITIONS_PER_SYMBOL} already reached")
+        return row
     known = {p.ticket for p in (mt5.positions_get(symbol=st.symbol) or []) if p.magic == MAGIC}
     send_time = _now()
     res = _order_send(mt5, req)
@@ -910,6 +918,11 @@ def send_limit(ctx: Ctx, st: InstState, uid: str, side: int, volume: float,
            "price": price, "deviation": dev, "magic": MAGIC, "comment": uid,
            "type_time": mt5.ORDER_TIME_GTC,
            "type_filling": _filling_for(mt5, st.symbol, True)}
+    if not live_guard.position_slot_free(mt5, st.symbol, MAGIC, MAX_POSITIONS_PER_SYMBOL):
+        _record_order(ctx, _order_row(intent, st, q, status="BLOCKED_POSITION_LIMIT", send_time_utc=_iso(_now()), result_time_utc=_iso(_now()),
+                                      retcode="", retcode_comment=f"{st.symbol} already holds {MAX_POSITIONS_PER_SYMBOL} position(s)/order(s) of this script"))
+        print(f"[{st.symbol}] limit entry REFUSED: MAX_POSITIONS_PER_SYMBOL={MAX_POSITIONS_PER_SYMBOL} already reached")
+        return None
     known_pos = {p.ticket for p in (mt5.positions_get(symbol=st.symbol) or []) if p.magic == MAGIC}
     known_ord = {o.ticket for o in (mt5.orders_get(symbol=st.symbol) or []) if o.magic == MAGIC}
     send_time = _now()
@@ -1429,6 +1442,7 @@ def run(args) -> None:
         raise RuntimeError(f"MT5 initialize() failed: {mt5.last_error()}")
     try:
         info = assert_demo_account(mt5)          # FIRST thing after connect.  No bypass flag exists.
+        live_guard.startup_guard(mt5, __file__)  # account type + server first
         print(f"[MT5] demo account {info.login} server={info.server} balance={info.balance:.2f}")
         bca.mt5 = mt5
         off = bca._detect_broker_offset()
@@ -1466,6 +1480,7 @@ def run(args) -> None:
 
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    live_guard.require_flag(__file__)         # refuses to run without --i-understand-this-trades (removes it from argv)
     ap = argparse.ArgumentParser(description="Live execution study (DEMO ONLY)")
     ap.add_argument("--check_only", action="store_true",
                     help="connect, demo guard, broker offset, feature reconciliation; send nothing")

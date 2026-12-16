@@ -45,6 +45,9 @@ import csv
 import json
 import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import live_guard  # noqa: E402
 import time
 import warnings
 from datetime import datetime, timedelta, timezone
@@ -2344,7 +2347,10 @@ def main() -> None:
     parser.add_argument("--dump-deals", action="store_true",
                         help="Print all deals from the last 24 h (grouped by position) and exit. "
                              "Use to verify commission per-side vs per-round-trip.")
+    _flag = live_guard.consume_flag()       # --i-understand-this-trades: required only for the order-placing --probe-commission path
     args = parser.parse_args()
+    if args.probe_commission and not _flag:
+        live_guard.refuse(__file__, f"--probe-commission places market orders; start it with {live_guard.FLAG}")
 
     # ── Log-file setup (must happen before any output) ───────────────────────
     # Derive default log path from run-tag when --log-file is not given.
@@ -2628,6 +2634,8 @@ def _run(args) -> None:
             f"({'explicit --symbols' if args.symbols else 'default candidates'})",
             flush=True,
         )
+    if args.probe_commission:
+        live_guard.startup_guard(mt5, __file__)      # account type + server first; non-demo needs the stacking audit
     sym_commission, cat_commission = _survey_commission_model(offset_hours, probe_syms)
 
     if args.probe_commission:
