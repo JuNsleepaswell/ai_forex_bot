@@ -12,6 +12,7 @@ and rewritten from code by this script.
   * h1     : H1 verdict sentence generated from the Exp 2b CSV and the robustness results.
   * study17: one-line Study 17 status from results/study17/results.json.
   * study18: one-line Study 18 status from results/study18/results.json.
+  * hurdle : one-line hurdle-table summary from results/hurdle_table/hurdle_table.csv (descriptive only).
   * dji30  : one-line DJI30 status from exp2b_pair_breakeven.csv + results/dji30_robustness/results.json.
 
 Usage:  python src/readme_counts.py --write   # rewrite markers
@@ -63,10 +64,11 @@ def values() -> dict:
     from study15_cot import readme_status as study15_status
     from study17_candlestick import readme_status as study17_status
     from study18_cnn_raw import readme_status as study18_status
+    from hurdle_table import readme_status as hurdle_status
     return {"tests": str(count_tests()), "gates": str(g), "fp": f"{g / 20:.1f}",
             "dji30": dji30_status(REPO), "h1": h1_verdict(REPO), "study14": study14_status(REPO), "study15": study15_status(REPO),
             "study17": study17_status(REPO),
-            "study18": study18_status(REPO), **_carry_demean(REPO)}
+            "study18": study18_status(REPO), "hurdle": hurdle_status(REPO), **_carry_demean(REPO)}
 
 
 def render(text: str, vals: dict) -> str:
