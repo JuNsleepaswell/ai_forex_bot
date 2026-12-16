@@ -195,6 +195,8 @@ from execution_study import (                                    # noqa: E402
 from live_audusd_xgb import FEATURE_COLS, compute_features      # noqa: E402
 import reconcile_features as rf                                   # noqa: E402
 import broker_cost_audit as bca                                   # noqa: E402
+import order_state                                                # noqa: E402
+from types import SimpleNamespace                                 # noqa: E402
 
 # ===========================================================================
 # CSV schemas (append-only)
@@ -260,6 +262,9 @@ def assert_demo_account(mt5) -> object:
             f"({mt5.ACCOUNT_TRADE_MODE_DEMO}).  This study trades demo accounts only."
         )
     return info
+
+
+RECONCILE_WINDOW_S = 30.0   # Bug #28: how long to look for a late fill after a non-DONE result before declaring anything
 
 
 def _order_send(mt5, request: dict):
@@ -689,6 +694,7 @@ class InstState:
     open_pos: dict | None = None        # {position_id, side, volume, entry_uid, arm, entry_mid, entry_decision, ...}
     open_phantom: dict | None = None    # {phantom_uid, order_uid, side, mid, utc}
     pending: dict | None = None         # live Arm L order being serviced
+    unknown_order: bool = False         # Bug #28: an order of ours may have filled late; no new entries until restart/resync
 
 
 @dataclass
@@ -814,11 +820,28 @@ def send_market(ctx: Ctx, st: InstState, uid: str, arm: str, role: str, side: in
            "type_filling": _filling_for(mt5, st.symbol, False)}
     if position_ticket is not None:
         req["position"] = position_ticket
+    known = {p.ticket for p in (mt5.positions_get(symbol=st.symbol) or []) if p.magic == MAGIC}
     send_time = _now()
     res = _order_send(mt5, req)
     result_time = _now()
     if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
-        row = _order_row(intent, st, q, status="REJECTED" if res is not None else "SEND_FAILED",
+        # Bug #28: a non-DONE result (above all a 10012 timeout) does not mean the order failed.  Look for the fill first.
+        if position_ticket is None:
+            rec = order_state.reconcile_order(mt5, st.symbol, MAGIC, known, window_s=RECONCILE_WINDOW_S)
+            late_pos = rec["tickets"][0] if rec["state"] == "filled" else None
+        else:
+            rec = order_state.reconcile_close(mt5, st.symbol, position_ticket, window_s=RECONCILE_WINDOW_S)
+            late_pos = position_ticket if rec["state"] == "closed" else None
+        if late_pos is not None:
+            deal, _ = _wait_for_deal(mt5, late_pos, "out" if role == "exit" else "in")
+            if deal is not None:
+                return _finish_fill(ctx, st, intent, q, side, deal, send_time, result_time, late_pos,
+                                    "" if res is None else res.retcode, "late fill found after a non-DONE result (Bug #28)")
+        unknown = order_state.is_indeterminate(res) or late_pos is not None
+        if unknown:
+            st.unknown_order = True
+            print(f"[{st.symbol}] ORDER STATE UNKNOWN (possibly filled): no new entries until restart/resync; check the account")
+        row = _order_row(intent, st, q, status="UNKNOWN_POSSIBLY_FILLED" if unknown else ("REJECTED" if res is not None else "SEND_FAILED"),
                          send_time_utc=_iso(send_time), result_time_utc=_iso(result_time),
                          retcode="" if res is None else res.retcode,
                          retcode_comment="" if res is None else res.comment)
@@ -855,16 +878,28 @@ def send_limit(ctx: Ctx, st: InstState, uid: str, side: int, volume: float,
            "price": price, "deviation": dev, "magic": MAGIC, "comment": uid,
            "type_time": mt5.ORDER_TIME_GTC,
            "type_filling": _filling_for(mt5, st.symbol, True)}
+    known_pos = {p.ticket for p in (mt5.positions_get(symbol=st.symbol) or []) if p.magic == MAGIC}
+    known_ord = {o.ticket for o in (mt5.orders_get(symbol=st.symbol) or []) if o.magic == MAGIC}
     send_time = _now()
     res = _order_send(mt5, req)
     result_time = _now()
     if res is None or res.retcode not in (mt5.TRADE_RETCODE_DONE, mt5.TRADE_RETCODE_PLACED):
-        _record_order(ctx, _order_row(
-            intent, st, q, status="REJECTED" if res is not None else "SEND_FAILED",
-            send_time_utc=_iso(send_time), result_time_utc=_iso(result_time),
-            retcode="" if res is None else res.retcode,
-            retcode_comment="" if res is None else res.comment))
-        return None
+        # Bug #28: the pending order (or even a fill) may exist although the call did not return PLACED.
+        rec = order_state.reconcile_order(mt5, st.symbol, MAGIC, known_pos, window_s=RECONCILE_WINDOW_S, known_orders=known_ord)
+        if rec["state"] == "pending":
+            res = SimpleNamespace(retcode=mt5.TRADE_RETCODE_PLACED, order=rec["tickets"][0],
+                                  comment="pending order found after a non-PLACED result (Bug #28)")
+        else:
+            unknown = order_state.is_indeterminate(res) or rec["state"] == "filled"
+            if unknown:
+                st.unknown_order = True
+                print(f"[{st.symbol}] ORDER STATE UNKNOWN (possibly filled): no new entries until restart/resync; check the account")
+            _record_order(ctx, _order_row(
+                intent, st, q, status="UNKNOWN_POSSIBLY_FILLED" if unknown else ("REJECTED" if res is not None else "SEND_FAILED"),
+                send_time_utc=_iso(send_time), result_time_utc=_iso(result_time),
+                retcode="" if res is None else res.retcode,
+                retcode_comment="" if res is None else res.comment))
+            return None
     return {"uid": uid, "intent": intent, "side": side, "volume": volume, "sig": sig, "q": q,
             "ticket": res.order, "send_time": send_time, "result_time": result_time,
             "deadline": time.monotonic() + LIMIT_TIMEOUT_S, "retcode": res.retcode,
@@ -1092,7 +1127,7 @@ def process_bar(ctx: Ctx, st: InstState, bars: pd.DataFrame, model_cutoff_utc: s
         # 2) entry (fresh quote: time has passed if an exit was just sent)
         if is_entry:
             st.n_entry_signals += 1
-            if not ctx.dry_run and st.open_pos is None:
+            if not ctx.dry_run and st.open_pos is None and not st.unknown_order:
                 si = ctx.mt5.symbol_info(st.symbol)
                 vol = float(si.volume_min)
                 uid = uuid.uuid4().hex[:8]

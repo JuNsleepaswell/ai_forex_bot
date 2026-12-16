@@ -35,6 +35,9 @@ import numpy as np
 import pandas as pd
 import pandas_ta as ta
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import order_state  # noqa: E402
+
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
@@ -439,6 +442,18 @@ def _resolve_filling(mt5) -> int:
     return mode
 
 
+RECONCILE_WINDOW_S = 30.0   # Bug #28
+ORDER_STATE_UNKNOWN = False  # set when an order's outcome could not be observed: it may have filled, so no new entries
+
+
+def _recent_deals(mt5):
+    """Deals of the last day.  MT5 reads range bounds as SERVER time (Bug #22); the server offset is taken from the latest tick."""
+    now = datetime.now(timezone.utc)
+    tk = mt5.symbol_info_tick(SYMBOL)
+    off = timedelta(hours=round((tk.time - now.timestamp()) / 3600.0)) if tk is not None else timedelta(0)
+    return mt5.history_deals_get(now - timedelta(days=1) + off, now + timedelta(days=1) + off) or []
+
+
 def close_position(mt5, position) -> bool:
     order_type = mt5.ORDER_TYPE_SELL if position.type == 0 else mt5.ORDER_TYPE_BUY
     tick = mt5.symbol_info_tick(SYMBOL)
@@ -458,11 +473,19 @@ def close_position(mt5, position) -> bool:
         "type_filling": _resolve_filling(mt5),
     }
     result = mt5.order_send(req)
-    ok = result.retcode == mt5.TRADE_RETCODE_DONE
+    ok = result is not None and result.retcode == mt5.TRADE_RETCODE_DONE
+    if not ok:
+        # Bug #28: a non-DONE result (above all a 10012 timeout) may still execute.  Look before calling it failed.
+        rec = order_state.reconcile_close(mt5, SYMBOL, position.ticket, window_s=RECONCILE_WINDOW_S)
+        if rec["state"] == "closed":
+            print(f"[CLOSE] ticket={position.ticket} closed although the request returned "
+                  f"{getattr(result, 'retcode', None)} (Bug #28)")
+            return True
     if ok:
         print(f"[CLOSE] ticket={position.ticket}  retcode={result.retcode}  OK")
     else:
-        print(f"[CLOSE] FAIL ticket={position.ticket}  retcode={result.retcode}  comment='{result.comment}'")
+        print(f"[CLOSE] FAIL ticket={position.ticket}  retcode={getattr(result, 'retcode', None)}  "
+              f"comment='{getattr(result, 'comment', None)}'  (position still open or state unknown)")
     return ok
 
 
@@ -493,15 +516,26 @@ def open_position(mt5, direction: int, sl_price: float, lot_size: float) -> bool
         "type_time": mt5.ORDER_TIME_GTC,
         "type_filling": _resolve_filling(mt5),
     }
+    known = {p.ticket for p in (mt5.positions_get(symbol=SYMBOL) or []) if p.magic == MAGIC}
     result = mt5.order_send(req)
-    ok = result.retcode == mt5.TRADE_RETCODE_DONE
+    ok = result is not None and result.retcode == mt5.TRADE_RETCODE_DONE
     sl_pips = abs(price - sl_price) / PIP
+    if not ok:
+        # Bug #28: a non-DONE result may still fill.  Poll positions / deals by magic before treating the order as failed.
+        rec = order_state.reconcile_order(mt5, SYMBOL, MAGIC, known, deals_fn=lambda: _recent_deals(mt5), window_s=RECONCILE_WINDOW_S)
+        if rec["state"] == "filled":
+            print(f"[OPEN] order filled although the request returned {getattr(result, 'retcode', None)}; position(s) {rec['tickets']} (Bug #28)")
+            return True
+        if order_state.is_indeterminate(result):
+            global ORDER_STATE_UNKNOWN
+            ORDER_STATE_UNKNOWN = True
+            print("[OPEN] ORDER STATE UNKNOWN (possibly filled): no further entries until restart; check the account")
     if ok:
         print(f"[OPEN] {'BUY' if direction==1 else 'SELL'}  price={price:.5f}  "
               f"sl={sl_price:.5f} ({sl_pips:.1f}pip)  lots={lot_size}  retcode={result.retcode}  OK")
     else:
         print(f"[OPEN] FAIL {'BUY' if direction==1 else 'SELL'}  price={price:.5f}  "
-              f"retcode={result.retcode}  comment='{result.comment}'")
+              f"retcode={getattr(result, 'retcode', None)}  comment='{getattr(result, 'comment', None)}'")
     return ok
 
 
@@ -832,7 +866,7 @@ def run(
                 pos = None
                 time.sleep(1)  # brief pause before re-entering on same bar
 
-        if pos is None and signal != 0 and can_enter:
+        if pos is None and signal != 0 and can_enter and not ORDER_STATE_UNKNOWN:
             atr_dist = ATR_SL_MULT * atr_value
             # Clamp SL distance to broker minimum (stops_level + buffer) so the
             # order is never rejected with retcode 10016 (invalid stops).

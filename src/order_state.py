@@ -12,11 +12,14 @@ def _mine(items, magic, symbol):
     return [x for x in (items or []) if getattr(x, "magic", None) == magic and (symbol is None or getattr(x, "symbol", None) == symbol)]
 
 
-def reconcile_order(mt5, symbol, magic, known_tickets, deals_fn=None, window_s=60.0, interval_s=2.0, sleep=time.sleep, clock=time.monotonic):
+def reconcile_order(mt5, symbol, magic, known_tickets, deals_fn=None, window_s=60.0, interval_s=2.0, sleep=None, clock=None,
+                    known_orders=None):
     """Poll for a position (or an entry deal) with this magic that is not in known_tickets.
 
     Returns {"state": "filled", "tickets": [...]} as soon as one appears, else {"state": "unknown_possibly_filled", "tickets": []}.
+    With known_orders (a set of pending-order tickets) a new pending order with our magic is reported as {"state": "pending", ...}.
     It never returns a 'failed' state: an order whose outcome could not be observed inside the window may still fill."""
+    sleep, clock = sleep or time.sleep, clock or time.monotonic    # resolved at call time so tests can patch time.sleep
     known = set(known_tickets)
     t0 = clock()
     while True:
@@ -26,6 +29,10 @@ def reconcile_order(mt5, symbol, magic, known_tickets, deals_fn=None, window_s=6
             new = sorted({d.position_id for d in deals if getattr(d, "entry", None) == mt5.DEAL_ENTRY_IN and d.position_id not in known})
         if new:
             return {"state": "filled", "tickets": list(new)}
+        if known_orders is not None:
+            po = [o.ticket for o in _mine(mt5.orders_get(symbol=symbol), magic, symbol) if o.ticket not in set(known_orders)]
+            if po:
+                return {"state": "pending", "tickets": po}
         if clock() - t0 >= window_s:
             return {"state": "unknown_possibly_filled", "tickets": []}
         sleep(interval_s)
@@ -39,3 +46,21 @@ def position_ticket_of(mt5, result, symbol, magic, known_tickets):
             return ds[0].position_id
     new = [p.ticket for p in _mine(mt5.positions_get(symbol=symbol), magic, symbol) if p.ticket not in set(known_tickets)]
     return new[0] if len(new) == 1 else None
+
+
+def reconcile_close(mt5, symbol, ticket, window_s=30.0, interval_s=2.0, sleep=None, clock=None):
+    """After a non-DONE close request: poll until the position is gone ("closed") or the window ends ("still_open_unknown").
+    A close that was reported as a timeout may still execute, so 'still_open_unknown' is not 'the close failed'."""
+    sleep, clock = sleep or time.sleep, clock or time.monotonic
+    t0 = clock()
+    while True:
+        if not [p for p in (mt5.positions_get(symbol=symbol) or []) if p.ticket == ticket]:
+            return {"state": "closed", "tickets": [ticket]}
+        if clock() - t0 >= window_s:
+            return {"state": "still_open_unknown", "tickets": []}
+        sleep(interval_s)
+
+
+def is_indeterminate(result) -> bool:
+    """True when the retcode does not say the order was refused: no result at all, or a request timeout."""
+    return result is None or getattr(result, "retcode", None) == RETCODE_TIMEOUT
