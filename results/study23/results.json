@@ -1,0 +1,34 @@
+{
+ "decision": {
+  "c1": "INCOMPLETE",
+  "per_pair": {
+   "USDJPY": {
+    "all_in": null,
+    "edge": 0.533,
+    "margin": null,
+    "pass": false,
+    "decided_by": "commission bound",
+    "commission_pips": 0.648192
+   },
+   "USDCAD": null
+  }
+ },
+ "parts": {
+  "USDJPY": {
+   "commission_pips": 0.648192,
+   "spread_pips": null,
+   "max_margin_pips": -0.11519199999999996,
+   "edge_over_commission": 0.8222872235387046
+  },
+  "USDCAD": {
+   "commission_pips": 0.57824,
+   "spread_pips": null,
+   "max_margin_pips": 0.17176000000000002,
+   "edge_over_commission": 1.2970392916436082
+  }
+ },
+ "notes": [
+  "fewer than 10 trading days (or no ticks) for: USDJPY, USDCAD, EURUSD"
+ ],
+ "recost": null
+}
