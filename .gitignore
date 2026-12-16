@@ -38,3 +38,4 @@ data/study17_demo/
 results/study17/trades.csv
 # Study 18 cached out-of-sample predictions (reproducible from the seeded run)
 results/study18/cache/
+live_logs/
