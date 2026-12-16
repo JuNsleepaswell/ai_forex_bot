@@ -118,3 +118,228 @@ OUT_DIR = "results/study21"
 EA_SOURCE = "mql5/Study21_Candles.mq5"
 
 # =============================================================================================
+
+# IMPLEMENTATION (added after the constants were committed in 958310c; the constants block above is frozen)
+import json  # noqa: E402
+import re  # noqa: E402
+
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+if SRC not in sys.path:
+    sys.path.insert(0, SRC)
+import study17_candlestick as s17  # noqa: E402  (the Python reference, imported UNCHANGED)
+
+EA_COLUMNS = ["symbol", "pattern", "direction", "signal_time", "d1_close", "d1_sma", "trend", "filtered", "entry_time", "entry_bar_open",
+              "entry_fill", "spread_entry_pts", "exit_bar_time", "exit_bar_close", "exit_time", "exit_fill", "spread_exit_pts", "void_reason"]
+KEY = ["ticker", "entry_time", "direction"]
+POINT = s17.POINT_SIZE
+
+
+def _window(df: pd.DataFrame, col: str, start=None) -> pd.DataFrame:
+    lo = pd.Timestamp(start or WINDOW_START)
+    return df[(df[col] >= lo) & (df[col] <= pd.Timestamp(WINDOW_END_ENTRY))]
+
+
+def python_signals(ticker: str, data_dir: str | None = None) -> pd.DataFrame:
+    """Study 17's own trade table for one instrument (ALL signals with a defined trend/vol; `filtered` marks the trades)."""
+    h1, d1 = s17.load_bars(ticker, "H1", data_dir), s17.load_bars(ticker, "D1", data_dir)
+    tr = s17.build_trades(ticker, h1, d1)
+    pip = PIP_POINTS * POINT[ticker]
+    tr["gross_pips"] = tr["direction"] * (tr["exit_close"] - tr["entry_open"]) / pip
+    return tr[["ticker", "pattern", "direction", "signal_time", "entry_time", "trend", "filtered", "entry_open", "exit_close", "gross_pips"]]
+
+
+def read_ea_log(path: str, ticker: str) -> pd.DataFrame:
+    """The EA's CSV -> the same shape as python_signals, with void rows kept (flag `void`) so the classifier can see them."""
+    df = pd.read_csv(path)
+    for c in ("signal_time", "entry_time", "exit_bar_time", "exit_time"):
+        df[c] = pd.to_datetime(df[c].str.replace(".", "-", n=2, regex=False))
+    pip = PIP_POINTS * POINT[ticker]
+    df["void_reason"] = df["void_reason"].fillna("")
+    out = pd.DataFrame({"ticker": ticker, "pattern": df["pattern"], "direction": df["direction"].astype(float), "signal_time": df["signal_time"],
+                        "entry_time": df["entry_time"], "trend": df["trend"].astype(float), "filtered": df["filtered"].astype(int).astype(bool),
+                        "entry_open": df["entry_bar_open"], "exit_close": df["exit_bar_close"], "void": df["void_reason"] != "",
+                        "void_reason": df["void_reason"], "entry_fill": df["entry_fill"], "exit_fill": df["exit_fill"],
+                        "spread_entry_pts": df["spread_entry_pts"], "spread_exit_pts": df["spread_exit_pts"]})
+    out["gross_pips"] = out["direction"] * (out["exit_close"] - out["entry_open"]) / pip
+    out["fill_pips"] = out["direction"] * (out["exit_fill"] - out["entry_fill"]) / pip
+    return out
+
+
+def _multiset_match(py: pd.DataFrame, ea: pd.DataFrame) -> tuple:
+    """Pair rows by (entry_time, direction) with multiplicity.  Returns (matched_py_idx, matched_ea_idx) aligned lists."""
+    py = py.assign(_k=py.groupby(KEY[1:]).cumcount())
+    ea = ea.assign(_k=ea.groupby(KEY[1:]).cumcount())
+    m = py.reset_index().merge(ea.reset_index(), on=["entry_time", "direction", "_k"], suffixes=("_py", "_ea"))
+    return m["index_py"].tolist(), m["index_ea"].tolist()
+
+
+def classify_unmatched(py_all: pd.DataFrame, ea_all: pd.DataFrame, py_un: pd.DataFrame, ea_un: pd.DataFrame) -> list:
+    """Assign every unmatched Python or EA trade to exactly one MISMATCH_CLASS.  Returns rows (side, class, key fields)."""
+    sk = ["signal_time", "pattern", "direction"]
+    py_idx = py_all.set_index(sk)
+    ea_idx = ea_all.set_index(sk)
+    rows = []
+
+    def look(df, key):
+        try:
+            r = df.loc[key]
+        except KeyError:
+            return None
+        return r.iloc[0] if isinstance(r, pd.DataFrame) else r
+
+    for r in py_un.itertuples():                      # Python trade the EA did not reproduce
+        e = look(ea_idx, (r.signal_time, r.pattern, r.direction))
+        if e is None:
+            c = "pattern_definition"
+        elif bool(e["void"]):
+            c = "consecutive_gap"
+        elif not bool(e["filtered"]):
+            c = "d1_alignment"
+        else:
+            c = "entry_timing"
+        rows.append({"side": "python_only", "class": c, "ticker": r.ticker, "pattern": r.pattern, "direction": r.direction,
+                     "signal_time": str(r.signal_time), "entry_time": str(r.entry_time)})
+    for r in ea_un.itertuples():                      # EA trade Python does not have
+        p = look(py_idx, (r.signal_time, r.pattern, r.direction))
+        if p is None:
+            c = "pattern_definition"
+        elif not bool(p["filtered"]):
+            c = "d1_alignment"
+        else:
+            c = "entry_timing"
+        rows.append({"side": "ea_only", "class": c, "ticker": r.ticker, "pattern": r.pattern, "direction": r.direction,
+                     "signal_time": str(r.signal_time), "entry_time": str(r.entry_time)})
+    return rows
+
+
+def compare_instrument(py_all: pd.DataFrame, ea_all: pd.DataFrame, start=None) -> dict:
+    """All three gates and the mismatch classes for ONE instrument, inside the window."""
+    py_all = _window(py_all, "entry_time", start)
+    ea_all = _window(ea_all, "entry_time", start)
+    py = py_all[py_all["filtered"]]
+    ea = ea_all[ea_all["filtered"] & ~ea_all["void"]]
+    ia, ib = _multiset_match(py, ea)
+    mp, me = py.loc[ia], ea.loc[ib]
+    n_py, n_ea, n_m = len(py), len(ea), len(ia)
+    pm = float(np.median(mp["gross_pips"])) if n_m else float("nan")
+    em = float(np.median(me["gross_pips"])) if n_m else float("nan")
+    pd_ = me["gross_pips"].values - mp["gross_pips"].values if n_m else np.array([])
+    un_py, un_ea = py.drop(index=ia), ea.drop(index=ib)
+    mism = classify_unmatched(py_all, ea_all, un_py, un_ea)
+    # matched but the bar-based pips differ by more than the tolerance on that trade -> price_difference (a separate reported class)
+    pdiff = int((np.abs(pd_) > GATE_X3_MAX_MEDIAN_PIPS_DIFF).sum()) if n_m else 0
+    sp = (me["fill_pips"].values - me["gross_pips"].values) if n_m else np.array([])
+    lab = int((mp["pattern"].values != me["pattern"].values).sum()) if n_m else 0
+    x1 = abs(n_ea - n_py) / n_py if n_py else float("nan")
+    s_py, s_ea = (n_m / n_py if n_py else float("nan")), (n_m / n_ea if n_ea else float("nan"))
+    dm = abs(em - pm) if n_m else float("nan")
+    return {"n_py": n_py, "n_ea": n_ea, "n_matched": n_m, "n_ea_void": int((ea_all["filtered"] & ea_all["void"]).sum()),
+            "x1_rel_diff": x1, "x1_pass": bool(n_py and x1 <= GATE_X1_MAX_COUNT_REL_DIFF),
+            "match_share_py": s_py, "match_share_ea": s_ea,
+            "x2_pass": bool(n_py and n_ea and s_py >= GATE_X2_MIN_MATCH_SHARE and s_ea >= GATE_X2_MIN_MATCH_SHARE),
+            "median_pips_py": pm, "median_pips_ea": em, "median_pips_diff": dm,
+            "x3_pass": bool(n_m and dm <= GATE_X3_MAX_MEDIAN_PIPS_DIFF),
+            "median_pair_diff": float(np.median(pd_)) if n_m else float("nan"), "price_difference_trades": pdiff,
+            "mismatch_counts": {c: sum(1 for m in mism if m["class"] == c) for c in MISMATCH_CLASSES if c != "price_difference"} | {"price_difference": pdiff},
+            "mismatches": mism, "pattern_label_disagreements": lab,
+            "spread_handling_median_pips": float(np.median(sp)) if n_m else float("nan"),
+            "spread_handling_p90_pips": float(np.percentile(sp, 90)) if n_m else float("nan"),
+            "ea_median_spread_entry_pips": float(np.median(me["spread_entry_pts"]) / PIP_POINTS) if n_m else float("nan"),
+            "window_days": (pd.Timestamp(WINDOW_END_ENTRY) - pd.Timestamp(start or WINDOW_START)).days}
+
+
+def verdict(per: dict, real_ticks: bool = True) -> str:
+    if not real_ticks or any(v["window_days"] < MIN_WINDOW_DAYS or v["n_py"] < MIN_PY_TRADES_PER_INSTRUMENT for v in per.values()):
+        return VERDICT_INCONCLUSIVE
+    ok = all(v["x1_pass"] and v["x2_pass"] and v["x3_pass"] for v in per.values())
+    return VERDICT_AGREE if ok else VERDICT_DISAGREE
+
+
+def tester_ini(symbol: str, report: str, from_date: str = "2018.01.01", to_date: str = "2026.12.16") -> str:
+    """The fixed tester configuration for one instrument (terminal64.exe /config:<file>)."""
+    return "\n".join(["[Tester]", f"Expert={EA_NAME}", f"Symbol={symbol}", f"Period={TESTER_PERIOD}", f"Model={TESTER_MODEL}",
+                      f"ExecutionMode={TESTER_EXECUTION_DELAY}", f"FromDate={from_date}", f"ToDate={to_date}", "ForwardMode=0",
+                      f"Deposit={TESTER_DEPOSIT}", f"Currency={TESTER_CURRENCY}", f"Leverage={TESTER_LEVERAGE}", "Optimization=0",
+                      "Visual=0", "UseLocal=1", "UseRemote=0", "UseCloud=0", f"Report={report}", "ReplaceReport=1", "ShutdownTerminal=1", ""])
+
+
+def _f(x, f="{:.3f}"):
+    return "n/a" if x is None or (isinstance(x, float) and not np.isfinite(x)) else f.format(x)
+
+
+def render(r: dict) -> str:
+    L = ["# Study 21 -- independent engine cross-check of Study 17 (MQL5 EA in the MT5 Strategy Tester vs the Python backtest)", "",
+         "Auto-generated by `src/study21_engine_xcheck.py --report`; no hand-entered numbers. Constants and gates X1-X3 were committed in `958310c` "
+         "before any tester run or comparison. A VERIFICATION of the engine, not a strategy study: it does not re-open Study 17's KILLED verdict.", "",
+         f"## Verdict: **{r['verdict']}**", "",
+         f"Window (server time, both engines): entries {r['window_start']} .. {WINDOW_END_ENTRY}; tester model = real ticks (every tick based on real ticks), "
+         f"real variable spread; data server {DATA_SERVER}. {r['window_note']}", "",
+         "| Instrument | Python trades | EA trades | matched | X1 count diff (<= 2%) | X2 match share py / ea (>= 95%) | X3 median pips py / ea / diff (<= 0.1) |",
+         "|---|---|---|---|---|---|---|"]
+    for s, v in r["per"].items():
+        L.append(f"| {s} | {v['n_py']} | {v['n_ea']} | {v['n_matched']} | {_f(v['x1_rel_diff'] * 100, '{:.2f}%')} {'PASS' if v['x1_pass'] else 'FAIL'} | "
+                 f"{_f(v['match_share_py'] * 100, '{:.1f}%')} / {_f(v['match_share_ea'] * 100, '{:.1f}%')} {'PASS' if v['x2_pass'] else 'FAIL'} | "
+                 f"{_f(v['median_pips_py'])} / {_f(v['median_pips_ea'])} / {_f(v['median_pips_diff'])} {'PASS' if v['x3_pass'] else 'FAIL'} |")
+    L += ["", "Every gate must hold on every instrument. Gross pips = direction x (exit bar close - entry bar open) / pip, each engine from its own bars.", "",
+          "## Mismatch classes", "", "| Instrument | " + " | ".join(MISMATCH_CLASSES) + " |", "|---|" + "---|" * len(MISMATCH_CLASSES)]
+    for s, v in r["per"].items():
+        L.append(f"| {s} | " + " | ".join(str(v["mismatch_counts"][c]) for c in MISMATCH_CLASSES) + " |")
+    L += ["", "`price_difference` = matched trades whose bar-based pips differ by more than 0.1 pip between engines (tester bars are built from real ticks; the "
+          "Python bars are the server's stored bars). Every unmatched trade is in exactly one of the other four classes.", "", "Examples (first 5 per instrument and class):", ""]
+    for s, v in r["per"].items():
+        seen = {}
+        for m in v["mismatches"]:
+            seen.setdefault(m["class"], []).append(m)
+        for c, ms in seen.items():
+            L.append(f"- {s} / {c}: " + "; ".join(f"{m['side']} {m['pattern']} {int(m['direction']):+d} signal {m['signal_time']}" for m in ms[:5]))
+    L += ["", "## Spread handling (reported, not a gate)", "", "| Instrument | median (fill pips - bar pips) | p90 | EA median entry spread (pips) | pattern-label disagreements among matches |", "|---|---|---|---|---|"]
+    for s, v in r["per"].items():
+        L.append(f"| {s} | {_f(v['spread_handling_median_pips'])} | {_f(v['spread_handling_p90_pips'])} | {_f(v['ea_median_spread_entry_pips'])} | {v['pattern_label_disagreements']} |")
+    L += ["", "Fill-based pips include the spread (long fills at the ask, exits at the bid), so they sit below bar-based pips by about the spread; that is a cost, not a "
+          "disagreement between engines.", "", "## Amendments", ""]
+    L += [f"- {d}: {t}" for d, t in AMENDMENTS] or ["- none"]
+    return "\n".join(L) + "\n"
+
+
+AMENDMENTS: list = []     # dated, post-constants decisions ONLY (outside the frozen block)
+
+
+def readme_status(repo: str) -> str:
+    p = os.path.join(repo, OUT_DIR, "results.json")
+    if not os.path.exists(p):
+        return "Study 21 (independent engine cross-check, `results/study21/FINDINGS.md`): not yet run"
+    r = json.load(open(p, encoding="utf-8"))
+    parts = ", ".join(f"{s}: py {v['n_py']} / EA {v['n_ea']} trades, {v['match_share_py']:.1%} matched, median pips diff {v['median_pips_diff']:.3f}" for s, v in r["per"].items())
+    return f"Study 21 (independent engine cross-check, `results/study21/FINDINGS.md`): **{r['verdict']}** -- {parts}"
+
+
+def build_report(ea_paths: dict, data_dir: str | None = None, start: str | None = None, real_ticks: bool = True) -> dict:
+    per = {s: compare_instrument(python_signals(s, data_dir), read_ea_log(ea_paths[s], s), start) for s in INSTRUMENTS}
+    note = ("Whole window covered by real ticks." if start is None else f"Real ticks only from {start}; both engines restricted to the shorter window.")
+    return {"verdict": verdict(per, real_ticks), "per": per, "window_start": start or WINDOW_START, "window_note": note}
+
+
+def main() -> None:
+    import argparse
+    ap = argparse.ArgumentParser(description="Study 21 comparison (no broker needed)")
+    ap.add_argument("--report", action="store_true", help="compare results/study21/Study21_<SYMBOL>.csv with the Python run and write FINDINGS.md")
+    ap.add_argument("--ini", action="store_true", help="write the two fixed tester .ini files into results/study21/")
+    ap.add_argument("--window_start", default=None, help="only if real ticks cover a shorter window (decided by the pre-committed rule)")
+    a = ap.parse_args()
+    out = os.path.join(REPO, OUT_DIR)
+    os.makedirs(out, exist_ok=True)
+    if a.ini:
+        for s in INSTRUMENTS:
+            open(os.path.join(out, f"tester_{s}.ini"), "w", newline="\n").write(tester_ini(s, f"Study21_report_{s}"))
+        return
+    if a.report:
+        r = build_report({s: os.path.join(out, f"Study21_{s}.csv") for s in INSTRUMENTS}, start=a.window_start)
+        json.dump(r, open(os.path.join(out, "results.json"), "w", encoding="utf-8"), indent=1, default=str)
+        open(os.path.join(out, "FINDINGS.md"), "w", encoding="utf-8", newline="\n").write(render(r))
+        print(r["verdict"])
+
+
+if __name__ == "__main__":
+    main()
