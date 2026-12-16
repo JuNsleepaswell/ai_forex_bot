@@ -43,6 +43,14 @@ def _read(path: str) -> str:
         return f.read()
 
 
+# The carry figure lives in one specific place in each file; anchor on it instead of taking the first
+# "net Sharpe" anywhere in the document (any other study's prose may legitimately say "net Sharpe").
+#   lowfreq FINDINGS.md, Exp 9.1 row:  "... Gross Sharpe +0.415; net Sharpe +0.406; ..."
+#   README research table:             "Carry: gross Sharpe +0.415; net Sharpe +0.406 (passes gate); ..."
+LF_CARRY_NET_RE = r"Exp 9\.1[^\n]*?Gross Sharpe [+-]?\d+\.\d+; net Sharpe ([+-]?\d+\.\d+)"
+README_CARRY_NET_RE = r"Carry: gross Sharpe [+-]?\d+\.\d+; net Sharpe ([+-]?\d+\.\d+)"
+
+
 def _parse_number(text: str, pattern: str) -> float | None:
     """Extract first float matching a labelled pattern from text."""
     m = re.search(pattern, text)
@@ -118,6 +126,18 @@ class TestReadmeFindingsConsistency:
             "One of them was hand-edited."
         )
 
+    def test_carry_net_regex_ignores_other_net_sharpe_mentions(self):
+        """Regression: the carry figure is read from its own location, not the first 'net Sharpe' in the file."""
+        readme = ("Bug entry: fleet net Sharpe +26.7 after costs.\n"
+                  "| Carry | Carry: gross Sharpe +0.415; net Sharpe +0.406 (passes gate); 3/3 |\n"
+                  "Study X: net Sharpe -9.9")
+        lf = ("| **Exp 9.0 -- other** | ... net Sharpe +5.0 |\n"
+              "| **Exp 9.1 -- FX carry** | rule | gate | **FAILS**. Gross Sharpe +0.415; net Sharpe +0.406; demeaned +0.075 |\n"
+              "| **Exp 9.2 -- momentum** | ... **FAILS**. Gross Sharpe -0.111; net Sharpe -0.143 |")
+        assert _parse_number(readme, README_CARRY_NET_RE) == 0.406
+        assert _parse_number(lf, LF_CARRY_NET_RE) == 0.406
+        assert _parse_number("no carry here: net Sharpe +1.0", README_CARRY_NET_RE) is None
+
     def test_carry_net_sharpe_matches(self):
         """README carry net Sharpe must match lowfreq FINDINGS.md."""
         if not os.path.exists(FINDINGS_LF):
@@ -125,8 +145,8 @@ class TestReadmeFindingsConsistency:
         findings = _read(FINDINGS_LF)
         readme   = _read(README_PATH)
 
-        lf_net = _parse_number(findings, r"net Sharpe ([+-]?\d+\.\d+)")
-        re_net = _parse_number(readme,   r"net Sharpe ([+-]?\d+\.\d+)")
+        lf_net = _parse_number(findings, LF_CARRY_NET_RE)
+        re_net = _parse_number(readme,   README_CARRY_NET_RE)
         assert lf_net is not None, "Could not parse carry net Sharpe from lowfreq FINDINGS.md"
         assert re_net is not None, "Could not parse carry net Sharpe from README.md"
 
