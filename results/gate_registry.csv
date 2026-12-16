@@ -8,3 +8,4 @@ Study 13c live execution G1/G2,0,"built, not run -- closed by the DJI30 robustne
 Study 14 combined trend+carry portfolio (G1-G9),9,"src/study14_combined.py gates G1-G9; closing rule G1/G5/G8/G9"
 Study 15 COT small-trader contrarian screen (S1-S4),4,"src/study15_cot.py gates S1-S4; counted even if the idea is killed; closing rule S1/S4"
 Study 17 candlestick patterns + D1 trend filter (S1-S4 x 3 patterns),12,"src/study17_candlestick.py gates S1-S4; three patterns counted (engulfing, pin bar, inside bar) even if killed; closing rule S1/S4"
+Study 18 raw-price 1D CNN walk-forward screen (S1-S4),4,"src/study18_cnn_raw.py gates S1-S4; counted even if the idea is killed; closing rule S1/S4"
