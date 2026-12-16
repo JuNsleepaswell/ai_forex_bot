@@ -119,7 +119,10 @@ if SRC not in sys.path:
 import study24_turn_of_month as s24  # noqa: E402  (shared window / cost / Sharpe / null mechanics; its constants are frozen and unchanged)
 
 DATA_DIR = os.path.join(REPO, OUT_DIR)
-AMENDMENTS: list = []       # dated, post-constants decisions ONLY (outside the frozen block)
+AMENDMENTS: list = [       # dated, post-constants decisions ONLY (outside the frozen block)
+    ("2026-12-16", "After the results, at the owner's request: a generated report-only caveat was added (the size of each T4 margin and the 2017-2026 decay of the window "
+                   "return against the earlier sub-periods). It is not a gate and changes no verdict; the 15-gate count is kept."),
+]
 
 
 def load_index(label: str) -> pd.Series:
@@ -269,6 +272,19 @@ def render(res: dict) -> str:
             rp = v["report"]
             L.append(f"- {k}: data {v['first_day']} .. {v['last_day']} ({v['n_days']} days, {v['n_windows']} windows); time in market {rp['time_in_market'] * 100:.1f}%; net Sharpe {f(rp['net_sharpe'])} vs buy-and-hold {f(rp['buy_hold_sharpe'])}; "
                      "net Sharpe at " + ", ".join(f"{a} {f(b)}" for a, b in rp["sensitivity_net_sharpe"].items()) + ".")
+    caveat = []
+    for k, v in res["indices"].items():
+        if v.get("evaluable"):
+            sp = list(v["T3"]["subperiods"].values())
+            early = [x for x in sp[:-1] if x["n_windows"]]
+            e_mean = sum(x["mean_gross_window_bp"] * x["n_windows"] for x in early) / sum(x["n_windows"] for x in early)
+            caveat.append((k, v["T4"]["net_sharpe"], v["T4"]["pass"], sp[-1]["mean_gross_window_bp"], e_mean))
+    L += ["", "## Report-only caveats (generated)", ""]
+    for k, t4, ok4, last, early in caveat:
+        L.append(f"- {k}: T4 net Sharpe {t4:+.3f} ({'a PASS' if ok4 else 'a FAIL'} against the > {GATE_T4_RECENT_NET_SHARPE:g} threshold"
+                 f"{'; the margin is under 0.05 Sharpe, economically zero' if ok4 and abs(t4) < 0.05 else ''}); mean gross window {last:+.1f} bp in {SUBPERIODS[-1][0]} vs {early:+.1f} bp in the earlier sub-periods.")
+    L.append(f"- Decay: the 2017-2026 gross window return is {'LOWER than the earlier-period mean in every evaluable index' if all(c[3] < c[4] for c in caveat) else 'not lower in every evaluable index'} "
+             f"({sum(1 for c in caveat if c[3] < c[4])} of {len(caveat)}).")
     L += ["", "## Data and cost notes", "",
           f"- Returns are log returns of each index's local-currency level from yfinance (^GDAXI is a performance index with dividends reinvested; ^FTSE and ^N225 are price indices).",
           f"- Spread: **assumed**, {SPREAD_BP_ROUND_TRIP:g} bp of mid per round trip in every year (half at entry, half at exit). It could NOT be measured: the connected server's quotes read bid = ask = 0 and the demo has no tick history. This is not the Study 24 treatment (measured by year); it is a flat assumption, stated before the run, with sensitivities above. No commission is charged (not measured for index CFDs).",

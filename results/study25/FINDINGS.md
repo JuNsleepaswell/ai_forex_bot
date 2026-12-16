@@ -43,6 +43,13 @@ A correlation well above zero means the non-US indices partly share the US month
 - FTSE100: data 1990-01-02 .. 2026-12-14 (9335 days, 443 windows); time in market 23.7%; net Sharpe +0.382 vs buy-and-hold +0.236; net Sharpe at spread x0 +0.412, spread x2 +0.353, swap x0 +0.580, swap x2 +0.184.
 - NIKKEI225: data 1990-01-04 .. 2026-12-14 (9065 days, 443 windows); time in market 24.4%; net Sharpe +0.154 vs buy-and-hold +0.049; net Sharpe at spread x0 +0.176, spread x2 +0.132, swap x0 +0.231, swap x2 +0.077.
 
+## Report-only caveats (generated)
+
+- DAX: T4 net Sharpe +0.014 (a PASS against the > 0 threshold; the margin is under 0.05 Sharpe, economically zero); mean gross window +11.9 bp in 2017-2026 vs +59.0 bp in the earlier sub-periods.
+- FTSE100: T4 net Sharpe -0.094 (a FAIL against the > 0 threshold); mean gross window +9.7 bp in 2017-2026 vs +53.0 bp in the earlier sub-periods.
+- NIKKEI225: T4 net Sharpe +0.167 (a PASS against the > 0 threshold); mean gross window +20.8 bp in 2017-2026 vs +24.1 bp in the earlier sub-periods.
+- Decay: the 2017-2026 gross window return is LOWER than the earlier-period mean in every evaluable index (3 of 3).
+
 ## Data and cost notes
 
 - Returns are log returns of each index's local-currency level from yfinance (^GDAXI is a performance index with dividends reinvested; ^FTSE and ^N225 are price indices).
@@ -52,4 +59,4 @@ A correlation well above zero means the non-US indices partly share the US month
 
 ## Amendments
 
-- none
+- 2026-12-16: After the results, at the owner's request: a generated report-only caveat was added (the size of each T4 margin and the 2017-2026 decay of the window return against the earlier sub-periods). It is not a gate and changes no verdict; the 15-gate count is kept.
