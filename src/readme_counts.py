@@ -15,6 +15,7 @@ and rewritten from code by this script.
   * hurdle : one-line hurdle-table summary from results/hurdle_table/hurdle_table.csv (descriptive only).
   * study19: one-line Study 19 feasibility verdict from results/study19/feasibility.json (no gates).
   * study20: one-line Study 20 status from results/study20/results.json (execution audit; gate G1).
+  * study21: one-line Study 21 status from results/study21/results.json (engine cross-check; gates X1-X3).
   * dji30  : one-line DJI30 status from exp2b_pair_breakeven.csv + results/dji30_robustness/results.json.
 
 Usage:  python src/readme_counts.py --write   # rewrite markers
@@ -78,11 +79,12 @@ def values() -> dict:
     from study17_candlestick import readme_status as study17_status
     from study18_cnn_raw import readme_status as study18_status
     from hurdle_table import readme_status as hurdle_status
+    from study21_engine_xcheck import readme_status as study21_status
     from study20_exec_audit import readme_status as study20_status, dependence_summary as dep13a_summary
     return {"tests": str(count_tests()), "gates": str(g), "fp": f"{g / 20:.1f}",
             "dji30": dji30_status(REPO), "h1": h1_verdict(REPO), "study14": study14_status(REPO), "study15": study15_status(REPO),
             "study17": study17_status(REPO),
-            "study18": study18_status(REPO), "hurdle": hurdle_status(REPO), "study19": study19_status(REPO), "study20": study20_status(REPO), "dep13a": dep13a_summary(REPO), **_carry_demean(REPO)}
+            "study18": study18_status(REPO), "hurdle": hurdle_status(REPO), "study19": study19_status(REPO), "study20": study20_status(REPO), "study21": study21_status(REPO), "dep13a": dep13a_summary(REPO), **_carry_demean(REPO)}
 
 
 def render(text: str, vals: dict) -> str:
