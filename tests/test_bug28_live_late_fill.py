@@ -147,3 +147,47 @@ class TestExecutionLiveStudy:
     def test_unknown_order_blocks_new_entries(self, tmp_path):
         import inspect
         assert "not st.unknown_order" in inspect.getsource(els)
+
+
+# ------------------------------------------------------------------------------ definite rejections do not wait
+class CountingFake(TimeoutFake):
+    def __init__(self, retcode, **kw):
+        super().__init__(late=False, **kw)
+        self.rc, self.polls_total = retcode, 0
+
+    def order_send(self, req):
+        return NS(retcode=self.rc, deal=0, order=0, comment="x")
+
+    def positions_get(self, symbol=None, **kw):
+        self.polls_total += 1
+        return super().positions_get(symbol=symbol)
+
+
+class TestAmbiguityClassification:
+    @pytest.mark.parametrize("rc", [10004, 10006, 10013, 10014, 10015, 10016, 10019])
+    def test_definite_codes(self, rc):
+        assert order_state.is_definite_rejection(NS(retcode=rc)) and not order_state.is_ambiguous(NS(retcode=rc))
+
+    @pytest.mark.parametrize("res", [None, NS(retcode=10012), NS(retcode=10031), NS(retcode=12345)])
+    def test_ambiguous_codes(self, res):
+        assert order_state.is_ambiguous(res)
+
+    def test_definite_rejection_makes_no_extra_polls_in_either_trader(self, tmp_path):
+        m = CountingFake(10016)
+        assert la.open_position(m, 1, sl_price=1.0990, lot_size=0.01) is False
+        assert m.polls_total == 1 and la.ORDER_STATE_UNKNOWN is False         # only the pre-send snapshot, no waiting
+        m2 = CountingFake(10019)
+        ctx, st, _ = _ctx(tmp_path, mt5=m2)
+        q = {"bid": 1.1, "ask": 1.10002, "mid": 1.10001, "point": 1e-5, "tick_value": 1.0, "tick_size": 1e-5, "time": els._now()}
+        row = els.send_market(ctx, st, "d1", "M", "entry", 1, 0.01, {"bar_utc": els._now(), "bar_close": 1.1}, q)
+        assert row["status"] == "REJECTED" and m2.polls_total == 1 and st.unknown_order is False
+
+    def test_unrecognised_code_polls_and_is_treated_as_unknown(self, tmp_path):
+        m = CountingFake(12345)
+        assert la.open_position(m, 1, sl_price=1.0990, lot_size=0.01) is False
+        assert m.polls_total > 2 and la.ORDER_STATE_UNKNOWN is True
+        m2 = CountingFake(12345)
+        ctx, st, _ = _ctx(tmp_path, mt5=m2)
+        q = {"bid": 1.1, "ask": 1.10002, "mid": 1.10001, "point": 1e-5, "tick_value": 1.0, "tick_size": 1e-5, "time": els._now()}
+        row = els.send_market(ctx, st, "d2", "M", "entry", 1, 0.01, {"bar_utc": els._now(), "bar_close": 1.1}, q)
+        assert row["status"] == "UNKNOWN_POSSIBLY_FILLED" and m2.polls_total > 2 and st.unknown_order is True

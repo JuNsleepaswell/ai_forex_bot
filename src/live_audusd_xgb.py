@@ -474,8 +474,8 @@ def close_position(mt5, position) -> bool:
     }
     result = mt5.order_send(req)
     ok = result is not None and result.retcode == mt5.TRADE_RETCODE_DONE
-    if not ok:
-        # Bug #28: a non-DONE result (above all a 10012 timeout) may still execute.  Look before calling it failed.
+    if not ok and order_state.is_ambiguous(result):
+        # Bug #28: an ambiguous result (None, 10012 timeout, 10031, unrecognised) may still execute.  Look before calling it failed.
         rec = order_state.reconcile_close(mt5, SYMBOL, position.ticket, window_s=RECONCILE_WINDOW_S)
         if rec["state"] == "closed":
             print(f"[CLOSE] ticket={position.ticket} closed although the request returned "
@@ -520,16 +520,15 @@ def open_position(mt5, direction: int, sl_price: float, lot_size: float) -> bool
     result = mt5.order_send(req)
     ok = result is not None and result.retcode == mt5.TRADE_RETCODE_DONE
     sl_pips = abs(price - sl_price) / PIP
-    if not ok:
-        # Bug #28: a non-DONE result may still fill.  Poll positions / deals by magic before treating the order as failed.
+    if not ok and order_state.is_ambiguous(result):
+        # Bug #28: an ambiguous result may still fill.  Poll positions / deals by magic before treating the order as failed.
         rec = order_state.reconcile_order(mt5, SYMBOL, MAGIC, known, deals_fn=lambda: _recent_deals(mt5), window_s=RECONCILE_WINDOW_S)
         if rec["state"] == "filled":
             print(f"[OPEN] order filled although the request returned {getattr(result, 'retcode', None)}; position(s) {rec['tickets']} (Bug #28)")
             return True
-        if order_state.is_indeterminate(result):
-            global ORDER_STATE_UNKNOWN
-            ORDER_STATE_UNKNOWN = True
-            print("[OPEN] ORDER STATE UNKNOWN (possibly filled): no further entries until restart; check the account")
+        global ORDER_STATE_UNKNOWN
+        ORDER_STATE_UNKNOWN = True
+        print("[OPEN] ORDER STATE UNKNOWN (possibly filled): no further entries until restart; check the account")
     if ok:
         print(f"[OPEN] {'BUY' if direction==1 else 'SELL'}  price={price:.5f}  "
               f"sl={sl_price:.5f} ({sl_pips:.1f}pip)  lots={lot_size}  retcode={result.retcode}  OK")

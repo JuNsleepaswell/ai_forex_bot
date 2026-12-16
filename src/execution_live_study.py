@@ -826,18 +826,22 @@ def send_market(ctx: Ctx, st: InstState, uid: str, arm: str, role: str, side: in
     result_time = _now()
     if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
         # Bug #28: a non-DONE result (above all a 10012 timeout) does not mean the order failed.  Look for the fill first.
-        if position_ticket is None:
-            rec = order_state.reconcile_order(mt5, st.symbol, MAGIC, known, window_s=RECONCILE_WINDOW_S)
+        # A definite refusal (10004/10006/10013-10016/10019) executed nothing: no waiting.  Ambiguous outcomes are looked up.
+        window = RECONCILE_WINDOW_S if order_state.is_ambiguous(res) else 0.0
+        if window == 0.0:
+            rec, late_pos = {"state": "rejected", "tickets": []}, None
+        elif position_ticket is None:
+            rec = order_state.reconcile_order(mt5, st.symbol, MAGIC, known, window_s=window)
             late_pos = rec["tickets"][0] if rec["state"] == "filled" else None
         else:
-            rec = order_state.reconcile_close(mt5, st.symbol, position_ticket, window_s=RECONCILE_WINDOW_S)
+            rec = order_state.reconcile_close(mt5, st.symbol, position_ticket, window_s=window)
             late_pos = position_ticket if rec["state"] == "closed" else None
         if late_pos is not None:
             deal, _ = _wait_for_deal(mt5, late_pos, "out" if role == "exit" else "in")
             if deal is not None:
                 return _finish_fill(ctx, st, intent, q, side, deal, send_time, result_time, late_pos,
                                     "" if res is None else res.retcode, "late fill found after a non-DONE result (Bug #28)")
-        unknown = order_state.is_indeterminate(res) or late_pos is not None
+        unknown = order_state.is_ambiguous(res) or late_pos is not None
         if unknown:
             st.unknown_order = True
             print(f"[{st.symbol}] ORDER STATE UNKNOWN (possibly filled): no new entries until restart/resync; check the account")
@@ -885,12 +889,15 @@ def send_limit(ctx: Ctx, st: InstState, uid: str, side: int, volume: float,
     result_time = _now()
     if res is None or res.retcode not in (mt5.TRADE_RETCODE_DONE, mt5.TRADE_RETCODE_PLACED):
         # Bug #28: the pending order (or even a fill) may exist although the call did not return PLACED.
-        rec = order_state.reconcile_order(mt5, st.symbol, MAGIC, known_pos, window_s=RECONCILE_WINDOW_S, known_orders=known_ord)
+        if order_state.is_ambiguous(res):
+            rec = order_state.reconcile_order(mt5, st.symbol, MAGIC, known_pos, window_s=RECONCILE_WINDOW_S, known_orders=known_ord)
+        else:
+            rec = {"state": "rejected", "tickets": []}                  # definite refusal: nothing to wait for
         if rec["state"] == "pending":
             res = SimpleNamespace(retcode=mt5.TRADE_RETCODE_PLACED, order=rec["tickets"][0],
                                   comment="pending order found after a non-PLACED result (Bug #28)")
         else:
-            unknown = order_state.is_indeterminate(res) or rec["state"] == "filled"
+            unknown = order_state.is_ambiguous(res) or rec["state"] == "filled"
             if unknown:
                 st.unknown_order = True
                 print(f"[{st.symbol}] ORDER STATE UNKNOWN (possibly filled): no new entries until restart/resync; check the account")

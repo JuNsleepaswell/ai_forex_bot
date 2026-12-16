@@ -61,6 +61,28 @@ def reconcile_close(mt5, symbol, ticket, window_s=30.0, interval_s=2.0, sleep=No
         sleep(interval_s)
 
 
-def is_indeterminate(result) -> bool:
-    """True when the retcode does not say the order was refused: no result at all, or a request timeout."""
-    return result is None or getattr(result, "retcode", None) == RETCODE_TIMEOUT
+# Retcodes that state the broker REFUSED the request: nothing was executed, so there is nothing to wait for.
+DEFINITE_REJECTIONS = frozenset({10004,   # requote
+                                 10006,   # request rejected
+                                 10013,   # invalid request
+                                 10014,   # invalid volume
+                                 10015,   # invalid price
+                                 10016,   # invalid stops
+                                 10019})  # no money
+SUCCESS_RETCODES = frozenset({10009})   # done (10008 'placed' on a market order is unexpected, so it is looked up)
+
+
+def is_definite_rejection(result) -> bool:
+    return result is not None and getattr(result, "retcode", None) in DEFINITE_REJECTIONS
+
+
+def is_ambiguous(result) -> bool:
+    """True when the outcome must be looked up: no result (None), 10012 timeout, 10031 no connection, or ANY code not known to be a
+    definite rejection or a success (an unrecognised code is treated as ambiguous)."""
+    if result is None:
+        return True
+    rc = getattr(result, "retcode", None)
+    return rc not in DEFINITE_REJECTIONS and rc not in SUCCESS_RETCODES
+
+
+is_indeterminate = is_ambiguous   # earlier name
