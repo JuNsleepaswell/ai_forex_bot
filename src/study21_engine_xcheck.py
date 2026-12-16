@@ -133,6 +133,8 @@ import study17_candlestick as s17  # noqa: E402  (the Python reference, imported
 EA_COLUMNS = ["symbol", "pattern", "direction", "signal_time", "d1_close", "d1_sma", "trend", "filtered", "entry_time", "entry_bar_open",
               "entry_fill", "spread_entry_pts", "exit_bar_time", "exit_bar_close", "exit_time", "exit_fill", "spread_exit_pts", "void_reason"]
 KEY = ["ticker", "entry_time", "direction"]
+PIN_TIE = s17.PIN_WICK_FRAC
+CAUSES = ("stored_bar_gap", "pin_exact_two_thirds_tie", "bars_differ_or_other")
 POINT = s17.POINT_SIZE
 
 
@@ -169,13 +171,15 @@ def read_ea_log(path: str, ticker: str) -> pd.DataFrame:
 
 def _multiset_match(py: pd.DataFrame, ea: pd.DataFrame) -> tuple:
     """Pair rows by (entry_time, direction) with multiplicity.  Returns (matched_py_idx, matched_ea_idx) aligned lists."""
+    py = py.sort_values(["entry_time", "direction", "pattern"], kind="stable")      # AMENDMENT 2026-12-16 (b): pair like with like inside a key
+    ea = ea.sort_values(["entry_time", "direction", "pattern"], kind="stable")
     py = py.assign(_k=py.groupby(KEY[1:]).cumcount())
     ea = ea.assign(_k=ea.groupby(KEY[1:]).cumcount())
     m = py.reset_index().merge(ea.reset_index(), on=["entry_time", "direction", "_k"], suffixes=("_py", "_ea"))
     return m["index_py"].tolist(), m["index_ea"].tolist()
 
 
-def classify_unmatched(py_all: pd.DataFrame, ea_all: pd.DataFrame, py_un: pd.DataFrame, ea_un: pd.DataFrame) -> list:
+def classify_unmatched(py_all: pd.DataFrame, ea_all: pd.DataFrame, py_un: pd.DataFrame, ea_un: pd.DataFrame, h1_index=None, h1=None) -> list:
     """Assign every unmatched Python or EA trade to exactly one MISMATCH_CLASS.  Returns rows (side, class, key fields)."""
     sk = ["signal_time", "pattern", "direction"]
     py_idx = py_all.set_index(sk)
@@ -189,6 +193,23 @@ def classify_unmatched(py_all: pd.DataFrame, ea_all: pd.DataFrame, py_un: pd.Dat
             return None
         return r.iloc[0] if isinstance(r, pd.DataFrame) else r
 
+    def stored_gap(t_sig) -> bool:
+        """True when Python's stored H1 file lacks any bar from t-2 to t+4 that the rules need (the tester builds its bars from ticks)."""
+        if h1_index is None:
+            return False
+        need = [t_sig + pd.Timedelta(hours=k) for k in range(-2, 5)]
+        return any(x not in h1_index for x in need)
+
+    def cause(r, c):
+        if c == "consecutive_gap" or stored_gap(r.signal_time):
+            return "stored_bar_gap"
+        if r.pattern == "pin_bar" and h1 is not None and r.signal_time in h1.index:
+            b = h1.loc[r.signal_time]
+            rng = b.High - b.Low
+            if rng > 0 and (abs((min(b.Open, b.Close) - b.Low) / rng - PIN_TIE) < 1e-9 or abs((b.High - max(b.Open, b.Close)) / rng - PIN_TIE) < 1e-9):
+                return "pin_exact_two_thirds_tie"
+        return "bars_differ_or_other"
+
     for r in py_un.itertuples():                      # Python trade the EA did not reproduce
         e = look(ea_idx, (r.signal_time, r.pattern, r.direction))
         if e is None:
@@ -199,22 +220,22 @@ def classify_unmatched(py_all: pd.DataFrame, ea_all: pd.DataFrame, py_un: pd.Dat
             c = "d1_alignment"
         else:
             c = "entry_timing"
-        rows.append({"side": "python_only", "class": c, "ticker": r.ticker, "pattern": r.pattern, "direction": r.direction,
+        rows.append({"side": "python_only", "class": c, "cause": cause(r, c), "ticker": r.ticker, "pattern": r.pattern, "direction": r.direction,
                      "signal_time": str(r.signal_time), "entry_time": str(r.entry_time)})
     for r in ea_un.itertuples():                      # EA trade Python does not have
         p = look(py_idx, (r.signal_time, r.pattern, r.direction))
         if p is None:
-            c = "pattern_definition"
+            c = "consecutive_gap" if stored_gap(r.signal_time) else "pattern_definition"   # AMENDMENT 2026-12-16 (a): Python excluded it for non-consecutive stored bars
         elif not bool(p["filtered"]):
             c = "d1_alignment"
         else:
             c = "entry_timing"
-        rows.append({"side": "ea_only", "class": c, "ticker": r.ticker, "pattern": r.pattern, "direction": r.direction,
+        rows.append({"side": "ea_only", "class": c, "cause": cause(r, c), "ticker": r.ticker, "pattern": r.pattern, "direction": r.direction,
                      "signal_time": str(r.signal_time), "entry_time": str(r.entry_time)})
     return rows
 
 
-def compare_instrument(py_all: pd.DataFrame, ea_all: pd.DataFrame, start=None) -> dict:
+def compare_instrument(py_all: pd.DataFrame, ea_all: pd.DataFrame, start=None, h1=None) -> dict:
     """All three gates and the mismatch classes for ONE instrument, inside the window."""
     py_all = _window(py_all, "entry_time", start)
     ea_all = _window(ea_all, "entry_time", start)
@@ -227,7 +248,7 @@ def compare_instrument(py_all: pd.DataFrame, ea_all: pd.DataFrame, start=None) -
     em = float(np.median(me["gross_pips"])) if n_m else float("nan")
     pd_ = me["gross_pips"].values - mp["gross_pips"].values if n_m else np.array([])
     un_py, un_ea = py.drop(index=ia), ea.drop(index=ib)
-    mism = classify_unmatched(py_all, ea_all, un_py, un_ea)
+    mism = classify_unmatched(py_all, ea_all, un_py, un_ea, None if h1 is None else h1.index, h1)
     # matched but the bar-based pips differ by more than the tolerance on that trade -> price_difference (a separate reported class)
     pdiff = int((np.abs(pd_) > GATE_X3_MAX_MEDIAN_PIPS_DIFF).sum()) if n_m else 0
     sp = (me["fill_pips"].values - me["gross_pips"].values) if n_m else np.array([])
@@ -243,7 +264,7 @@ def compare_instrument(py_all: pd.DataFrame, ea_all: pd.DataFrame, start=None) -
             "x3_pass": bool(n_m and dm <= GATE_X3_MAX_MEDIAN_PIPS_DIFF),
             "median_pair_diff": float(np.median(pd_)) if n_m else float("nan"), "price_difference_trades": pdiff,
             "mismatch_counts": {c: sum(1 for m in mism if m["class"] == c) for c in MISMATCH_CLASSES if c != "price_difference"} | {"price_difference": pdiff},
-            "mismatches": mism, "pattern_label_disagreements": lab,
+            "mismatches": mism, "mismatch_causes": {c: sum(1 for m in mism if m["cause"] == c) for c in CAUSES}, "pattern_label_disagreements": lab,
             "spread_handling_median_pips": float(np.median(sp)) if n_m else float("nan"),
             "spread_handling_p90_pips": float(np.percentile(sp, 90)) if n_m else float("nan"),
             "ea_median_spread_entry_pips": float(np.median(me["spread_entry_pts"]) / PIP_POINTS) if n_m else float("nan"),
@@ -286,14 +307,16 @@ def render(r: dict) -> str:
           "## Mismatch classes", "", "| Instrument | " + " | ".join(MISMATCH_CLASSES) + " |", "|---|" + "---|" * len(MISMATCH_CLASSES)]
     for s, v in r["per"].items():
         L.append(f"| {s} | " + " | ".join(str(v["mismatch_counts"][c]) for c in MISMATCH_CLASSES) + " |")
-    L += ["", "`price_difference` = matched trades whose bar-based pips differ by more than 0.1 pip between engines (tester bars are built from real ticks; the "
+    L += ["", "Cause of each unmatched trade (assigned by inspecting Python's stored bars): " + "; ".join(
+        f"{s}: " + ", ".join(f"{c} {v['mismatch_causes'][c]}" for c in CAUSES) for s, v in r["per"].items()) + ".",
+          "", "`price_difference` = matched trades whose bar-based pips differ by more than 0.1 pip between engines (tester bars are built from real ticks; the "
           "Python bars are the server's stored bars). Every unmatched trade is in exactly one of the other four classes.", "", "Examples (first 5 per instrument and class):", ""]
     for s, v in r["per"].items():
         seen = {}
         for m in v["mismatches"]:
             seen.setdefault(m["class"], []).append(m)
         for c, ms in seen.items():
-            L.append(f"- {s} / {c}: " + "; ".join(f"{m['side']} {m['pattern']} {int(m['direction']):+d} signal {m['signal_time']}" for m in ms[:5]))
+            L.append(f"- {s} / {c}: " + "; ".join(f"{m['side']} {m['pattern']} {int(m['direction']):+d} signal {m['signal_time']} [{m['cause']}]" for m in ms[:5]))
     L += ["", "## Spread handling (reported, not a gate)", "", "| Instrument | median (fill pips - bar pips) | p90 | EA median entry spread (pips) | pattern-label disagreements among matches |", "|---|---|---|---|---|"]
     for s, v in r["per"].items():
         L.append(f"| {s} | {_f(v['spread_handling_median_pips'])} | {_f(v['spread_handling_p90_pips'])} | {_f(v['ea_median_spread_entry_pips'])} | {v['pattern_label_disagreements']} |")
@@ -303,7 +326,12 @@ def render(r: dict) -> str:
     return "\n".join(L) + "\n"
 
 
-AMENDMENTS: list = []     # dated, post-constants decisions ONLY (outside the frozen block)
+AMENDMENTS: list = [     # dated, post-constants decisions ONLY (outside the frozen block)
+    ("2026-12-16", "(a) Classifier fix made AFTER the first comparison: an EA trade Python lacks was labelled pattern_definition even when Python's stored H1 file is "
+                   "missing bars the rules need; per the pre-committed class definition ('Python excludes for non-consecutive bars ... or the reverse') it is consecutive_gap. "
+                   "(b) Pairing fix: trades sharing a key are now paired in pattern order, so the 'pattern-label disagreements' line is not an artefact of arbitrary pairing. "
+                   "Both are reporting changes; matched counts, X1, X2 and X3 are unchanged by them. A 'cause' column was added to the unmatched list."),
+]
 
 
 def readme_status(repo: str) -> str:
@@ -316,7 +344,7 @@ def readme_status(repo: str) -> str:
 
 
 def build_report(ea_paths: dict, data_dir: str | None = None, start: str | None = None, real_ticks: bool = True) -> dict:
-    per = {s: compare_instrument(python_signals(s, data_dir), read_ea_log(ea_paths[s], s), start) for s in INSTRUMENTS}
+    per = {s: compare_instrument(python_signals(s, data_dir), read_ea_log(ea_paths[s], s), start, s17.load_bars(s, "H1", data_dir)) for s in INSTRUMENTS}
     note = ("Whole window covered by real ticks." if start is None else f"Real ticks only from {start}; both engines restricted to the shorter window.")
     return {"verdict": verdict(per, real_ticks), "per": per, "window_start": start or WINDOW_START, "window_note": note}
 

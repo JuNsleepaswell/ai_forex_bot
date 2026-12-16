@@ -195,3 +195,15 @@ class TestReport:
         txt = s21.render(r)
         assert "AGREE" in txt and "Mismatch classes" in txt and "Spread handling" in txt and "does not re-open Study 17" in txt
         assert "not yet run" in s21.readme_status(str(tmp_path))
+
+
+class TestStoredGapClassification:
+    def test_ea_trade_python_excluded_for_missing_stored_bars_is_consecutive_gap(self):
+        py = _mk()
+        f = py.index[py.filtered]
+        row = py.loc[f[5]]
+        ea = _ea_from(py.drop(index=[f[5]]).assign(), extra=_ea_from(py.loc[[f[5]]]))
+        h1 = pd.DataFrame({"Open": 1.0, "High": 1.0, "Low": 1.0, "Close": 1.0}, index=pd.date_range("2019-01-01", "2019-12-31", freq="h"))
+        h1 = h1.drop(index=[row.signal_time + pd.Timedelta(hours=2)])                       # the stored file lacks a bar the trade needs
+        v = s21.compare_instrument(py.drop(index=[f[5]]), ea, start="2019-01-01", h1=h1)
+        assert v["mismatch_counts"]["consecutive_gap"] == 1 and v["mismatch_causes"]["stored_bar_gap"] == 1

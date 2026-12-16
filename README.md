@@ -22,7 +22,7 @@ Before any methodology, here is what the research found.
 
 > **Study 20 (execution audit on a demo account; NOT RUNNABLE, G1 N/A):** <!--gen:study20-->Study 20 (execution audit on demo, `results/study20/FINDINGS.md`): NOT RUNNABLE (2026-12-16) -- the Study 13a account was a prop-firm evaluation account that has expired; G1 never evaluated (N/A in the registry, not counted); code kept, guard placeholder kept<!--/gen-->
 
-> **Study 21 (independent engine cross-check of Study 17: MQL5 EA in the MT5 Strategy Tester vs the Python backtest; verification, gates X1-X3):** <!--gen:study21-->Study 21 (independent engine cross-check, `results/study21/FINDINGS.md`): not yet run<!--/gen-->
+> **Study 21 (independent engine cross-check of Study 17: MQL5 EA in the MT5 Strategy Tester vs the Python backtest; verification, gates X1-X3):** <!--gen:study21-->Study 21 (independent engine cross-check, `results/study21/FINDINGS.md`): **AGREE** -- EURUSD: py 9182 / EA 9188 trades, 100.0% matched, median pips diff 0.000, USDJPY: py 9469 / EA 9477 trades, 100.0% matched, median pips diff 0.000<!--/gen-->
 
 Walk-forward XGBoost on 15 currency pairs, 30 random seeds per window, 24-bar purge gaps between training and test. The signal is real: gross edge confirmed out-of-sample across the fleet.
 

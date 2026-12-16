@@ -1,0 +1,339 @@
+{
+ "verdict": "AGREE",
+ "per": {
+  "EURUSD": {
+   "n_py": 9182,
+   "n_ea": 9188,
+   "n_matched": 9178,
+   "n_ea_void": 280,
+   "x1_rel_diff": 0.000653452406883032,
+   "x1_pass": true,
+   "match_share_py": 0.999564365062078,
+   "match_share_ea": 0.998911623857205,
+   "x2_pass": true,
+   "median_pips_py": -0.20000000000131024,
+   "median_pips_ea": -0.20000000000131024,
+   "median_pips_diff": 0.0,
+   "x3_pass": true,
+   "median_pair_diff": 0.0,
+   "price_difference_trades": 0,
+   "mismatch_counts": {
+    "pattern_definition": 10,
+    "d1_alignment": 0,
+    "entry_timing": 0,
+    "consecutive_gap": 4,
+    "price_difference": 0
+   },
+   "mismatches": [
+    {
+     "side": "python_only",
+     "class": "pattern_definition",
+     "cause": "pin_exact_two_thirds_tie",
+     "ticker": "EURUSD",
+     "pattern": "pin_bar",
+     "direction": -1.0,
+     "signal_time": "2019-08-30 11:00:00",
+     "entry_time": "2019-08-30 12:00:00"
+    },
+    {
+     "side": "python_only",
+     "class": "pattern_definition",
+     "cause": "pin_exact_two_thirds_tie",
+     "ticker": "EURUSD",
+     "pattern": "pin_bar",
+     "direction": 1.0,
+     "signal_time": "2019-10-25 02:00:00",
+     "entry_time": "2019-10-25 03:00:00"
+    },
+    {
+     "side": "python_only",
+     "class": "pattern_definition",
+     "cause": "pin_exact_two_thirds_tie",
+     "ticker": "EURUSD",
+     "pattern": "pin_bar",
+     "direction": -1.0,
+     "signal_time": "2020-02-04 23:00:00",
+     "entry_time": "2020-02-05 00:00:00"
+    },
+    {
+     "side": "python_only",
+     "class": "pattern_definition",
+     "cause": "bars_differ_or_other",
+     "ticker": "EURUSD",
+     "pattern": "inside_bar",
+     "direction": 1.0,
+     "signal_time": "2025-05-26 17:00:00",
+     "entry_time": "2025-05-26 18:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "pattern_definition",
+     "cause": "pin_exact_two_thirds_tie",
+     "ticker": "EURUSD",
+     "pattern": "pin_bar",
+     "direction": 1.0,
+     "signal_time": "2018-03-27 08:00:00",
+     "entry_time": "2018-03-27 09:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "pattern_definition",
+     "cause": "pin_exact_two_thirds_tie",
+     "ticker": "EURUSD",
+     "pattern": "pin_bar",
+     "direction": 1.0,
+     "signal_time": "2020-01-06 21:00:00",
+     "entry_time": "2020-01-06 22:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "pattern_definition",
+     "cause": "bars_differ_or_other",
+     "ticker": "EURUSD",
+     "pattern": "engulfing",
+     "direction": -1.0,
+     "signal_time": "2022-03-17 12:00:00",
+     "entry_time": "2022-03-17 13:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "consecutive_gap",
+     "cause": "stored_bar_gap",
+     "ticker": "EURUSD",
+     "pattern": "engulfing",
+     "direction": -1.0,
+     "signal_time": "2024-07-02 09:00:00",
+     "entry_time": "2024-07-02 10:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "consecutive_gap",
+     "cause": "stored_bar_gap",
+     "ticker": "EURUSD",
+     "pattern": "inside_bar",
+     "direction": -1.0,
+     "signal_time": "2024-07-02 12:00:00",
+     "entry_time": "2024-07-02 13:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "consecutive_gap",
+     "cause": "stored_bar_gap",
+     "ticker": "EURUSD",
+     "pattern": "engulfing",
+     "direction": -1.0,
+     "signal_time": "2024-07-02 18:00:00",
+     "entry_time": "2024-07-02 19:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "pattern_definition",
+     "cause": "bars_differ_or_other",
+     "ticker": "EURUSD",
+     "pattern": "engulfing",
+     "direction": 1.0,
+     "signal_time": "2025-05-26 16:00:00",
+     "entry_time": "2025-05-26 17:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "pattern_definition",
+     "cause": "pin_exact_two_thirds_tie",
+     "ticker": "EURUSD",
+     "pattern": "pin_bar",
+     "direction": 1.0,
+     "signal_time": "2025-08-29 07:00:00",
+     "entry_time": "2025-08-29 08:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "pattern_definition",
+     "cause": "pin_exact_two_thirds_tie",
+     "ticker": "EURUSD",
+     "pattern": "pin_bar",
+     "direction": 1.0,
+     "signal_time": "2025-12-11 18:00:00",
+     "entry_time": "2025-12-11 19:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "consecutive_gap",
+     "cause": "stored_bar_gap",
+     "ticker": "EURUSD",
+     "pattern": "inside_bar",
+     "direction": 1.0,
+     "signal_time": "2026-02-26 21:00:00",
+     "entry_time": "2026-02-26 22:00:00"
+    }
+   ],
+   "mismatch_causes": {
+    "stored_bar_gap": 4,
+    "pin_exact_two_thirds_tie": 7,
+    "bars_differ_or_other": 3
+   },
+   "pattern_label_disagreements": 0,
+   "spread_handling_median_pips": -0.30000000000196536,
+   "spread_handling_p90_pips": 0.0,
+   "ea_median_spread_entry_pips": 0.3,
+   "window_days": 3269
+  },
+  "USDJPY": {
+   "n_py": 9469,
+   "n_ea": 9477,
+   "n_matched": 9467,
+   "n_ea_void": 256,
+   "x1_rel_diff": 0.0008448621818565846,
+   "x1_pass": true,
+   "match_share_py": 0.9997887844545359,
+   "match_share_ea": 0.9989448137596286,
+   "x2_pass": true,
+   "median_pips_py": 0.20000000000095497,
+   "median_pips_ea": 0.20000000000095497,
+   "median_pips_diff": 0.0,
+   "x3_pass": true,
+   "median_pair_diff": 0.0,
+   "price_difference_trades": 2,
+   "mismatch_counts": {
+    "pattern_definition": 3,
+    "d1_alignment": 0,
+    "entry_timing": 0,
+    "consecutive_gap": 9,
+    "price_difference": 2
+   },
+   "mismatches": [
+    {
+     "side": "python_only",
+     "class": "pattern_definition",
+     "cause": "stored_bar_gap",
+     "ticker": "USDJPY",
+     "pattern": "engulfing",
+     "direction": -1.0,
+     "signal_time": "2025-07-03 13:00:00",
+     "entry_time": "2025-07-03 14:00:00"
+    },
+    {
+     "side": "python_only",
+     "class": "pattern_definition",
+     "cause": "bars_differ_or_other",
+     "ticker": "USDJPY",
+     "pattern": "inside_bar",
+     "direction": -1.0,
+     "signal_time": "2025-05-26 17:00:00",
+     "entry_time": "2025-05-26 18:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "consecutive_gap",
+     "cause": "stored_bar_gap",
+     "ticker": "USDJPY",
+     "pattern": "engulfing",
+     "direction": 1.0,
+     "signal_time": "2021-06-16 12:00:00",
+     "entry_time": "2021-06-16 13:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "consecutive_gap",
+     "cause": "stored_bar_gap",
+     "ticker": "USDJPY",
+     "pattern": "engulfing",
+     "direction": 1.0,
+     "signal_time": "2021-06-18 19:00:00",
+     "entry_time": "2021-06-18 20:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "consecutive_gap",
+     "cause": "stored_bar_gap",
+     "ticker": "USDJPY",
+     "pattern": "engulfing",
+     "direction": 1.0,
+     "signal_time": "2024-07-02 12:00:00",
+     "entry_time": "2024-07-02 13:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "consecutive_gap",
+     "cause": "stored_bar_gap",
+     "ticker": "USDJPY",
+     "pattern": "pin_bar",
+     "direction": 1.0,
+     "signal_time": "2025-01-07 04:00:00",
+     "entry_time": "2025-01-07 05:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "pattern_definition",
+     "cause": "bars_differ_or_other",
+     "ticker": "USDJPY",
+     "pattern": "inside_bar",
+     "direction": -1.0,
+     "signal_time": "2025-05-26 19:00:00",
+     "entry_time": "2025-05-26 20:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "consecutive_gap",
+     "cause": "stored_bar_gap",
+     "ticker": "USDJPY",
+     "pattern": "engulfing",
+     "direction": -1.0,
+     "signal_time": "2025-07-03 12:00:00",
+     "entry_time": "2025-07-03 13:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "consecutive_gap",
+     "cause": "stored_bar_gap",
+     "ticker": "USDJPY",
+     "pattern": "engulfing",
+     "direction": 1.0,
+     "signal_time": "2025-10-23 18:00:00",
+     "entry_time": "2025-10-23 19:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "consecutive_gap",
+     "cause": "stored_bar_gap",
+     "ticker": "USDJPY",
+     "pattern": "pin_bar",
+     "direction": 1.0,
+     "signal_time": "2026-02-26 20:00:00",
+     "entry_time": "2026-02-26 21:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "consecutive_gap",
+     "cause": "stored_bar_gap",
+     "ticker": "USDJPY",
+     "pattern": "pin_bar",
+     "direction": 1.0,
+     "signal_time": "2026-02-26 22:00:00",
+     "entry_time": "2026-02-26 23:00:00"
+    },
+    {
+     "side": "ea_only",
+     "class": "consecutive_gap",
+     "cause": "stored_bar_gap",
+     "ticker": "USDJPY",
+     "pattern": "pin_bar",
+     "direction": 1.0,
+     "signal_time": "2026-02-26 23:00:00",
+     "entry_time": "2026-02-27 00:00:00"
+    }
+   ],
+   "mismatch_causes": {
+    "stored_bar_gap": 10,
+    "pin_exact_two_thirds_tie": 0,
+    "bars_differ_or_other": 2
+   },
+   "pattern_label_disagreements": 0,
+   "spread_handling_median_pips": -0.49999999999954525,
+   "spread_handling_p90_pips": 0.0,
+   "ea_median_spread_entry_pips": 0.5,
+   "window_days": 3269
+  }
+ },
+ "window_start": "2018-01-02 00:00",
+ "window_note": "Whole window covered by real ticks."
+}
