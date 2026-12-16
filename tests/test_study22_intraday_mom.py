@@ -244,3 +244,17 @@ class TestReport:
             assert needle in txt
         assert r["validation"]["pass"] and r["validation"]["before"]["corr"] >= 0.95 and r["validation"]["after"]["corr"] >= 0.95
         assert "not yet run" in s22.readme_status(str(tmp_path))
+
+
+class TestDecayLine:
+    def test_correlation_interval_and_paper_comparison(self):
+        rng = np.random.default_rng(0)
+        x = rng.normal(size=4000)
+        t = pd.DataFrame({"r_pred": x, "path": 0.126 * x + rng.normal(size=4000) * np.sqrt(1 - 0.126 ** 2)})
+        d = s22.decay_line(t)
+        assert d["paper_implied_corr"] == pytest.approx(np.sqrt(0.016)) and d["lo"] < d["corr"] < d["hi"] and d["paper_inside_ci"]
+        assert d["ratio"] == pytest.approx(d["corr"] / np.sqrt(0.016))
+
+    def test_rendered_line_present_with_the_measured_number(self):
+        r, trades = s22.run()
+        assert "Post-publication decay" in s22.render(r) and r["decay"]["corr"] == pytest.approx(np.corrcoef(trades["US500"].r_pred, trades["US500"].path)[0, 1])

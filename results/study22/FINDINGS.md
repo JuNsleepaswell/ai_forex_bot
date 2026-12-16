@@ -36,6 +36,8 @@ Correlation of the CFD's mapped 09:30->16:00 ET log return with the ^GSPC open-t
 | shifted -1 h | 2285 | 0.8609 | 0.8472 | 0.8789 |
 | shifted +1 h | 2051 | 0.8464 | 0.8440 | 0.8515 |
 
+**Post-publication decay (report-only):** the correlation between the signal (previous close to 10:00 ET return) and the 15:30-16:00 ET return is +0.031 (95% interval -0.010 .. +0.072, n=2290), against 0.126 implied by the paper's R-squared of 0.016 (sqrt; R-squared as supplied by the owner, not re-verified): 25% of the paper's level, outside our interval. That is consistent with decay after publication, but also with a different instrument (a CFD, not SPY), sample and time mapping; it does not by itself establish decay.
+
 ## Report-only: all instruments
 
 | Instrument | days | gross Sharpe | net Sharpe | mean gross bp | mean net bp | direction accuracy (Wilson 95%) | 09:30-10:00 signal: gross / net Sharpe (n) |
@@ -95,4 +97,4 @@ Cost = median over days of the mean of the entry and exit spreads, in bp of the 
 
 ## Amendments
 
-- none
+- 2026-12-16: After the results: a report-only line was added comparing the measured signal-return correlation with the correlation implied by the paper's reported R-squared (PAPER_R2 below, supplied by the owner and not re-verified here). It is not a gate and changes no verdict.

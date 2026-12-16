@@ -125,7 +125,11 @@ from study15_cot import month_thirds  # noqa: E402  (shared helper, unchanged)
 NY = ZoneInfo("America/New_York")
 SQRT_D = np.sqrt(ANN_DAYS)
 DATA_DIR = os.path.join(REPO, OUT_DIR)
-AMENDMENTS: list = []       # dated, post-constants decisions ONLY (outside the frozen block)
+AMENDMENTS: list = [       # dated, post-constants decisions ONLY (outside the frozen block)
+    ("2026-12-16", "After the results: a report-only line was added comparing the measured signal-return correlation with the correlation implied by the "
+                   "paper's reported R-squared (PAPER_R2 below, supplied by the owner and not re-verified here). It is not a gate and changes no verdict."),
+]
+PAPER_R2 = 0.016                    # R-squared of the predictive regression, as supplied by the owner (Gao, Han, Li & Zhou 2018); not re-verified
 SERVER_SWITCH = dt.date.fromisoformat(SERVER_SWITCH_DATE)
 VOL_COLS = ["0930"] + [f"09{m:02d}" for m in range(31, 60)] + ["1000"]
 
@@ -290,6 +294,16 @@ def evaluate(t: pd.DataFrame) -> dict:
             "all_pass": all(v["pass"] for v in gates.values()), "n_days": int(len(t))}
 
 
+def decay_line(t: pd.DataFrame) -> dict:
+    """Correlation of the signal r_pred with the 15:30-16:00 return, with a Fisher-z 95% interval, vs the correlation implied by the paper's R-squared."""
+    r = float(np.corrcoef(t.r_pred, t.path)[0, 1])
+    n = len(t)
+    z, se = np.arctanh(r), 1.0 / np.sqrt(n - 3)
+    lo, hi = float(np.tanh(z - 1.96 * se)), float(np.tanh(z + 1.96 * se))
+    implied = float(np.sqrt(PAPER_R2))
+    return {"corr": r, "lo": lo, "hi": hi, "n": int(n), "paper_r2": PAPER_R2, "paper_implied_corr": implied, "ratio": r / implied, "paper_inside_ci": bool(lo <= implied <= hi)}
+
+
 def by_year(t: pd.DataFrame) -> pd.DataFrame:
     rows = []
     for y, x in t.groupby(t.index.year):
@@ -361,6 +375,7 @@ def run(data_dir: str | None = None) -> dict:
         if sym == PRIMARY:
             res["instruments"][sym]["vol_split"] = vol_split(t)
     res["gates"] = evaluate(trades[PRIMARY])
+    res["decay"] = decay_line(trades[PRIMARY])
     return res, trades
 
 
@@ -399,7 +414,12 @@ def render(r: dict) -> str:
     for sh in (-1, 1):
         x = v[f"shift{sh:+d}h"]
         L.append(f"| shifted {sh:+d} h | {x['n']} | {_f(x['corr'], '{:.4f}')} | {_f(x['before'], '{:.4f}')} | {_f(x['after'], '{:.4f}')} |")
-    L += ["", "## Report-only: all instruments", "", "| Instrument | days | gross Sharpe | net Sharpe | mean gross bp | mean net bp | direction accuracy (Wilson 95%) | 09:30-10:00 signal: gross / net Sharpe (n) |", "|---|---|---|---|---|---|---|---|"]
+    dc = r["decay"]
+    L += ["", f"**Post-publication decay (report-only):** the correlation between the signal (previous close to 10:00 ET return) and the 15:30-16:00 ET return is "
+          f"{dc['corr']:+.3f} (95% interval {dc['lo']:+.3f} .. {dc['hi']:+.3f}, n={dc['n']}), against {dc['paper_implied_corr']:.3f} implied by the paper's R-squared of "
+          f"{dc['paper_r2']:.3f} (sqrt; R-squared as supplied by the owner, not re-verified): {dc['ratio']:.0%} of the paper's level, "
+          f"{'inside' if dc['paper_inside_ci'] else 'outside'} our interval. That is consistent with decay after publication, but also with a different instrument (a CFD, not SPY), "
+          "sample and time mapping; it does not by itself establish decay.", "", "## Report-only: all instruments", "", "| Instrument | days | gross Sharpe | net Sharpe | mean gross bp | mean net bp | direction accuracy (Wilson 95%) | 09:30-10:00 signal: gross / net Sharpe (n) |", "|---|---|---|---|---|---|---|---|"]
     for s, x in r["instruments"].items():
         st, o = x["stats"], x["open_only_signal"]
         tag = " (descriptive only, short sample)" if x["descriptive_only"] else ("" if s == PRIMARY else " (sibling, report-only)")
