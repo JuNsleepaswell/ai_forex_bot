@@ -408,12 +408,15 @@ def commission_probe(mt5, symbols=ALL_SYMBOLS) -> dict:
                                 "type_filling": mt5.ORDER_FILLING_IOC})
             if r is None or r.retcode != mt5.TRADE_RETCODE_DONE:
                 trips.append({"ok": False, "stage": "open", "retcode": getattr(r, "retcode", None), "comment": getattr(r, "comment", None)})
-                continue
+                out[sym] = {"trips": trips, "n_ok": sum(1 for t in trips if t.get("ok")), "commission_per_lot_median": None, "stopped": True}
+                print(f"[probe] {sym}: open failed (retcode {getattr(r, 'retcode', None)}); STOPPING, no retry", flush=True)
+                return out                                  # an order that fails or times out ends the probe: never retried
             time.sleep(HOLD_SECONDS)
             pos = [p for p in (mt5.positions_get(symbol=sym) or []) if p.magic == MAGIC]
             if not pos:
                 trips.append({"ok": False, "stage": "no_position_found"})
-                continue
+                out[sym] = {"trips": trips, "n_ok": 0, "commission_per_lot_median": None, "stopped": True}
+                return out
             ticket, cr = pos[0].ticket, None
             for _attempt in range(3):
                 tk2 = mt5.symbol_info_tick(sym)
@@ -608,6 +611,20 @@ def main() -> None:
             m["guard"] = g
             save("measurements.json", m)
             print({s: (v["trading_days"], v["n_ticks"]) for s, v in m["symbols"].items()})
+        finally:
+            mt5.shutdown()
+    elif stage == "rates":
+        mt5 = _mt5()
+        try:
+            require_guard(mt5)
+            m = load_json("measurements.json")
+            for sym in ALL_SYMBOLS:
+                tk = mt5.symbol_info_tick(sym)
+                m["symbols"][sym]["rate_mid"] = float((tk.bid + tk.ask) / 2)
+                m["symbols"][sym]["rate_bid_ask"] = [float(tk.bid), float(tk.ask)]
+                m["symbols"][sym]["rate_refreshed_utc"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M")
+            save("measurements.json", m)
+            print({s_: v["rate_mid"] for s_, v in m["symbols"].items()})
         finally:
             mt5.shutdown()
     elif stage == "probe":

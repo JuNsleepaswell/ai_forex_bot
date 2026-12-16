@@ -19,7 +19,12 @@
    "swap_long": 7.26,
    "swap_short": -18.25,
    "swap_mode": 1,
-   "rate_mid": 162.101
+   "rate_mid": 162.048,
+   "rate_bid_ask": [
+    162.048,
+    162.048
+   ],
+   "rate_refreshed_utc": "2026-12-16 12:26"
   },
   "EURUSD": {
    "n_ticks": 0,
@@ -35,7 +40,12 @@
    "swap_long": -6.74,
    "swap_short": 2.81,
    "swap_mode": 1,
-   "rate_mid": 1.07197
+   "rate_mid": 1.06983,
+   "rate_bid_ask": [
+    1.06983,
+    1.06983
+   ],
+   "rate_refreshed_utc": "2026-12-16 12:26"
   },
   "USDCAD": {
    "n_ticks": 0,
@@ -51,7 +61,12 @@
    "swap_long": 3.17,
    "swap_short": -9.81,
    "swap_mode": 1,
-   "rate_mid": 1.4460899999999999
+   "rate_mid": 1.4456,
+   "rate_bid_ask": [
+    1.4456,
+    1.4456
+   ],
+   "rate_refreshed_utc": "2026-12-16 12:26"
   }
  },
  "guard": {

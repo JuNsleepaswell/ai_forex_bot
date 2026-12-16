@@ -2,25 +2,136 @@
  "USDJPY": {
   "trips": [
    {
-    "ok": false,
-    "stage": "open",
-    "retcode": 10012,
-    "comment": "Request timeout"
+    "ok": true,
+    "deals": 2,
+    "volume": 0.01,
+    "commission_account_ccy": 0.04,
+    "fee_account_ccy": 0.0,
+    "per_lot": 4.0,
+    "entries": [
+     0,
+     1
+    ],
+    "spread_paid_points": 0.0
    },
    {
-    "ok": false,
-    "stage": "open",
-    "retcode": 10012,
-    "comment": "Request timeout"
+    "ok": true,
+    "deals": 2,
+    "volume": 0.01,
+    "commission_account_ccy": 0.04,
+    "fee_account_ccy": 0.0,
+    "per_lot": 4.0,
+    "entries": [
+     0,
+     1
+    ],
+    "spread_paid_points": 0.0
    },
    {
-    "ok": false,
-    "stage": "open",
-    "retcode": 10012,
-    "comment": "Request timeout"
+    "ok": true,
+    "deals": 2,
+    "volume": 0.01,
+    "commission_account_ccy": 0.04,
+    "fee_account_ccy": 0.0,
+    "per_lot": 4.0,
+    "entries": [
+     0,
+     1
+    ],
+    "spread_paid_points": 0.0
    }
   ],
-  "n_ok": 0,
-  "commission_per_lot_median": null
+  "n_ok": 3,
+  "commission_per_lot_median": 4.0
+ },
+ "USDCAD": {
+  "trips": [
+   {
+    "ok": true,
+    "deals": 2,
+    "volume": 0.01,
+    "commission_account_ccy": 0.04,
+    "fee_account_ccy": 0.0,
+    "per_lot": 4.0,
+    "entries": [
+     0,
+     1
+    ],
+    "spread_paid_points": 0.0
+   },
+   {
+    "ok": true,
+    "deals": 2,
+    "volume": 0.01,
+    "commission_account_ccy": 0.04,
+    "fee_account_ccy": 0.0,
+    "per_lot": 4.0,
+    "entries": [
+     0,
+     1
+    ],
+    "spread_paid_points": 0.0
+   },
+   {
+    "ok": true,
+    "deals": 2,
+    "volume": 0.01,
+    "commission_account_ccy": 0.04,
+    "fee_account_ccy": 0.0,
+    "per_lot": 4.0,
+    "entries": [
+     0,
+     1
+    ],
+    "spread_paid_points": 0.0
+   }
+  ],
+  "n_ok": 3,
+  "commission_per_lot_median": 4.0
+ },
+ "EURUSD": {
+  "trips": [
+   {
+    "ok": true,
+    "deals": 2,
+    "volume": 0.01,
+    "commission_account_ccy": 0.04,
+    "fee_account_ccy": 0.0,
+    "per_lot": 4.0,
+    "entries": [
+     0,
+     1
+    ],
+    "spread_paid_points": 0.0
+   },
+   {
+    "ok": true,
+    "deals": 2,
+    "volume": 0.01,
+    "commission_account_ccy": 0.04,
+    "fee_account_ccy": 0.0,
+    "per_lot": 4.0,
+    "entries": [
+     0,
+     1
+    ],
+    "spread_paid_points": 0.0
+   },
+   {
+    "ok": true,
+    "deals": 2,
+    "volume": 0.01,
+    "commission_account_ccy": 0.04,
+    "fee_account_ccy": 0.0,
+    "per_lot": 4.0,
+    "entries": [
+     0,
+     1
+    ],
+    "spread_paid_points": 0.0
+   }
+  ],
+  "n_ok": 3,
+  "commission_per_lot_median": 4.0
  }
 }

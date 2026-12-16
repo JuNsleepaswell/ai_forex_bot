@@ -26,7 +26,7 @@ Before any methodology, here is what the research found.
 
 > **Study 22 (intraday momentum in US index CFDs, one screen; gates S1-S5):** <!--gen:study22-->Study 22 (intraday momentum in US index CFDs, one screen, `results/study22/FINDINGS.md`): gross Sharpe -0.265, net -0.780; S1 FAIL, S2 FAIL, S3 FAIL, S4 FAIL, S5 FAIL -- idea KILLED<!--/gen-->
 
-> **Study 23 (retail broker cost re-check, Fusion Markets demo; gate C1):** <!--gen:study23-->Study 23 (retail broker cost re-check, `results/study23/FINDINGS.md`): C1 INCOMPLETE<!--/gen-->
+> **Study 23 (retail broker cost re-check, Fusion Markets demo; gate C1):** <!--gen:study23-->Study 23 (retail broker cost re-check, `results/study23/FINDINGS.md`): C1 INCOMPLETE (USDJPY commission 0.65 >= edge 0.53 pips)<!--/gen-->
 
 Walk-forward XGBoost on 15 currency pairs, 30 random seeds per window, 24-bar purge gaps between training and test. The signal is real: gross edge confirmed out-of-sample across the fleet.
 
