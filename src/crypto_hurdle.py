@@ -31,7 +31,7 @@ Z_SUM = 2.8                                                            # (z_{0.9
 REF_ACC = 0.509                                                        # best pooled OOS accuracy, forex Studies 18/29
 REACH_MAX = 0.55
 FIRST_MONTH, LAST_MONTH, DATA_END = "2017-08", "2026-11", "2026-11-30 23:59:59"
-RAW_DIR = sd.RAW_DIR
+RAW_DIR = os.environ.get("AI_FOREX_CRYPTO_RAW", sd.RAW_DIR)      # raw files are git-ignored; the env var lets worktrees share one download
 OUT_DIR = "results/crypto_hurdle"
 MIN_BARS_YEAR = 30                                                     # a calendar year with fewer return bars than this is shown but marked thin
 
