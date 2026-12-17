@@ -20,7 +20,7 @@ import pandas as pd
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW_DIR = os.path.join(REPO, "data", "crypto", "raw")
 HOST = "https://data.binance.vision"
-URL_FMT = HOST + "/data/spot/monthly/klines/{sym}/1d/{sym}-1d-{ym}.zip"
+URL_FMT = HOST + "/data/spot/monthly/klines/{sym}/{iv}/{sym}-{iv}-{ym}.zip"
 FIRST_MONTH = "2017-08"
 MS_PER_DAY = 86_400_000
 COLS = ["open_time", "open", "high", "low", "close", "volume", "close_time", "quote_volume", "trades", "taker_base", "taker_quote", "ignore"]
@@ -74,14 +74,14 @@ def _get(url: str, tries: int = 4, timeout: int = 60) -> bytes:
     raise DataError(f"download failed for {url}: {last}")
 
 
-def download_month(sym: str, ym: str, raw_dir: str = RAW_DIR) -> str:
+def download_month(sym: str, ym: str, raw_dir: str = RAW_DIR, interval: str = "1d") -> str:
     """Download one monthly zip and its checksum, verify, keep both under raw_dir/sym/.  A file already on disk is re-verified, not re-downloaded."""
-    d = os.path.join(raw_dir, sym)
+    d = os.path.join(raw_dir, sym) if interval == "1d" else os.path.join(raw_dir, interval, sym)      # 1d keeps its Study 30 location
     os.makedirs(d, exist_ok=True)
-    name = f"{sym}-1d-{ym}.zip"
+    name = f"{sym}-{interval}-{ym}.zip"
     zp, cp = os.path.join(d, name), os.path.join(d, name + ".CHECKSUM")
     if not (os.path.exists(zp) and os.path.exists(cp)):
-        url = URL_FMT.format(sym=sym, ym=ym)
+        url = URL_FMT.format(sym=sym, iv=interval, ym=ym)
         zb, cb = _get(url), _get(url + ".CHECKSUM")
         verify_zip(zb, cb.decode("utf-8"), name)
         open(zp, "wb").write(zb)
@@ -105,7 +105,7 @@ def to_ms(ts: np.ndarray, name: str = "") -> np.ndarray:
     raise DataError(f"mixed or unknown timestamp units in {name}: digit counts {sorted(units)}")
 
 
-def parse_zip(zip_bytes: bytes, name: str = "") -> pd.DataFrame:
+def parse_zip(zip_bytes: bytes, name: str = "", align_ms: int = MS_PER_DAY, on_misaligned: str = "raise") -> pd.DataFrame:
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as z:
         members = z.namelist()
         if len(members) != 1:
@@ -116,11 +116,19 @@ def parse_zip(zip_bytes: bytes, name: str = "") -> pd.DataFrame:
     if list(df.columns[:6]) != COLS[:6]:
         df.columns = COLS[:len(df.columns)]
     ms = to_ms(df["open_time"].values, name)
-    if (ms % MS_PER_DAY != 0).any():
-        raise DataError(f"{name}: open_time not aligned to 00:00 UTC")
+    off = ms % align_ms != 0
+    dropped = []
+    if off.any():
+        if on_misaligned != "drop":
+            raise DataError(f"{name}: open_time not aligned to the bar start (UTC)")
+        dropped = [pd.Timestamp(int(x), unit="ms") for x in ms[off]]          # logged by the caller, never snapped to the grid
+        df, ms = df[~off], ms[~off]
     out = df[["open", "high", "low", "close", "volume"]].astype(float).copy()
-    out.index = pd.to_datetime(ms, unit="ms", utc=True).tz_localize(None).normalize()
+    out.index = pd.to_datetime(ms, unit="ms", utc=True).tz_localize(None)
+    if align_ms == MS_PER_DAY:
+        out.index = out.index.normalize()
     out.index.name = "date"
+    out.attrs["dropped_off_grid"] = dropped
     return out
 
 
