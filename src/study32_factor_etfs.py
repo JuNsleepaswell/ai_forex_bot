@@ -98,3 +98,296 @@ OUT_DIR = "results/study32"
 # =============================================================================================
 # IMPLEMENTATION (added after the gates commit; the constants block above is frozen by tests/test_study32_factor_etfs.py)
 # =============================================================================================
+import json  # noqa: E402
+
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+sys.path.insert(0, SRC)
+import study31_published_rules as s31  # noqa: E402   (generic simulator, statistics and paired bootstrap)
+import study32_data as sd32  # noqa: E402
+
+ALL = list(TICKERS)
+sim_arrays, sharpe_e, max_dd, cagr_m, worst_12m = s31.sim_arrays, s31.sharpe_e, s31.max_dd, s31.cagr_m, s31.worst_12m
+
+
+# ---- monthly tables ---------------------------------------------------------------------------------------------------------------------------------------
+def build_monthly(frames: dict) -> pd.DataFrame:
+    """adjOpen on the first trading day of each calendar month, gap-free monthly PeriodIndex."""
+    fo = pd.DataFrame({t: sd32.month_first_open(frames[t]) for t in TICKERS})
+    return fo.reindex(pd.period_range(fo.index.min(), fo.index.max(), freq="M"))
+
+
+def holding_returns(fo: pd.DataFrame) -> pd.DataFrame:
+    return fo.shift(-1) / fo - 1.0
+
+
+def start_month(rule: str, frames: dict) -> pd.Period:
+    """First full calendar month AFTER the month of the ETF's first Tiingo bar (R5: the latest of the four)."""
+    members = MULTI_MEMBERS if rule == "R5" else (RULE_ETF[rule],)
+    return max(frames[t].index.min().to_period("M") + 1 for t in members)
+
+
+def rule_weights(rule: str, index: pd.PeriodIndex) -> pd.DataFrame:
+    W = pd.DataFrame(0.0, index=index, columns=ALL)
+    if rule == "R5":
+        for t in MULTI_MEMBERS:
+            W[t] = 0.25
+    else:
+        W[RULE_ETF[rule]] = 1.0
+    return W
+
+
+def bench_weights(index: pd.PeriodIndex) -> pd.DataFrame:
+    W = pd.DataFrame(0.0, index=index, columns=ALL)
+    W[BENCH] = 1.0
+    return W
+
+
+def holdout_months(rule: str, frames: dict, ret: pd.DataFrame) -> pd.PeriodIndex:
+    months = pd.period_range(start_month(rule, frames), HOLDOUT_END, freq="M")
+    members = MULTI_MEMBERS if rule == "R5" else (RULE_ETF[rule],)
+    need = list(members) + [BENCH, CASH]
+    bad = [str(h) for h in months if h not in ret.index or ret.loc[h, need].isna().any()]
+    if bad:
+        raise RuntimeError(f"{rule}: holdout months without data: {bad[:5]}")
+    return months
+
+
+# ---- statistics -------------------------------------------------------------------------------------------------------------------------------------------
+def regress(y: np.ndarray, x: np.ndarray, lags: int = NW_LAGS) -> dict:
+    """y = alpha + beta x + e.  Plain OLS standard errors and Newey-West (Bartlett weights, `lags` lags, no small-sample correction)."""
+    n = len(y)
+    X = np.column_stack([np.ones(n), x])
+    XtXi = np.linalg.inv(X.T @ X)
+    b = XtXi @ X.T @ y
+    e = y - X @ b
+    cov_ols = (e @ e / (n - 2)) * XtXi
+    u = X * e[:, None]
+    S = u.T @ u
+    for l in range(1, lags + 1):
+        G = u[l:].T @ u[:-l]
+        S = S + (1.0 - l / (lags + 1.0)) * (G + G.T)
+    cov_hac = XtXi @ S @ XtXi
+    se_o, se_h = np.sqrt(np.diag(cov_ols)), np.sqrt(np.diag(cov_hac))
+    return {"alpha": float(b[0]), "beta": float(b[1]), "t_alpha_ols": float(b[0] / se_o[0]), "t_beta_ols": float(b[1] / se_o[1]),
+            "t_alpha_hac": float(b[0] / se_h[0]), "t_beta_hac": float(b[1] / se_h[1])}
+
+
+def rolling_window_share(net_a, net_b, window: int = ROLLING_WINDOW) -> float:
+    a, b = np.concatenate([[1.0], np.cumprod(1 + np.asarray(net_a))]), np.concatenate([[1.0], np.cumprod(1 + np.asarray(net_b))])
+    if len(net_a) < window:
+        return float("nan")
+    ra, rb = a[window:] / a[:-window], b[window:] / b[:-window]
+    return float(np.mean(ra > rb))
+
+
+def stats_row(sim: dict, bil: np.ndarray, W: np.ndarray) -> dict:
+    net = sim["net"]
+    return {"N": int(len(net)), "cagr": cagr_m(net), "sharpe": sharpe_e(net - bil), "max_dd": max_dd(net), "ann_vol": float(net.std(ddof=1) * np.sqrt(ANN)), "worst_12m": worst_12m(net),
+            "trade_months": int((sim["traded"] > 1e-12).sum()), "cost_paid_pct": float(sim["cost"].sum() * 100.0), "final_equity": float(sim["equity"][-1])}
+
+
+def holm5(p_by: dict, diff_by: dict) -> dict:
+    """Step-down across the five rules with the explicit thresholds HOLM_THRESHOLDS (ascending p); stop at the first failure."""
+    order = sorted(p_by, key=lambda r: p_by[r])
+    res, failed = {}, False
+    for k, r in enumerate(order):
+        thr = HOLM_THRESHOLDS[k]
+        ok = (not failed) and p_by[r] < thr and diff_by[r] > 0
+        failed = failed or not ok
+        res[r] = {"p": p_by[r], "threshold": thr, "rank": k + 1, "pass": bool(ok)}
+    return res
+
+
+def evaluate_rule(rule: str, frames: dict = None, fo: pd.DataFrame = None) -> dict:
+    fo = fo if fo is not None else build_monthly(frames)
+    ret = holding_returns(fo)
+    months = holdout_months(rule, frames, ret)
+    Wr, Wb = rule_weights(rule, months).values, bench_weights(months).values
+    R = ret.loc[months].fillna(0.0).values
+    bil = ret.loc[months, CASH].values
+    out = {"months": months, "tables": {}, "N": len(months), "bil": bil}
+    for cname, c in COST_PER_SIDE.items():
+        s_r, s_b = sim_arrays(Wr, R, c), sim_arrays(Wb, R, c)
+        out["tables"][cname] = {RULE_NAMES[rule]: stats_row(s_r, bil, Wr), "SPY": stats_row(s_b, bil, Wb)}
+        if cname == "BASE":
+            out["net_r"], out["net_b"] = s_r["net"], s_b["net"]
+    ex_r, ex_b = out["net_r"] - bil, out["net_b"] - bil
+    boot = s31.paired_bootstrap(ex_r, ex_b, draws=BOOT_DRAWS, mean_block=BOOT_MEAN_BLOCK, seed=BOOT_SEED)
+    half = len(months) // 2
+    halves = {}
+    for nm, sl in (("first", slice(0, half)), ("second", slice(half, None))):
+        a = sim_arrays(Wr[sl], R[sl], COST_PER_SIDE["BASE"])["net"] - bil[sl]
+        b = sim_arrays(Wb[sl], R[sl], COST_PER_SIDE["BASE"])["net"] - bil[sl]
+        halves[nm] = {"start": str(months[sl][0]), "end": str(months[sl][-1]), "N": int(len(a)), "sharpe_rule": sharpe_e(a), "sharpe_bench": sharpe_e(b), "diff": sharpe_e(a) - sharpe_e(b)}
+    reg = regress(ex_r, ex_b)
+    active = out["net_r"] - out["net_b"]
+    te = float(active.std(ddof=1) * np.sqrt(ANN))
+    v = {"N": len(months), "start": str(months[0]), "end": str(months[-1]), "sharpe_rule": sharpe_e(ex_r), "sharpe_bench": sharpe_e(ex_b), "cagr_rule": cagr_m(out["net_r"]), "cagr_bench": cagr_m(out["net_b"]),
+         "dd_rule": max_dd(out["net_r"]), "dd_bench": max_dd(out["net_b"]), "vol_rule": float(out["net_r"].std(ddof=1) * np.sqrt(ANN)), "vol_bench": float(out["net_b"].std(ddof=1) * np.sqrt(ANN)),
+         "boot": boot, "halves": halves, "mde": float((MDE_Z_ALPHA + MDE_Z_POWER) * boot["se"]), "reg": reg, "alpha_ann": reg["alpha"] * ANN,
+         "tracking_error": te, "info_ratio": float(active.mean() * ANN / te) if te > 0 else float("nan"), "roll36_share": rolling_window_share(out["net_r"], out["net_b"])}
+    out["v"] = v
+    return out
+
+
+def gate_rows(v: dict, g1_pass: bool, g1_threshold: float = float("nan")) -> dict:
+    h = v["halves"]
+    return {
+        "G1": (g1_pass, f"Sharpe diff {v['boot']['diff_obs']:+.3f} (rule {v['sharpe_rule']:.3f} vs SPY {v['sharpe_bench']:.3f}); recentred p = {v['boot']['p']:.4f}", f"Holm threshold {g1_threshold:.4f}"),
+        "G2": (v["cagr_rule"] >= v["cagr_bench"], f"rule CAGR {v['cagr_rule'] * 100:+.2f}%", f">= SPY {v['cagr_bench'] * 100:+.2f}%"),
+        "G3": (h["first"]["diff"] > 0 and h["second"]["diff"] > 0, f"diff first {h['first']['diff']:+.3f}, second {h['second']['diff']:+.3f}", "both > 0"),
+        "G4": (v["dd_rule"] <= v["dd_bench"], f"rule maxDD {v['dd_rule'] * 100:.1f}%", f"<= SPY {v['dd_bench'] * 100:.1f}%"),
+    }
+
+
+def verdict(gates: dict) -> str:
+    if not gates["G1"][0]:
+        return "KILLED"
+    return "CONFIRMED" if all(g[0] for g in gates.values()) else "NOT CONFIRMED"
+
+
+def lower_risk_only(gates: dict, v: dict) -> bool:
+    return (not gates["G1"][0]) and gates["G4"][0] and v["vol_rule"] < v["vol_bench"]
+
+
+# ---- run, outputs ------------------------------------------------------------------------------------------------------------------------------------------
+def git_head() -> str:
+    import subprocess
+    dirty = subprocess.run(["git", "status", "--porcelain", "--", "src", "tests"], cwd=REPO, capture_output=True, text=True).stdout.strip()
+    if dirty:
+        raise SystemExit("refusing to open the HOLDOUT with uncommitted src/tests changes:\n" + dirty)
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def fmt_table(rows: dict) -> list:
+    L = ["| Strategy | CAGR | Sharpe (excess over BIL) | max DD | ann. vol | worst 12m | months with a trade | cost paid % | final equity |", "|---|---|---|---|---|---|---|---|---|"]
+    for k, s in rows.items():
+        L.append(f"| {k} | {s['cagr'] * 100:+.2f}% | {s['sharpe']:+.3f} | {s['max_dd'] * 100:.1f}% | {s['ann_vol'] * 100:.1f}% | {s['worst_12m'] * 100:+.1f}% | {s['trade_months']} | {s['cost_paid_pct']:.2f} | {s['final_equity']:.3f} |")
+    return L
+
+
+def render_findings(res: dict, gates: dict, verd: dict, commit: str) -> str:
+    L = ["# Study 32 -- factor ETFs (rule-based stock picking) vs SPY, post-launch only: FINDINGS", "",
+         f"Auto-generated by `src/study32_factor_etfs.py --holdout` from the single HOLDOUT run; no hand-entered numbers.  Gates are as frozen in commit `b26b55f`.  Producing commit: `{commit}`.", "",
+         "## Verdicts", "", "| Rule | Holding months | Verdict | Gates passed | lower-risk-only (report-only) | min detectable Sharpe difference at 80% power (report-only) |", "|---|---|---|---|---|---|"]
+    for r in RULE_IDS:
+        v = res[r]["v"]
+        L.append(f"| {r} {RULE_NAMES[r]} | {v['start']} .. {v['end']} ({v['N']}) | **{verd[r]}** | {sum(x[0] for x in gates[r].values())}/4 | {'YES' if lower_risk_only(gates[r], v) else 'no'} | {v['mde']:.3f} |")
+    L += ["", "## Report-only: risk and regression vs SPY (BASE cost; regression of monthly excess returns over BIL; t-stats with Newey-West HAC, 6 lags, and plain OLS)", "",
+          "| Rule | beta | t(beta) HAC | t(beta) OLS | alpha (monthly) | alpha (annualised) | t(alpha) HAC | t(alpha) OLS | tracking error | information ratio | vol rule / SPY | share of rolling 36m windows beating SPY |", "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for r in RULE_IDS:
+        v = res[r]["v"]
+        g = v["reg"]
+        L.append(f"| {r} {RULE_NAMES[r]} | {g['beta']:.3f} | {g['t_beta_hac']:.1f} | {g['t_beta_ols']:.1f} | {g['alpha'] * 100:+.3f}% | {v['alpha_ann'] * 100:+.2f}% | {g['t_alpha_hac']:+.2f} | {g['t_alpha_ols']:+.2f} | "
+                 f"{v['tracking_error'] * 100:.2f}% | {v['info_ratio']:+.2f} | {v['vol_rule'] * 100:.1f}% / {v['vol_bench'] * 100:.1f}% | {v['roll36_share'] * 100:.0f}% |")
+    for r in RULE_IDS:
+        L += ["", f"## {r} {RULE_NAMES[r]} vs SPY buy-and-hold (BASE {COST_PER_SIDE['BASE'] * 100:.3f}% per side unless stated)", "", "| Gate | Result | Value | Threshold |", "|---|---|---|---|"]
+        for k, (ok, val, thr) in gates[r].items():
+            L.append(f"| {k} | {'PASS' if ok else 'FAIL'} | {val} | {thr} |")
+        h = res[r]["v"]["halves"]
+        L += ["", "G3 half-split (BASE; each half starts empty and pays its own entry cost):", "", "| Half | first month | last month | months | Sharpe rule | Sharpe SPY | difference |", "|---|---|---|---|---|---|---|"]
+        for nm in ("first", "second"):
+            x = h[nm]
+            L.append(f"| {nm} | {x['start']} | {x['end']} | {x['N']} | {x['sharpe_rule']:+.3f} | {x['sharpe_bench']:+.3f} | {x['diff']:+.3f} |")
+        for cname in COST_PER_SIDE:
+            L += ["", f"### {r} HOLDOUT, {cname} = {COST_PER_SIDE[cname] * 100:.3f}% per side", ""] + fmt_table(res[r]["tables"][cname])
+    return "\n".join(L) + "\n"
+
+
+def render_note(res: dict, gates: dict, verd: dict, commit: str, dsum: pd.DataFrame, dl: str) -> str:
+    vs = "; ".join(f"{r} {RULE_NAMES[r]}: {verd[r]}" for r in RULE_IDS)
+    first = ", ".join(f"{x.ticker} {x.first_bar}" for x in dsum.itertuples())
+    return f"""# Study 32 NOTE
+
+**Question.** Do rule-based stock-selection ETFs (iShares MSCI factor ETFs: MTUM momentum, QUAL quality, VLUE value, USMV min vol, and an equal-weight blend) beat holding SPY, measured only on data after each ETF launched?  If professional rule-based stock picking cannot beat the index, a homemade retail bot is very unlikely to.
+
+**Verdict (HOLDOUT, opened once):** {vs}.
+
+**Producing commit (code that generated the holdout output):** `{commit}`.  Gates and constants frozen in `b26b55f`.  There is no development window; any bug found afterwards goes in the bug log and is reported, not silently re-run.
+
+**Data.** Tiingo end-of-day API (free account; key from the environment variable `TIINGO_API_KEY` only, never printed, logged or committed), adjOpen/adjClose (adjusted for splits and cash dividends).  Download date(s): {dl}.  First bars: {first}.  Raw prices are git-ignored (Tiingo personal-use terms) and a test fails if any is tracked; only derived statistics are committed.  Pre-launch index history is ignored.
+
+**Reading the design.**
+- Costs cancel for R1-R4 (one entry each, the same as SPY), so R1-R4 are pure selection tests; only R5 pays monthly rebalancing costs.
+- Holm is valid under dependence and is conservative here: the five rules are highly correlated with SPY and with each other.  The step-down thresholds in ascending-p order are 0.01, 0.0125, 0.0167, 0.025, 0.05.
+- Sharpe is on monthly returns in excess of BIL; the regression t-statistics are reported with Newey-West (6 lags) and with plain OLS standard errors.
+
+**Index and methodology changes (limitations; no fund was dropped or swapped).**
+- MTUM: the index changed on 2020-11-23 from the MSCI USA Momentum Index to the MSCI USA Momentum SR Variant Index (confirmed, iShares).
+- QUAL and VLUE: an index change on 2015-09-01 is reported by one secondary source (unverified).
+- USMV: none found.
+
+**Limitations.** US-domiciled ETFs (30% dividend withholding for Malaysians, the same for SPY); USD returns, not MYR; about 11-15 years of monthly data means low power (minimum detectable Sharpe differences are in FINDINGS); one fund family (iShares MSCI factors) only; the four funds are survivors by construction (all still exist in 2026); fund expense ratios are already inside the prices.
+"""
+
+
+def charts(res: dict, out: str) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    for r in RULE_IDS:
+        d = res[r]
+        x = d["months"].to_timestamp()
+        eq_r, eq_b = np.cumprod(1 + d["net_r"]), np.cumprod(1 + d["net_b"])
+        fig, ax = plt.subplots(figsize=(9, 4.5))
+        ax.plot(x, eq_r, label=f"{r} {RULE_NAMES[r]} (BASE)", color="#2a6fbb", lw=1.6)
+        ax.plot(x, eq_b, label="SPY buy-and-hold", color="#d9822b", lw=1.6)
+        ax.set_yscale("log"); ax.set_title(f"{r} holdout equity (log scale, start 1.0)"); ax.legend(fontsize=8); ax.grid(alpha=.25)
+        fig.tight_layout(); fig.savefig(os.path.join(out, f"equity_{r}.png"), dpi=130); plt.close(fig)
+        fig, ax = plt.subplots(figsize=(9, 3.8))
+        for eq, lab, c in ((eq_r, f"{r} {RULE_NAMES[r]}", "#2a6fbb"), (eq_b, "SPY", "#d9822b")):
+            ef = np.concatenate([[1.0], eq])
+            ax.plot(x, (ef / np.maximum.accumulate(ef) - 1.0)[1:] * 100, label=lab, color=c, lw=1.4)
+        ax.set_title(f"{r} holdout drawdown (%)"); ax.legend(); ax.grid(alpha=.25)
+        fig.tight_layout(); fig.savefig(os.path.join(out, f"drawdown_{r}.png"), dpi=130); plt.close(fig)
+
+
+def update_registry(gates: dict) -> None:
+    p = os.path.join(REPO, "results", "gate_registry.csv")
+    lines = open(p, "rb").read().decode("utf-8").split("\r\n")
+    for i, ln in enumerate(lines):
+        for r in RULE_IDS:
+            for g in GATES:
+                if ln.startswith('"Study 32') and f" {r} " in ln and f" {g} (" in ln:
+                    ok, val, thr = gates[r][g]
+                    lines[i] = ln[:-1] + f"; HOLDOUT {'PASS' if ok else 'FAIL'}: {val.replace(chr(34), '')} vs {thr}" + '"'
+    open(p, "wb").write("\r\n".join(lines).encode("utf-8"))
+
+
+def run_holdout(raw_dir: str = sd32.RAW_DIR) -> None:
+    commit = git_head()
+    out = os.path.join(REPO, OUT_DIR)
+    if os.path.exists(os.path.join(out, "holdout_gates.csv")):
+        raise SystemExit("the HOLDOUT has already been run once; it is not rerun")
+    frames = sd32.load_all(raw_dir)
+    dsum = sd32.summary(frames)
+    fo = build_monthly(frames)
+    res = {r: evaluate_rule(r, frames, fo) for r in RULE_IDS}
+    g1 = holm5({r: res[r]["v"]["boot"]["p"] for r in RULE_IDS}, {r: res[r]["v"]["boot"]["diff_obs"] for r in RULE_IDS})
+    gates = {r: gate_rows(res[r]["v"], g1[r]["pass"], g1[r]["threshold"]) for r in RULE_IDS}
+    verd = {r: verdict(gates[r]) for r in RULE_IDS}
+    os.makedirs(out, exist_ok=True)
+    pd.DataFrame([{"rule": r, "cost": c, "strategy": s, **st} for r in RULE_IDS for c, tab in res[r]["tables"].items() for s, st in tab.items()]).to_csv(os.path.join(out, "holdout_tables.csv"), index=False)
+    pd.DataFrame([{"rule": r, "gate": k, "pass": ok, "value": val, "threshold": thr, "holm_rank": g1[r]["rank"] if k == "G1" else "", "holm_p": g1[r]["p"] if k == "G1" else "", "holm_threshold": g1[r]["threshold"] if k == "G1" else ""}
+                  for r in RULE_IDS for k, (ok, val, thr) in gates[r].items()]).to_csv(os.path.join(out, "holdout_gates.csv"), index=False)
+    pd.DataFrame([{"rule": r, "half": nm, **x} for r in RULE_IDS for nm, x in res[r]["v"]["halves"].items()]).to_csv(os.path.join(out, "holdout_halves.csv"), index=False)
+    pd.DataFrame([{"rule": r, "verdict": verd[r], "lower_risk_only": lower_risk_only(gates[r], res[r]["v"]), "mde_sharpe_diff_80pct_power": res[r]["v"]["mde"], "boot_se": res[r]["v"]["boot"]["se"], **res[r]["v"]["reg"],
+                   "alpha_annualised": res[r]["v"]["alpha_ann"], "tracking_error": res[r]["v"]["tracking_error"], "information_ratio": res[r]["v"]["info_ratio"], "roll36_share": res[r]["v"]["roll36_share"],
+                   "vol_rule": res[r]["v"]["vol_rule"], "vol_spy": res[r]["v"]["vol_bench"]} for r in RULE_IDS]).to_csv(os.path.join(out, "holdout_verdicts.csv"), index=False)
+    dsum.to_csv(os.path.join(out, "data_summary.csv"), index=False)
+    log_p = os.path.join(raw_dir, "_download_log.json")
+    dl = ", ".join(sorted(set(json.load(open(log_p)).values()))) if os.path.exists(log_p) else "unknown"
+    open(os.path.join(out, "FINDINGS.md"), "w", encoding="utf-8", newline="\n").write(render_findings(res, gates, verd, commit))
+    open(os.path.join(out, "NOTE.md"), "w", encoding="utf-8", newline="\n").write(render_note(res, gates, verd, commit, dsum, dl))
+    charts(res, out)
+    update_registry(gates)
+    print(open(os.path.join(out, "FINDINGS.md"), encoding="utf-8").read())
+
+
+if __name__ == "__main__":
+    if "--holdout" in sys.argv:
+        run_holdout()
+    else:
+        raise SystemExit("Study 32 has no development window.  The HOLDOUT is opened once, with --holdout, only after the owner's review.")
