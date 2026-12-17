@@ -40,3 +40,125 @@ class TestPreCommit:
         for a in m.ASSETS:
             for g in m.GATES:
                 assert sum(1 for x in r if f" {a} {g} " in x) == 1
+
+
+# ==================================================== simulator tests (added with the implementation) ==========================================================
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+# Hand-computed toy.  Opens chosen so the open-to-open returns are exactly +10%, -10%, +10%, 0, +10%, -10%, +10%, +10%.
+OPENS = [100.0, 110.0, 99.0, 108.9, 108.9, 119.79, 107.811, 118.5921, 130.45131]
+DAYS = pd.date_range("2024-01-01", periods=8)
+R_HAND = [0.10, -0.10, 0.10, 0.00, 0.10, -0.10, 0.10, 0.10]
+POS_HAND = [0.0, 1.0, 1.0, 0.5, 0.5, 0.0, 0.0, 1.0]
+COST_HAND = 0.01
+# |change in position| by day: [0, 1, 0, .5, 0, .5, 0, 1]  ->  cost = 0.01 * that = [0, .01, 0, .005, 0, .005, 0, .01]
+NET_HAND = [0.0, -0.11, 0.10, -0.005, 0.05, -0.005, 0.0, 0.09]      # pos*r - cost, worked by hand
+EQUITY_FACTORS = [1.0, 0.89, 1.10, 0.995, 1.05, 0.995, 1.0, 1.09]
+
+
+class TestToySimulator:
+    def test_open_to_open_returns(self):
+        r = m.open_to_open(pd.Series(OPENS, index=pd.date_range("2024-01-01", periods=9)))
+        assert np.allclose(r.iloc[:8].values, R_HAND, atol=1e-12) and np.isnan(r.iloc[8])
+
+    def test_daily_returns_costs_and_final_equity_exactly(self):
+        sim = m.simulate(pd.Series(POS_HAND, index=DAYS), pd.Series(R_HAND, index=DAYS), COST_HAND)
+        assert np.allclose(sim["traded"].values, [0, 1, 0, 0.5, 0, 0.5, 0, 1], atol=1e-15)
+        assert np.allclose(sim["cost"].values, [0, 0.01, 0, 0.005, 0, 0.005, 0, 0.01], atol=1e-15)
+        assert np.allclose(sim["net"].values, NET_HAND, atol=1e-15)
+        assert np.allclose(sim["equity"].values, np.cumprod(EQUITY_FACTORS), atol=1e-14)
+        assert abs(sim["equity"].iloc[-1] - 1.0 * 0.89 * 1.10 * 0.995 * 1.05 * 0.995 * 1.0 * 1.09) < 1e-14
+        assert abs(sim["cost"].sum() - 0.03) < 1e-15
+
+    def test_stats_on_the_toy(self):
+        sim = m.simulate(pd.Series(POS_HAND, index=DAYS), pd.Series(R_HAND, index=DAYS), COST_HAND)
+        s = m.stats(sim)
+        assert s["N"] == 8 and s["position_changes"] == 4 and abs(s["time_in_market"] - 5 / 8) < 1e-15 and abs(s["total_cost_pct"] - 3.0) < 1e-12
+        assert abs(m.max_drawdown(NET_HAND) - (1 - 0.89)) < 1e-12                   # 1.0 -> 0.89 on day 1 is the worst peak-to-trough
+        assert abs(m.cagr(NET_HAND) - (np.prod(EQUITY_FACTORS) ** (365 / 8) - 1)) < 1e-9
+        x = np.array(NET_HAND)
+        assert abs(m.sharpe(NET_HAND) - x.mean() / x.std(ddof=1) * np.sqrt(365)) < 1e-12
+
+    def test_toy_signals_by_hand(self):
+        close = pd.Series([10, 11, 12, 11, 10, 9, 10, 12], dtype=float)
+        sig = m.rule_signals(close, rules=(("SMA", 3), ("TSMOM", 2)))
+        assert sig["SMA3"].tolist() == [0, 0, 1, 0, 0, 0, 1, 1]            # SMA3 at t=2 is 11 < 12; t=3 11.33 > 11; t=6 9.67 < 10; t=7 10.33 < 12
+        assert sig["TSMOM2"].tolist() == [0, 0, 1, 0, 0, 0, 0, 1]          # t=3 and t=6 are exactly 0% (not > 0): flat
+        ens = m.ensemble_signal(sig)
+        assert ens.tolist() == [0, 0, 1, 0, 0, 0, 0.5, 1]
+        assert m.to_return_day(ens).tolist()[1:] == [0, 0, 1, 0, 0, 0, 0.5] and np.isnan(m.to_return_day(ens).iloc[0])
+
+    def test_rule_is_flat_until_lookback_exists(self):
+        close = pd.Series(np.arange(1.0, 201.0))
+        sig = m.rule_signals(close)
+        assert sig["SMA100"].iloc[:99].sum() == 0 and sig["SMA100"].iloc[99] == 1
+        assert sig["TSMOM100"].iloc[:100].sum() == 0 and sig["TSMOM100"].iloc[100] == 1
+
+
+def random_bars(n=400, seed=0):
+    rng = np.random.default_rng(seed)
+    close = 100 * np.exp(np.cumsum(rng.normal(0, 0.03, n)))
+    open_ = np.r_[close[0], close[:-1]] * np.exp(rng.normal(0, 0.005, n))
+    return pd.DataFrame({"open": open_, "high": np.maximum(open_, close) * 1.01, "low": np.minimum(open_, close) * 0.99, "close": close, "volume": 1.0},
+                        index=pd.date_range("2020-01-01", periods=n))
+
+
+class TestNoLookahead:
+    @pytest.mark.parametrize("seed", [1, 2, 3, 4, 5])
+    def test_positions_up_to_t_ignore_everything_after_close_t(self, seed):
+        rng = np.random.default_rng(100 + seed)
+        bars = random_bars(seed=seed)
+        t = int(rng.integers(120, 380))                       # a random day, after the longest lookback
+        a_rules, a_ens, _ = m.strategy_positions(bars)
+        bad = bars.copy()
+        bad.iloc[t + 1:, :] = rng.uniform(1, 1000, size=bad.iloc[t + 1:, :].shape)       # overwrite every price after close t (open of t+1 included)
+        b_rules, b_ens, _ = m.strategy_positions(bad)
+        sig_a, sig_b = m.rule_signals(bars["close"]), m.rule_signals(bad["close"])
+        assert sig_a.iloc[:t + 1].equals(sig_b.iloc[:t + 1])                              # signals decided at or before close t
+        assert m.ensemble_signal(sig_a).iloc[:t + 1].equals(m.ensemble_signal(sig_b).iloc[:t + 1])
+        # return-day positions: pos_d is decided at close[d-1]; positions for d <= t+1 use only closes through t
+        assert a_ens.iloc[:t + 2].equals(b_ens.iloc[:t + 2])
+        assert a_rules.iloc[:t + 2].equals(b_rules.iloc[:t + 2])
+
+    def test_dev_evaluation_never_reads_bars_after_the_dev_end(self):
+        bars = random_bars(n=800, seed=9)
+        bars.index = pd.date_range("2020-01-01", periods=800)
+        d1 = m.evaluate_window(m.dev_bars(bars), "2020-06-01", "2021-12-31")["tables"]
+        bad = bars.copy()
+        bad.loc[bad.index > pd.Timestamp(m.DEV_BARS_END)] = 5.0                           # destroy everything after the DEV bars
+        d2 = m.evaluate_window(m.dev_bars(bad), "2020-06-01", "2021-12-31")["tables"]
+        assert d1 == d2
+
+
+class TestCostAccounting:
+    def test_total_cost_is_cost_times_sum_of_position_changes_including_entry(self):
+        rng = np.random.default_rng(7)
+        pos = pd.Series(rng.choice([0, 1 / 6, 0.5, 1.0], 300), index=pd.date_range("2024-01-01", periods=300))
+        r = pd.Series(rng.normal(0, 0.03, 300), index=pos.index)
+        for c in m.COST_PER_SIDE.values():
+            sim = m.simulate(pos, r, c)
+            expect = c * (abs(pos.iloc[0] - 0.0) + pos.diff().abs().iloc[1:].sum())
+            assert abs(sim["cost"].sum() - expect) < 1e-12
+
+    def test_constant_position_pays_the_cost_only_once(self):
+        r = pd.Series(np.random.default_rng(3).normal(0, 0.02, 100), index=pd.date_range("2024-01-01", periods=100))
+        sim = m.simulate(pd.Series(1.0, index=r.index), r, 0.005)
+        assert abs(sim["cost"].sum() - 0.005) < 1e-15 and sim["cost"].iloc[0] == 0.005 and (sim["cost"].iloc[1:] == 0).all()
+        half = m.simulate(pd.Series(0.5, index=r.index), r, 0.01)
+        assert abs(half["cost"].sum() - 0.005) < 1e-15
+
+    def test_flat_series_pays_nothing(self):
+        r = pd.Series(0.01, index=pd.date_range("2024-01-01", periods=10))
+        sim = m.simulate(pd.Series(0.0, index=r.index), r, 0.01)
+        assert sim["cost"].sum() == 0 and (sim["net"] == 0).all()
+
+    def test_benchmark_row_in_evaluate_window_pays_one_entry_cost(self):
+        bars = random_bars(n=300, seed=11)
+        out = m.evaluate_window(bars, "2020-03-01", "2020-10-01")["tables"]
+        for cname, c in m.COST_PER_SIDE.items():
+            assert abs(out[cname]["BUY_AND_HOLD"]["total_cost_pct"] - c * 100) < 1e-9 and out[cname]["BUY_AND_HOLD"]["position_changes"] == 1
+
+    def test_holdout_is_not_runnable_yet(self):
+        src = open(os.path.join(REPO, "src", "study30_crypto_trend.py"), encoding="utf-8").read()
+        assert "the HOLDOUT run is not implemented yet" in src
