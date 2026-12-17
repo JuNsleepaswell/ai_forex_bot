@@ -1,0 +1,19 @@
+rule,gate,pass,value,threshold,holm_p,holm_threshold
+R1,G1,False,Sharpe diff -0.157 (rule 0.455 vs benchmark 0.612); recentred p = 0.7139,Holm threshold 0.0250,0.7139,0.025
+R1,G2,True,rule maxDD 26.5%,<= 30.8% (0.60 x benchmark 51.3%),,
+R1,G3,False,rule CAGR +6.01%,>= +7.85% (benchmark +10.46%),,
+R1,G4,False,rule Sharpe 0.318 at STRESS,> benchmark 0.610,,
+R1,G5,False,rule Sharpe 0.455,> null p95 0.583 (186 offsets),,
+R1,G6,False,"diff first +0.143, second -0.424",both > 0,,
+R2,G1,False,Sharpe diff -0.099 (rule 0.246 vs benchmark 0.345); recentred p = 0.6445,Holm threshold 0.0167,0.6445,0.016666666666666666
+R2,G2,True,rule maxDD 14.7%,<= 28.4% (0.60 x benchmark 47.4%),,
+R2,G3,False,rule CAGR +2.89%,>= +3.88% (benchmark +5.18%),,
+R2,G4,False,rule Sharpe 0.007 at STRESS,> benchmark 0.333,,
+R2,G5,False,rule Sharpe 0.246,> null p95 0.355 (186 offsets),,
+R2,G6,False,"diff first -0.047, second -0.169",both > 0,,
+R3,G1,False,Sharpe diff -0.422 (rule 0.323 vs benchmark 0.745); recentred p = 0.9987,Holm threshold 0.0500,0.9987,0.05
+R3,G2,False,rule maxDD 24.0%,<= 14.0% (0.60 x benchmark 23.3%),,
+R3,G3,False,rule CAGR +5.48%,>= +9.78% (benchmark +13.04%),,
+R3,G4,False,rule Sharpe 0.203 at STRESS,> benchmark 0.742,,
+R3,G5,False,rule Sharpe 0.323,> null p95 0.673 (96 offsets),,
+R3,G6,False,"diff first -0.574, second -0.231",both > 0,,
