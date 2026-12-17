@@ -37,7 +37,7 @@ class TestPreCommit:
     def test_registry_row_and_gitignore(self):
         rows = open(os.path.join(REPO, "results", "gate_registry.csv"), encoding="utf-8").read().replace("\r\n", "\n").split("\n")
         r = [x for x in rows if x.startswith('"Study 26')]
-        assert len(r) == 1 and ",24," in r[0]
+        assert len(r) == 1 and ",N/A," in r[0] and "NOT RUN" in r[0]      # closed 2026-12-17: the 24 gates are N/A, not counted
         ig = open(os.path.join(REPO, ".gitignore"), encoding="utf-8").read()
         assert "results/study26/cache/" in ig
 

@@ -119,6 +119,10 @@ AMENDMENTS: list = [       # dated, post-constants decisions ONLY (outside the f
                    "documentation defines side as the side of the AGGRESSOR ('B' = buy aggressor, 'A' = sell aggressor), so the report-only trade-sign signal will treat side 'B' as "
                    "buyer-initiated and 'A' as seller-initiated, and will check the mapping against the data (buy-aggressor trades should print at or above the prevailing ask) before "
                    "using it. The report-only signal is not a gate."),
+    ("2026-12-17", "STUDY CLOSED AS NOT RUN (owner decision).  The licensed CME data (Databento GLBX.MDP3) was not purchased; no cost estimate was requested and nothing was downloaded.  "
+                   "The original Dukascopy route is closed: Dukascopy's Terms of Use bar scraper / robot / bot access without prior express written consent, so automated bulk "
+                   "tick download is not permitted; a permission request may be sent later.  The 24 gates were never evaluated and are N/A in results/gate_registry.csv (not "
+                   "counted).  The code and tests are kept; the analysis engine was never written.  If the study is reopened, the constants block is still the pre-registration."),
 ]
 
 
@@ -201,6 +205,11 @@ def download(client, free_credits: float | None = None, approved: bool = False) 
             client.timeseries.get_range(path=p, **request_args(sym))
         paths.append(p)
     return paths
+
+
+def readme_status(repo: str) -> str:
+    return ("Study 26 (top-of-book imbalance screen on CME 6E / M6E futures, `results/study26/NOTE.md`): NOT RUN -- licensed CME data not purchased and Dukascopy's terms "
+            "do not permit automated bulk download (permission request may be sent later); 24 gates registered as N/A, never evaluated")
 
 
 def main() -> None:

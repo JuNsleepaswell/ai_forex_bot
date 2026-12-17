@@ -1,0 +1,578 @@
+{
+ "validation": {
+  "years": [
+   {
+    "year": 2018,
+    "r07": 1.7166755246876164,
+    "r08": 1.1181719829233492,
+    "days": 15
+   },
+   {
+    "year": 2019,
+    "r07": 1.8057080627544828,
+    "r08": 1.413710813008623,
+    "days": 20
+   },
+   {
+    "year": 2020,
+    "r07": 1.5882605570007557,
+    "r08": 0.9931840715624255,
+    "days": 20
+   },
+   {
+    "year": 2021,
+    "r07": 1.4596859394126747,
+    "r08": 1.212739580833707,
+    "days": 15
+   },
+   {
+    "year": 2022,
+    "r07": 1.3963900662916822,
+    "r08": 1.1652482081739535,
+    "days": 15
+   },
+   {
+    "year": 2023,
+    "r07": 1.5365733707837386,
+    "r08": 1.1602656389812518,
+    "days": 15
+   },
+   {
+    "year": 2024,
+    "r07": 1.392678918909249,
+    "r08": 1.141977933201295,
+    "days": 20
+   },
+   {
+    "year": 2025,
+    "r07": 1.4026951246769888,
+    "r08": 1.1028735429198762,
+    "days": 20
+   },
+   {
+    "year": 2026,
+    "r07": 1.297142528710456,
+    "r08": 1.1952843584052812,
+    "days": 20
+   }
+  ],
+  "seasons_r07": {
+   "winter": 1.5321328306517015,
+   "summer": 1.5627954708041842
+  },
+  "v1_pass": true,
+  "v2_pass": true,
+  "hits": {
+   "always_eu|-1": {
+    "days": 2294,
+    "bars_found": 2291,
+    "hit_highlow": 0.7717154081187254,
+    "hit_open_close": 0.43299869052815365
+   },
+   "always_eu|0": {
+    "days": 2294,
+    "bars_found": 2291,
+    "hit_highlow": 0.9995635093845482,
+    "hit_open_close": 0.5556525534701003
+   },
+   "always_eu|1": {
+    "days": 2294,
+    "bars_found": 2290,
+    "hit_highlow": 0.5502183406113537,
+    "hit_open_close": 0.30393013100436683
+   },
+   "study22|0": {
+    "days": 2294,
+    "bars_found": 2291,
+    "hit_highlow": 0.986905281536447,
+    "hit_open_close": 0.5482322130074203
+   },
+   "always_us|0": {
+    "days": 2294,
+    "bars_found": 2291,
+    "hit_highlow": 0.9720646006110869,
+    "hit_open_close": 0.5412483631601921
+   }
+  },
+  "gap_days_pre_2022": {
+   "always_eu": {
+    "days": 80,
+    "bars_found": 80,
+    "hit_highlow": 1.0,
+    "hit_open_close": 0.575
+   },
+   "study22": {
+    "days": 80,
+    "bars_found": 80,
+    "hit_highlow": 0.6375,
+    "hit_open_close": 0.3625
+   },
+   "always_us": {
+    "days": 80,
+    "bars_found": 80,
+    "hit_highlow": 0.6375,
+    "hit_open_close": 0.3625
+   }
+  },
+  "v3_pass": true,
+  "all_pass": true
+ },
+ "tests": {
+  "A": {
+   "n_trades": 8770,
+   "evaluable": true,
+   "gates": {
+    "G1": {
+     "mean": -0.14380470048375477,
+     "t": -20.65480946240983,
+     "pass": false
+    },
+    "G2": {
+     "net_sharpe": -6.111154703351541,
+     "pass": false
+    },
+    "G3": {
+     "subperiods": [
+      {
+       "label": "2018-2020",
+       "net_total": -553.2982552366597,
+       "net_sharpe": -7.6322785221864375
+      },
+      {
+       "label": "2021-2023",
+       "net_total": -430.6597479408799,
+       "net_sharpe": -6.127475325750766
+      },
+      {
+       "label": "2024-2026",
+       "net_total": -277.2092200649899,
+       "net_sharpe": -4.450659269878538
+      }
+     ],
+     "n_positive": 0,
+     "pass": false
+    },
+    "G4": {
+     "net_sharpe_recent": -4.791064475944647,
+     "pass": false
+    },
+    "G5": {
+     "net_sharpe": -6.111154703351541,
+     "null_p95": -6.430217481469854,
+     "null_median": -6.88879881469824,
+     "pctile": 99.8,
+     "pass": true
+    }
+   },
+   "stats": {
+    "n": 8770,
+    "mean": -0.14380470048375477,
+    "t": -20.65480946240983,
+    "win_rate": 0.34572405929304445,
+    "avg_win": 0.5576365618448796,
+    "avg_loss": -0.514451251090311,
+    "payoff": 1.0839444177908852,
+    "breakeven_win_rate": 0.47985924742660085,
+    "t_day_clustered": -18.645564269630295
+   },
+   "gross_sharpe": -0.15615327865072964,
+   "mean_gross": -0.0034362355325411255,
+   "mean_cost": 0.14036846495121366,
+   "mean_fin": 0.0,
+   "killed_by": [
+    "G1",
+    "G4"
+   ],
+   "verdict": "KILLED",
+   "continuation": {
+    "n": 8770,
+    "mean": -0.1454840433116825,
+    "t": -20.83318687533216,
+    "win_rate": 0.34321550741163054,
+    "avg_win": 0.5653204466314157,
+    "avg_loss": -0.516928750729864,
+    "payoff": 1.0936138603883538,
+    "breakeven_win_rate": 0.4776429975556741,
+    "t_day_clustered": -18.684694082260993,
+    "net_sharpe": -6.123919830862119,
+    "mean_gross": -0.005115578360468835
+   },
+   "per_instrument": {
+    "AUDUSD": {
+     "n": 1176,
+     "mean": -0.03045745913511569,
+     "t": -2.143458497179256,
+     "win_rate": 0.3299319727891156,
+     "avg_win": 0.5915885958023349,
+     "avg_loss": -0.3367440953225914,
+     "payoff": 1.756789811668738,
+     "breakeven_win_rate": 0.36274074859362626,
+     "t_day_clustered": -2.143458497179256,
+     "net_total": -35.81797194289605,
+     "mean_cost": 0.04180526645985101,
+     "mean_gross": 0.01134780732473532
+    },
+    "EURUSD": {
+     "n": 1395,
+     "mean": -0.04787476861020111,
+     "t": -3.0299403898975044,
+     "win_rate": 0.4078853046594982,
+     "avg_win": 0.5941273135607906,
+     "avg_loss": -0.4901255976117681,
+     "payoff": 1.212194009975792,
+     "breakeven_win_rate": 0.45203991851100933,
+     "t_day_clustered": -3.0299403898975044,
+     "net_total": -66.78530221123054,
+     "mean_cost": 0.05164331658044116,
+     "mean_gross": 0.003768547970240061
+    },
+    "GBPUSD": {
+     "n": 1352,
+     "mean": -0.06907701980078987,
+     "t": -4.206296669495381,
+     "win_rate": 0.4031065088757396,
+     "avg_win": 0.5813610806709744,
+     "avg_loss": -0.5083443862903952,
+     "payoff": 1.1436362756229352,
+     "breakeven_win_rate": 0.4664970505359649,
+     "t_day_clustered": -4.206296669495381,
+     "net_total": -93.3921307706679,
+     "mean_cost": 0.04143786303748479,
+     "mean_gross": -0.027639156763305063
+    },
+    "NZDUSD": {
+     "n": 1185,
+     "mean": -0.05605386617950743,
+     "t": -4.059784664527773,
+     "win_rate": 0.32236286919831225,
+     "avg_win": 0.558475435611248,
+     "avg_loss": -0.34839532730537115,
+     "payoff": 1.602993472761878,
+     "breakeven_win_rate": 0.3841730724506815,
+     "t_day_clustered": -4.059784664527773,
+     "net_total": -66.4238314227163,
+     "mean_cost": 0.04576439141368024,
+     "mean_gross": -0.01028947476582719
+    },
+    "USDCAD": {
+     "n": 1360,
+     "mean": -0.04473118443877004,
+     "t": -2.9416338601140772,
+     "win_rate": 0.3897058823529412,
+     "avg_win": 0.5922121943025722,
+     "avg_loss": -0.4514540648398681,
+     "payoff": 1.3117883754411013,
+     "breakeven_win_rate": 0.43256554562836863,
+     "t_day_clustered": -2.9416338601140772,
+     "net_total": -60.83441083672726,
+     "mean_cost": 0.07375684070811338,
+     "mean_gross": 0.029025656269343322
+    },
+    "USDJPY": {
+     "n": 1092,
+     "mean": -0.06707990899547651,
+     "t": -4.660664730104307,
+     "win_rate": 0.3141025641025641,
+     "avg_win": 0.5571306635918097,
+     "avg_loss": -0.3529333487784394,
+     "payoff": 1.5785718904720423,
+     "breakeven_win_rate": 0.3878115648801774,
+     "t_day_clustered": -4.660664730104307,
+     "net_total": -73.25126062306036,
+     "mean_cost": 0.04532727781323726,
+     "mean_gross": -0.021752631182239267
+    },
+    "XAUUSD": {
+     "n": 1210,
+     "mean": -0.7145969549051496,
+     "t": -26.416939426775144,
+     "win_rate": 0.22727272727272727,
+     "avg_win": 0.3200420107809001,
+     "avg_loss": -1.0189025330481054,
+     "payoff": 0.31410463749017886,
+     "breakeven_win_rate": 0.7609744090926501,
+     "t_day_clustered": -26.416939426775144,
+     "net_total": -864.6623154352311,
+     "mean_cost": 0.7022847373955898,
+     "mean_gross": -0.012312217509559725
+    }
+   },
+   "exit_reasons": {
+    "stop": 5124,
+    "target": 2945,
+    "time": 701
+   }
+  },
+  "B": {
+   "n_trades": 4067,
+   "evaluable": true,
+   "gates": {
+    "G1": {
+     "mean": -0.08735992246123284,
+     "t": -9.199088599860383,
+     "pass": false
+    },
+    "G2": {
+     "net_sharpe": -2.632907206287055,
+     "pass": false
+    },
+    "G3": {
+     "subperiods": [
+      {
+       "label": "2018-2020",
+       "net_total": -120.52612415686409,
+       "net_sharpe": -2.639465371457966
+      },
+      {
+       "label": "2021-2023",
+       "net_total": -128.60905900664756,
+       "net_sharpe": -2.8115795959848278
+      },
+      {
+       "label": "2024-2026",
+       "net_total": -106.1576214863223,
+       "net_sharpe": -2.436567607317736
+      }
+     ],
+     "n_positive": 0,
+     "pass": false
+    },
+    "G4": {
+     "net_sharpe_recent": -2.246771883037666,
+     "pass": false
+    },
+    "G5": {
+     "net_sharpe": -2.632907206287055,
+     "null_p95": -1.9983661288494743,
+     "null_median": -2.4283480702376954,
+     "pctile": 21.3,
+     "pass": false
+    }
+   },
+   "stats": {
+    "n": 4067,
+    "mean": -0.08735992246123284,
+    "t": -9.199088599860383,
+    "win_rate": 0.4086550282763708,
+    "avg_win": 0.5489616091301451,
+    "avg_loss": -0.5270964652907008,
+    "payoff": 1.0414822433449358,
+    "breakeven_win_rate": 0.4898401655267479,
+    "t_day_clustered": -8.047169270589722
+   },
+   "gross_sharpe": -0.9850297286692868,
+   "mean_gross": -0.03220343368121037,
+   "mean_cost": 0.043034700761145635,
+   "mean_fin": -0.01212178801887683,
+   "killed_by": [
+    "G1",
+    "G4",
+    "G5"
+   ],
+   "verdict": "KILLED",
+   "continuation": {
+    "n": 4067,
+    "mean": -0.05461304224983612,
+    "t": -5.78711316300816,
+    "win_rate": 0.43766904352102287,
+    "avg_win": 0.5385414771940065,
+    "avg_loss": -0.5162724408550131,
+    "payoff": 1.0431342728697914,
+    "breakeven_win_rate": 0.48944409248022525,
+    "t_day_clustered": -5.081137385830353,
+    "net_sharpe": -1.666585443030977,
+    "mean_gross": 9.562162934615703e-05
+   },
+   "per_instrument": {
+    "AUDUSD": {
+     "n": 586,
+     "mean": -0.07620042235261984,
+     "t": -3.163235135265885,
+     "win_rate": 0.4061433447098976,
+     "avg_win": 0.5414364464890423,
+     "avg_loss": -0.49860724644548077,
+     "payoff": 1.0858976686538082,
+     "breakeven_win_rate": 0.4794099034807291,
+     "t_day_clustered": -3.163235135265885,
+     "net_total": -44.653447498635224,
+     "mean_cost": 0.017963429260475793,
+     "mean_gross": -0.048190181104535934
+    },
+    "EURUSD": {
+     "n": 592,
+     "mean": -0.0973896442538112,
+     "t": -3.9976649811248195,
+     "win_rate": 0.3918918918918919,
+     "avg_win": 0.5614294440908284,
+     "avg_loss": -0.5219619456314678,
+     "payoff": 1.075613746920981,
+     "breakeven_win_rate": 0.4817852076203609,
+     "t_day_clustered": -3.9976649811248195,
+     "net_total": -57.65466939825623,
+     "mean_cost": 0.014954525152688691,
+     "mean_gross": -0.06847866231984118
+    },
+    "GBPUSD": {
+     "n": 572,
+     "mean": -0.046783914049582216,
+     "t": -1.9049558357513214,
+     "win_rate": 0.4090909090909091,
+     "avg_win": 0.5843321182484975,
+     "avg_loss": -0.4837103979482528,
+     "payoff": 1.2080205857204027,
+     "breakeven_win_rate": 0.45289432828079074,
+     "t_day_clustered": -1.9049558357513214,
+     "net_total": -26.760398836361027,
+     "mean_cost": 0.011836419285390337,
+     "mean_gross": -0.022825838500383198
+    },
+    "NZDUSD": {
+     "n": 618,
+     "mean": -0.05730935123513497,
+     "t": -2.4513075527387773,
+     "win_rate": 0.40614886731391586,
+     "avg_win": 0.570411277261832,
+     "avg_loss": -0.48662236963496797,
+     "payoff": 1.172184660745697,
+     "breakeven_win_rate": 0.46036601679007644,
+     "t_day_clustered": -2.4513075527387773,
+     "net_total": -35.41717906331341,
+     "mean_cost": 0.018970238530440855,
+     "mean_gross": -0.028845437470216742
+    },
+    "USDCAD": {
+     "n": 611,
+     "mean": -0.06762861451945848,
+     "t": -2.8070079824245004,
+     "win_rate": 0.41080196399345337,
+     "avg_win": 0.560142013927687,
+     "avg_loss": -0.5053242471312183,
+     "payoff": 1.1084803808795547,
+     "breakeven_win_rate": 0.4742752216564846,
+     "t_day_clustered": -2.8070079824245004,
+     "net_total": -41.32108347138913,
+     "mean_cost": 0.021983761144345058,
+     "mean_gross": -0.029537736003683417
+    },
+    "USDJPY": {
+     "n": 566,
+     "mean": -0.04292305882272585,
+     "t": -1.723655194071693,
+     "win_rate": 0.4081272084805654,
+     "avg_win": 0.6022737457622351,
+     "avg_loss": -0.48781995989474375,
+     "payoff": 1.2346230070048527,
+     "breakeven_win_rate": 0.44750277647071074,
+     "t_day_clustered": -1.723655194071693,
+     "net_total": -24.29445129366283,
+     "mean_cost": 0.0188593960312066,
+     "mean_gross": -0.009667824132489218
+    },
+    "XAUUSD": {
+     "n": 522,
+     "mean": -0.23983060361727215,
+     "t": -7.916966879577244,
+     "win_rate": 0.43103448275862066,
+     "avg_win": 0.4161460535601911,
+     "avg_loss": -0.7367826166305018,
+     "payoff": 0.5648152442349075,
+     "breakeven_win_rate": 0.6390530790674491,
+     "t_day_clustered": -7.916966879577244,
+     "net_total": -125.19157508821607,
+     "mean_cost": 0.21655544847248134,
+     "mean_gross": -0.014923650239130148
+    }
+   },
+   "exit_reasons": {
+    "stop": 2317,
+    "target": 1633,
+    "time": 117
+   }
+  }
+ },
+ "skips": {
+  "A": {
+   "EURUSD": {
+    "no_sweep": 918,
+    "both_sides_bar": 172,
+    "asian_incomplete": 16
+   },
+   "GBPUSD": {
+    "no_sweep": 961,
+    "both_sides_bar": 212,
+    "asian_incomplete": 16
+   },
+   "USDJPY": {
+    "no_sweep": 1221,
+    "both_sides_bar": 26,
+    "asian_incomplete": 16
+   },
+   "AUDUSD": {
+    "no_sweep": 1137,
+    "both_sides_bar": 18,
+    "asian_incomplete": 16
+   },
+   "USDCAD": {
+    "no_sweep": 953,
+    "both_sides_bar": 40,
+    "asian_incomplete": 16
+   },
+   "NZDUSD": {
+    "no_sweep": 1129,
+    "asian_incomplete": 15,
+    "both_sides_bar": 10
+   },
+   "XAUUSD": {
+    "asian_incomplete": 17,
+    "no_sweep": 1092,
+    "both_sides_bar": 27
+   }
+  },
+  "B": {
+   "EURUSD": {
+    "both_sides_bar": 253,
+    "overlap_ignored": 155,
+    "bad_geometry": 3
+   },
+   "GBPUSD": {
+    "both_sides_bar": 270,
+    "overlap_ignored": 146,
+    "bad_geometry": 4,
+    "hold_incomplete_end_of_data": 1
+   },
+   "USDJPY": {
+    "both_sides_bar": 235,
+    "overlap_ignored": 142,
+    "bad_geometry": 8,
+    "hold_incomplete_end_of_data": 1
+   },
+   "AUDUSD": {
+    "overlap_ignored": 136,
+    "both_sides_bar": 277,
+    "bad_geometry": 7,
+    "hold_incomplete_end_of_data": 2
+   },
+   "USDCAD": {
+    "both_sides_bar": 281,
+    "overlap_ignored": 163,
+    "bad_geometry": 1,
+    "hold_incomplete_end_of_data": 1
+   },
+   "NZDUSD": {
+    "both_sides_bar": 280,
+    "overlap_ignored": 145,
+    "bad_geometry": 5,
+    "hold_incomplete_end_of_data": 1
+   },
+   "XAUUSD": {
+    "both_sides_bar": 249,
+    "overlap_ignored": 220,
+    "bad_geometry": 3,
+    "hold_incomplete_end_of_data": 1
+   }
+  }
+ },
+ "idx_n": 2335,
+ "invalid": false,
+ "carry_missing_share_B": 0.027784607819031228
+}
