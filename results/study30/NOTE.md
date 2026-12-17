@@ -14,3 +14,5 @@
 - Long-or-flat spot only; no shorting, leverage or perpetuals.  Cash earns 0%.
 - Two assets, one holdout period (2022-2026); crypto-regime dependence cannot be excluded.  Power: the minimum detectable Sharpe difference at 80% power is reported per asset in FINDINGS.
 - Six rules form one ensemble chosen before any result; the single-rule tables are descriptive, not a selection.
+
+**2026-12-17 (post-holdout presentation fix only; no result changed).** The G1 rows in FINDINGS.md, holdout_gates.csv and the registry now state the Holm thresholds explicitly (BTCUSDT 0.05, ETHUSDT 0.025) instead of the words "Holm-adjusted threshold". No number, gate, verdict or code changed.

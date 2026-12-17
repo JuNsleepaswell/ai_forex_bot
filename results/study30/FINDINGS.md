@@ -15,7 +15,7 @@ Holdout return days 2022-01-01 .. 2026-11-29 (1794 days).  Producing commit: `e4
 
 | Gate | Result | Value | Threshold |
 |---|---|---|---|
-| G1 | FAIL | Sharpe diff -0.057 (ens 0.298 vs B&H 0.355); recentred p = 0.5212 | Holm-adjusted threshold |
+| G1 | FAIL | Sharpe diff -0.057 (ens 0.298 vs B&H 0.355); recentred p = 0.5212 | Holm threshold 0.05 (larger of the two p-values) |
 | G2 | FAIL | ens maxDD 40.9% | <= 40.2% (0.60 x B&H 66.9%) |
 | G3 | PASS | ens CAGR +4.6% | >= +2.7% (B&H +5.4%) |
 | G4 | FAIL | ens Sharpe -0.105 at STRESS | > B&H 0.353 |
@@ -78,7 +78,7 @@ The six single rules are descriptive only and NOT a selection.
 
 | Gate | Result | Value | Threshold |
 |---|---|---|---|
-| G1 | FAIL | Sharpe diff +0.078 (ens 0.179 vs B&H 0.101); recentred p = 0.3763 | Holm-adjusted threshold |
+| G1 | FAIL | Sharpe diff +0.078 (ens 0.179 vs B&H 0.101); recentred p = 0.3763 | Holm threshold 0.025 (smaller of the two p-values) |
 | G2 | FAIL | ens maxDD 47.2% | <= 44.4% (0.60 x B&H 74.0%) |
 | G3 | PASS | ens CAGR -0.3% | >= -15.1% (B&H -15.1%) |
 | G4 | FAIL | ens Sharpe -0.119 at STRESS | > B&H 0.100 |

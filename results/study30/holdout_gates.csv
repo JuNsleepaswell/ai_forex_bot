@@ -1,11 +1,11 @@
 asset,gate,pass,value,threshold,holm_p,holm_threshold
-BTCUSDT,G1,False,Sharpe diff -0.057 (ens 0.298 vs B&H 0.355); recentred p = 0.5212,Holm-adjusted threshold,0.5212,0.05
+BTCUSDT,G1,False,Sharpe diff -0.057 (ens 0.298 vs B&H 0.355); recentred p = 0.5212,Holm threshold 0.05 (larger of the two p-values),0.5212,0.05
 BTCUSDT,G2,False,ens maxDD 40.9%,<= 40.2% (0.60 x B&H 66.9%),,
 BTCUSDT,G3,True,ens CAGR +4.6%,>= +2.7% (B&H +5.4%),,
 BTCUSDT,G4,False,ens Sharpe -0.105 at STRESS,> B&H 0.353,,
 BTCUSDT,G5,True,ens Sharpe 0.298,> null p95 0.263 (1435 offsets),,
 BTCUSDT,G6,False,"diff first -0.039, second -0.089",both > 0,,
-ETHUSDT,G1,False,Sharpe diff +0.078 (ens 0.179 vs B&H 0.101); recentred p = 0.3763,Holm-adjusted threshold,0.3763,0.025
+ETHUSDT,G1,False,Sharpe diff +0.078 (ens 0.179 vs B&H 0.101); recentred p = 0.3763,Holm threshold 0.025 (smaller of the two p-values),0.3763,0.025
 ETHUSDT,G2,False,ens maxDD 47.2%,<= 44.4% (0.60 x B&H 74.0%),,
 ETHUSDT,G3,True,ens CAGR -0.3%,>= -15.1% (B&H -15.1%),,
 ETHUSDT,G4,False,ens Sharpe -0.119 at STRESS,> B&H 0.100,,
