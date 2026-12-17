@@ -147,3 +147,16 @@ class TestHourlyLoader:
         assert out.attrs["dropped_off_grid"] == [pd.Timestamp("2024-01-01 02:28")]
         with pytest.raises(sd.DataError, match="aligned"):
             sd.parse_zip(self._zip(rows), "x", align_ms=3_600_000)               # the default stays strict
+
+
+def test_empty_flat_zero_volume_bars_dropped_other_bad_bars_kept_for_the_check():
+    s = hourly(10)
+    s.iloc[3] = [50.0, 50.0, 50.0, 50.0, 0.0]
+    out, empty = h.drop_empty_bars(s)
+    assert len(out) == 9 and empty == [s.index[3]]
+    s2 = hourly(10)
+    s2.iloc[4, s2.columns.get_loc("volume")] = 0.0                    # zero volume but not flat: must still fail the sanity check
+    out2, empty2 = h.drop_empty_bars(s2)
+    assert len(out2) == 10 and empty2 == []
+    with pytest.raises(sd.DataError):
+        sd.check_bars(out2)
