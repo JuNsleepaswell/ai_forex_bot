@@ -40,3 +40,5 @@ results/study17/trades.csv
 results/study18/cache/
 live_logs/
 mql5/*.ex5
+# Study 26 downloaded Databento data (licensed; never committed)
+results/study26/cache/
