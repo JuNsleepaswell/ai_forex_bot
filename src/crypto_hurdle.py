@@ -144,7 +144,7 @@ def build_tables(returns: dict) -> tuple:
 def md_table(df: pd.DataFrame) -> list:
     L = ["| Asset | Horizon | Cost (RT) | bars | mean abs r | median | p25 | p75 | break-even acc. | vs 50.9% (pp) | years of bars to detect | potentially reachable |", "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in df.itertuples():
-        yrs = "n/a" if np.isnan(r.years_needed) else (f"{r.years_needed:,.1f}" if r.years_needed < 1e4 else f"{r.years_needed:.2e}")
+        yrs = "n/a" if np.isnan(r.years_needed) else (f"{r.years_needed:.3f}" if r.years_needed < 1 else f"{r.years_needed:,.1f}")
         gap = "n/a" if np.isnan(r.gap_to_ref_pp) else f"{r.gap_to_ref_pp:+.2f}"
         L.append(f"| {r.asset} | {r.horizon} | {r.cost} {r.round_trip_pct:.2f}% | {r.n_bars} | {r.mean_abs * 100:.3f}% | {r.median_abs * 100:.3f}% | {r.p25_abs * 100:.3f}% | {r.p75_abs * 100:.3f}% | "
                  f"{r.p_be_text} | {gap} | {yrs} | {'**YES**' if r.potentially_reachable else 'no'} |")
@@ -217,9 +217,9 @@ def chart(full: pd.DataFrame, out: str) -> None:
                 if np.isnan(v):
                     ax.plot(x, 1.0, marker="x", color=col[cn], ms=9)           # impossible: plotted at 100%
     ax.axhline(REF_ACC, color="k", lw=1, ls=":")
-    ax.text(len(HORIZONS) - 0.55, REF_ACC + 0.006, "50.9% best forex OOS accuracy", ha="right", fontsize=8)
+    ax.text(-0.35, REF_ACC + 0.006, "50.9% best forex OOS accuracy", ha="left", fontsize=8)
     ax.axhline(REACH_MAX, color="grey", lw=1, ls="-.")
-    ax.text(len(HORIZONS) - 0.55, REACH_MAX + 0.006, "55% 'potentially reachable' line", ha="right", fontsize=8)
+    ax.text(-0.35, REACH_MAX + 0.006, "55% potentially-reachable line", ha="left", fontsize=8)
     ax.set_xticks(list(xs)); ax.set_xticklabels(HORIZONS)
     ax.set_ylim(0.48, 1.04); ax.set_ylabel("break-even directional accuracy"); ax.set_xlabel("holding horizon (one bar)")
     ax.set_title("Crypto break-even accuracy vs horizon (x = impossible, plotted at 100%)")
