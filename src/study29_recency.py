@@ -98,3 +98,422 @@ OUT_DIR = "results/study29"
 # =============================================================================================
 # IMPLEMENTATION (added after the gates commit; the constants block above is frozen by tests/test_study29_recency.py)
 # =============================================================================================
+import json  # noqa: E402
+
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+sys.path.insert(0, SRC)
+CACHE_DIR = os.path.join(OUT_DIR, "cache")           # git-ignored
+BASELINE_DATA = os.path.join(os.path.dirname(REPO), "ai_forex_bot", "data", "study17_demo")
+
+
+def _data_dir() -> str:
+    env = os.environ.get("AI_FOREX_DATA_DIR")
+    if env:
+        return env
+    local = os.path.join(REPO, "data", "study17_demo")
+    return local if os.path.isdir(local) else BASELINE_DATA
+
+
+os.environ["AI_FOREX_DATA_DIR"] = _data_dir()
+import study18_cnn_raw as s18  # noqa: E402
+from study15_cot import sharpe_d  # noqa: E402
+from study17_candlestick import PIP_SIZE, load_bars, load_financing, price_day, price_trades  # noqa: E402
+
+COST_PIPS = s18.COST_PIPS
+
+
+def load_all() -> tuple:
+    d = s18.DATA_DIR
+    h1s = {t: load_bars(t, "H1", d) for t in INSTRUMENTS}
+    h4s = {t: s18.load_h4(t, d) for t in INSTRUMENTS}
+    d1s = {t: load_bars(t, "D1", d) for t in INSTRUMENTS}
+    S_by = {t: s18.build_samples(t, h1s[t], h4s[t], d1s[t]) for t in INSTRUMENTS}
+    return S_by, h1s
+
+
+# =============================================================================================
+# PART 1
+# =============================================================================================
+def _window_cluster(times: pd.DatetimeIndex, windows: list):
+    """cluster id k, segment (0 first, 1 middle, 2 last) per sample time; -1 if outside every window."""
+    k = np.full(len(times), -1)
+    seg = np.full(len(times), 1)
+    for (kk, ts, te, xe) in windows:
+        m = (times >= te) & (times < xe)
+        k[m] = kk
+        seg[m & (times < te + pd.Timedelta(days=SEG_DAYS))] = 0
+        seg[m & (times >= xe - pd.Timedelta(days=SEG_DAYS))] = 2
+    return k, seg
+
+
+def part1_rows(S_by: dict, res: dict, model: str) -> pd.DataFrame:
+    """One row per (instrument, window k, segment): seed-averaged sums."""
+    recs = []
+    for t, S in S_by.items():
+        if t not in res[model]:
+            continue
+        idx, P = res[model][t]["idx"], res[model][t]["p"]
+        windows = s18.make_windows(S.times[-1] + pd.Timedelta(seconds=s18.BAR_SECONDS))
+        k, seg = _window_cluster(S.times[idx], windows)
+        y = S.y[idx]
+        pips = (S.exit_close[idx] - S.entry_open[idx]) / PIP_SIZE[t]
+        corr = ((P > 0.5) == (y == 1)[None, :]).astype(float)                     # seeds x n
+        d = np.where(P > P_FLAT_HIGH, 1.0, np.where(P < P_FLAT_LOW, -1.0, 0.0))
+        trade = (d != 0).astype(float)
+        edge = np.where(d != 0, d * pips[None, :] / COST_PIPS[t], 0.0)
+        for kk in np.unique(k[k >= 0]):
+            for sg in (0, 1, 2):
+                m = (k == kk) & (seg == sg)
+                if not m.any():
+                    continue
+                recs.append((t, int(kk), sg, int(m.sum()), float(corr[:, m].sum(axis=1).mean()), float(trade[:, m].sum(axis=1).mean()),
+                             float(edge[:, m].sum(axis=1).mean())))
+    return pd.DataFrame(recs, columns=["ticker", "k", "seg", "n", "correct", "trades", "edge_sum"])
+
+
+def _diff(rows: pd.DataFrame, ks=None):
+    g = rows if ks is None else rows[rows["k"].isin(ks)]
+    f, l = g[g["seg"] == 0], g[g["seg"] == 2]
+    nf, nl = f["n"].sum(), l["n"].sum()
+    tf, tl = f["trades"].sum(), l["trades"].sum()
+    acc = (f["correct"].sum() / nf - l["correct"].sum() / nl) * 100.0 if nf and nl else np.nan
+    edge = f["edge_sum"].sum() / tf - l["edge_sum"].sum() / tl if tf and tl else np.nan
+    return acc, edge
+
+
+def _diff_clusters(by_k: dict, draw: np.ndarray):
+    """bootstrap statistic from pre-aggregated per-cluster sums; by_k[k] = array [nF, cF, trF, eF, nL, cL, trL, eL]."""
+    a = np.sum([by_k[i] for i in draw], axis=0)
+    acc = (a[1] / a[0] - a[5] / a[4]) * 100.0 if a[0] and a[4] else np.nan
+    edge = a[3] / a[2] - a[7] / a[6] if a[2] and a[6] else np.nan
+    return acc, edge
+
+
+def part1_stats(rows: pd.DataFrame) -> dict:
+    def agg(g):
+        out = {}
+        for kk, h in g.groupby("k"):
+            v = np.zeros(8)
+            for sg, o in ((0, 0), (2, 4)):
+                x = h[h["seg"] == sg]
+                v[o:o + 4] = [x["n"].sum(), x["correct"].sum(), x["trades"].sum(), x["edge_sum"].sum()]
+            out[kk] = v
+        return out
+
+    def one(g):
+        by_k = agg(g)
+        ks = np.array(sorted(by_k))
+        pt = _diff(g)
+        rng = np.random.default_rng(BOOT_SEED)
+        boots = np.array([_diff_clusters(by_k, ks[rng.integers(0, len(ks), len(ks))]) for _ in range(BOOT_DRAWS)])
+        lo, hi = (100 - CI_LEVEL) / 2, 100 - (100 - CI_LEVEL) / 2
+        ci = lambda c: [float(np.nanpercentile(boots[:, c], lo)), float(np.nanpercentile(boots[:, c], hi))]  # noqa: E731
+        f, l = g[g["seg"] == 0], g[g["seg"] == 2]
+        return {"acc_diff_pp": float(pt[0]), "acc_ci": ci(0), "edge_diff_cm": float(pt[1]), "edge_ci": ci(1), "n_clusters": int(len(ks)),
+                "acc_first": float(f["correct"].sum() / f["n"].sum() * 100), "acc_last": float(l["correct"].sum() / l["n"].sum() * 100),
+                "edge_first": float(f["edge_sum"].sum() / f["trades"].sum()) if f["trades"].sum() else float("nan"),
+                "edge_last": float(l["edge_sum"].sum() / l["trades"].sum()) if l["trades"].sum() else float("nan"),
+                "n_first": float(f["n"].sum()), "n_last": float(l["n"].sum()), "trades_first": float(f["trades"].sum()), "trades_last": float(l["trades"].sum())}
+    out = {"pooled": one(rows), "per_instrument": {t: one(rows[rows["ticker"] == t]) for t in INSTRUMENTS if (rows["ticker"] == t).any()}}
+    m = rows[rows["seg"] == 1]
+    out["middle"] = {"acc": float(m["correct"].sum() / m["n"].sum() * 100) if m["n"].sum() else float("nan"),
+                     "edge_cm": float(m["edge_sum"].sum() / m["trades"].sum()) if m["trades"].sum() else float("nan"), "n": float(m["n"].sum())}
+    return out
+
+
+def part1_verdict(st: dict) -> str:
+    p = st["pooled"]
+    a_lo, a_hi = p["acc_ci"]
+    e_lo, e_hi = p["edge_ci"]
+    if a_lo > 0 and e_lo > 0:
+        return "first weeks CLEARLY BETTER (both lower bounds above 0)"
+    if a_lo > 0 or e_lo > 0:
+        return "MIXED (one lower bound above 0, the other not)"
+    if a_hi < 0 and e_hi < 0:
+        return "first weeks WORSE (both upper bounds below 0)"
+    return "NO CLEAR DIFFERENCE (the intervals include 0)"
+
+
+def run_part1(S_by: dict, h1s: dict) -> dict:
+    res = s18.run_models(S_by, h1s)
+    carry_sig, mk, _ = load_financing()
+    r = s18.run_study(S_by, res, carry_sig, mk)
+    pub = json.load(open(os.path.join(REPO, "results", "study18", "results.json"), encoding="utf-8"))
+    repro = {"xgb": {"now": r["eval_xgb"]["gross_sharpe"], "published": pub["eval_xgb"]["gross_sharpe"]},
+             "cnn": {"now": r["eval"]["gross_sharpe"], "published": pub["eval"]["gross_sharpe"]}}
+    for v in repro.values():
+        v["abs_diff"] = abs(v["now"] - v["published"])
+        v["reproduced"] = bool(v["abs_diff"] <= REPRO_TOL)
+    out = {"repro": repro, "models": {}}
+    for model in PART1_MODELS:
+        rows = part1_rows(S_by, res, model)
+        st = part1_stats(rows)
+        st["verdict"] = part1_verdict(st)
+        out["models"][model] = st
+    return out
+
+
+# =============================================================================================
+# PART 2
+# =============================================================================================
+def p2_windows(L: int) -> list:
+    """[(j, train_start, test_start, test_end)] for training length L months."""
+    out, j = [], 0
+    while True:
+        te = pd.Timestamp(OOS_START) + pd.DateOffset(months=RETRAIN_MONTHS * j)
+        xe = te + pd.DateOffset(months=TEST_MONTHS_P2)
+        if xe > pd.Timestamp(OOS_END):
+            return out
+        out.append((j, te - pd.DateOffset(months=L), te, xe))
+        j += 1
+
+
+def p2_split(times: pd.DatetimeIndex, ok: np.ndarray, ts, te, xe):
+    tr = np.flatnonzero((times >= ts) & (times < te))
+    tr = tr[:max(len(tr) - PURGE_BARS, 0)]
+    tr = tr[ok[tr]]
+    test = np.flatnonzero((times >= te) & (times < xe) & ok)
+    return tr, test
+
+
+def _fit_cell(bf: np.ndarray, y: np.ndarray, tr, te, outp: str) -> str:
+    if os.path.exists(outp):
+        return outp
+    from xgboost import XGBClassifier
+    P = np.empty((len(SEEDS), len(te)))
+    for i, s in enumerate(SEEDS):
+        m = XGBClassifier(**s18.XGB_PARAMS, random_state=s).fit(bf[tr], y[tr])
+        P[i] = m.predict_proba(bf[te])[:, 1]
+    tmp = outp + ".tmp.npz"
+    np.savez(tmp, p=P)
+    os.replace(tmp, outp)
+    return outp
+
+
+def run_part2_models(S_by: dict, h1s: dict, n_jobs: int = 4) -> dict:
+    from joblib import Parallel, delayed
+    os.makedirs(os.path.join(REPO, CACHE_DIR), exist_ok=True)
+    bf, ok = {}, {}
+    for t, S in S_by.items():
+        bf[t] = np.asarray(s18.baseline_features(t, h1s[t]).reindex(S.times).values, dtype=float)
+        ok[t] = np.isfinite(bf[t]).all(axis=1)
+    plan, jobs = {}, []
+    for L in TRAIN_MONTHS_GRID:
+        plan[L] = {}
+        for t, S in S_by.items():
+            cells, skipped = [], 0
+            for (j, ts, te, xe) in p2_windows(L):
+                tr, test = p2_split(S.times, ok[t], ts, te, xe)
+                if len(tr) < MIN_TRAIN_SAMPLES_P2 or len(test) == 0 or len(np.unique(S.y[tr])) < 2:
+                    skipped += 1
+                    continue
+                outp = os.path.join(REPO, CACHE_DIR, f"L{L}_{t}_{j:03d}.npz")
+                cells.append((j, test, outp))
+                jobs.append(delayed(_fit_cell)(bf[t], S.y, tr, test, outp))
+            plan[L][t] = (cells, skipped)
+    print(f"  Part 2 cells: {len(jobs)}", flush=True)
+    Parallel(n_jobs=n_jobs, backend="threading", verbose=5)(jobs)
+    res = {}
+    for L in TRAIN_MONTHS_GRID:
+        res[L] = {"models": {}, "skipped": {t: plan[L][t][1] for t in S_by}, "cells": {t: len(plan[L][t][0]) for t in S_by}}
+        for t in S_by:
+            cells = plan[L][t][0]
+            if cells:
+                res[L]["models"][t] = {"idx": np.concatenate([c[1] for c in cells]), "p": np.concatenate([np.load(c[2])["p"] for c in cells], axis=1)}
+    return res
+
+
+def evaluate_part2(S_by: dict, res_L: dict, carry_sig, mk) -> dict:
+    mod = res_L["models"]
+    start = min(S_by[t].entry_time[m["idx"]].min() for t, m in mod.items()).normalize()
+    end = max(price_day(pd.Series(S_by[t].exit_ts[m["idx"]])).max() for t, m in mod.items())
+    idx = pd.bdate_range(start, end)
+    by_seed, counts = [], []
+    for s in range(len(SEEDS)):
+        tr = price_trades(pd.concat([s18.trades_for(S_by[t], m["idx"], m["p"][s], "xgb") for t, m in mod.items()], ignore_index=True), carry_sig, mk)
+        by_seed.append(tr)
+        counts.append({t: (int(((tr["ticker"] == t) & (tr["direction"] > 0)).sum()), int(((tr["ticker"] == t) & (tr["direction"] < 0)).sum())) for t in INSTRUMENTS})
+    st = s18.seed_stats(by_seed, idx)
+    old = s18.PERM_SEED
+    s18.PERM_SEED = PERM_SEED
+    try:
+        null = s18.null_sharpes({t: S_by[t] for t in mod}, {t: m["idx"] for t, m in mod.items()}, counts, idx)
+    finally:
+        s18.PERM_SEED = old
+    ev = s18.evaluate(st, null)
+    g = ev["gates"]
+    acc = {}
+    for t, m in mod.items():
+        y = S_by[t].y[m["idx"]]
+        a = [float(((m["p"][s] > 0.5) == (y == 1)).mean()) for s in range(len(SEEDS))]
+        acc[t] = {"n": int(len(y)), "acc": s18._med(a), "ci": s18.wilson(int(round(s18._med(a) * len(y))), len(y))}
+    ally = np.concatenate([S_by[t].y[m["idx"]] for t, m in mod.items()])
+    accs = [float(np.concatenate([((m["p"][s] > 0.5) == (S_by[t].y[m["idx"]] == 1)) for t, m in mod.items()]).mean()) for s in range(len(SEEDS))]
+    tot = {"n": int(len(ally)), "acc": s18._med(accs), "ci": s18.wilson(int(round(s18._med(accs) * len(ally))), len(ally))}
+    return {"R1": g["S1"], "R2": g["S4"], "pass": bool(g["S1"]["pass"] and g["S4"]["pass"]), "gross_sharpe": ev["gross_sharpe"], "net_sharpe": ev["net_sharpe"],
+            "acc": acc, "acc_total": tot, "n_days": int(len(idx)), "n_trades": {t: s18._med([x[t] for x in st["n"]]) for t in INSTRUMENTS}}
+
+
+def run_part2(S_by: dict, h1s: dict) -> dict:
+    res = run_part2_models(S_by, h1s)
+    carry_sig, mk, _ = load_financing()
+    out = {"windows": {}}
+    for L in TRAIN_MONTHS_GRID:
+        e = evaluate_part2(S_by, res[L], carry_sig, mk)
+        e["skipped"], e["cells"] = res[L]["skipped"], res[L]["cells"]
+        out["windows"][f"W{L}"] = e
+    out["any_pass"] = any(out["windows"][g]["pass"] for g in GATES)
+    pub = json.load(open(os.path.join(REPO, "results", "study18", "results.json"), encoding="utf-8"))
+    out["study18_reference"] = {"gross_sharpe": pub["eval_xgb"]["gross_sharpe"], "net_sharpe": pub["eval_xgb"]["net_sharpe"],
+                                "S1_passes": pub["eval_xgb"]["gates"]["S1"]["value"],
+                                "pips": {t: float(np.nanmedian([x[t] for x in pub["xgb"]["stats"]["pips"]])) for t in INSTRUMENTS},
+                                "acc": {t: v["acc"] for t, v in pub["xgb"]["acc"].items()}}
+    return out
+
+
+# =============================================================================================
+# REPORT
+# =============================================================================================
+def _fmt(x, nd=3):
+    return "n/a" if x is None or (isinstance(x, float) and not np.isfinite(x)) else f"{x:+.{nd}f}"
+
+
+def render(p1: dict, p2: dict) -> str:
+    L = []
+    a = L.append
+    a("# Study 29 -- does recency help? (one screen)")
+    a("")
+    a("Auto-generated by `src/study29_recency.py`; no hand-entered numbers.  Gates and the full grid were committed BEFORE any result (constants block of that file, frozen by `tests/test_study29_recency.py`).")
+    a("")
+    win = p2["windows"]
+    passed = [g for g in GATES if win[g]["pass"]]
+    if passed:
+        a(f"**Verdict (Part 2): {', '.join(passed)} passed BOTH conditions -- candidate for confirmation on a forward sample, NOT a finding of edge** (4 gates counted in the registry; the choice among windows is a multiple-testing choice).")
+    else:
+        a("**Verdict (Part 2): no window passes both conditions -- recency does not rescue the signal.**")
+    a("")
+    a("## Part 2 -- the grid (XGBoost baseline, monthly retraining, same span as Study 18)")
+    a("")
+    a(f"Test months {OOS_START} to {OOS_END}, training window L months before each test month, last {PURGE_BARS} training samples purged, 5 seeds, median over seeds, Study 18's trading rule, costs and null.")
+    a("")
+    a("| Gate | Training window | R1: gross edge > cost on >= 3/7 | R2: gross Sharpe vs null p95 | Pass |")
+    a("|---|---|---|---|---|")
+    for g in GATES:
+        w = win[g]
+        a(f"| {g} | {g[1:]} months | {'PASS' if w['R1']['pass'] else 'FAIL'} ({w['R1']['value']}/7) | {'PASS' if w['R2']['pass'] else 'FAIL'} ({_fmt(w['R2']['value'])} vs p95 {_fmt(w['R2']['null_p95'])}; null median {_fmt(w['R2']['null_median'])}; strategy at the {w['R2']['pctile_of_strategy']:.1f}th percentile) | **{'PASS' if w['pass'] else 'FAIL'}** |")
+    a("")
+    a("### Gross edge per trade (pips, median over seeds) against the measured cost")
+    a("")
+    ref = p2["study18_reference"]
+    a("| Instrument | cost pips | " + " | ".join(f"{g[1:]}m" for g in GATES) + " | Study 18 (24m, every 3m) |")
+    a("|---|---|" + "---|" * (len(GATES) + 1))
+    for t in INSTRUMENTS:
+        cells = [f"{_fmt(win[g]['R1']['per_instrument'][t]['edge_pips'])}{'*' if win[g]['R1']['per_instrument'][t]['pass'] else ''}" for g in GATES]
+        a(f"| {t} | {COST_PIPS[t]:.3f} | " + " | ".join(cells) + f" | {_fmt(ref['pips'][t])} |")
+    a("")
+    a("`*` = edge above cost with at least 30 trades.")
+    a("")
+    a("## Report-only")
+    a("")
+    a("| | " + " | ".join(f"{g[1:]}m" for g in GATES) + " | Study 18 24m, every 3m |")
+    a("|---|" + "---|" * (len(GATES) + 1))
+    a("| Fleet gross Sharpe (median seed) | " + " | ".join(_fmt(win[g]["gross_sharpe"]) for g in GATES) + f" | {_fmt(ref['gross_sharpe'])} |")
+    a("| Fleet net Sharpe (median seed) | " + " | ".join(_fmt(win[g]["net_sharpe"]) for g in GATES) + f" | {_fmt(ref['net_sharpe'])} |")
+    a("| Out-of-sample accuracy, all instruments (95% Wilson) | " + " | ".join(f"{w['acc_total']['acc'] * 100:.2f}% ({w['acc_total']['ci'][0] * 100:.2f}-{w['acc_total']['ci'][1] * 100:.2f})" for w in (win[g] for g in GATES)) + " | see Study 18 |")
+    a("| Cells skipped (instrument-months, all instruments) | " + " | ".join(str(sum(win[g]["skipped"].values())) for g in GATES) + " | - |")
+    a("| Trades (all instruments, median seed) | " + " | ".join(f"{sum(win[g]['n_trades'].values()):.0f}" for g in GATES) + " | - |")
+    a("")
+    a("### Accuracy by window length, per instrument (median seed)")
+    a("")
+    a("| Instrument | " + " | ".join(f"{g[1:]}m" for g in GATES) + " | Study 18 24m |")
+    a("|---|" + "---|" * (len(GATES) + 1))
+    for t in INSTRUMENTS:
+        a(f"| {t} | " + " | ".join(f"{win[g]['acc'][t]['acc'] * 100:.2f}%" for g in GATES) + f" | {ref['acc'][t] * 100:.2f}% |")
+    a("")
+    a("Overlapping 4-bar targets make the Wilson intervals optimistic.")
+    a("")
+    a("## Part 1 -- staleness inside the Study 18 test windows (diagnostic, no gate)")
+    a("")
+    a(f"First {SEG_DAYS} days of each 3-month test window minus last {SEG_DAYS} days, pooled over instruments, windows and seeds; {BOOT_DRAWS}-draw cluster bootstrap over test windows, {CI_LEVEL}% percentile interval.  Edge is in cost multiples (gross pips per trade / measured round-trip cost pips).")
+    a("")
+    rp = p1["repro"]
+    a("Re-generation check (Study 18's predictions were not on disk and were re-generated by its own seeded code): " + "; ".join(
+        f"{m.upper()} fleet gross Sharpe {_fmt(v['now'], 6)} vs published {_fmt(v['published'], 6)} -> {'REPRODUCED' if v['reproduced'] else 'NOT REPRODUCED (|diff| ' + format(v['abs_diff'], '.2e') + ')'}" for m, v in rp.items()) + ".")
+    a("")
+    a("| Model | accuracy first / last (%) | accuracy diff (pp) [95% CI] | edge first / last (cost multiples) | edge diff [95% CI] | windows | Reading |")
+    a("|---|---|---|---|---|---|---|")
+    for m in PART1_MODELS:
+        s = p1["models"][m]["pooled"]
+        a(f"| {m.upper()} | {s['acc_first']:.2f} / {s['acc_last']:.2f} | {_fmt(s['acc_diff_pp'], 2)} [{_fmt(s['acc_ci'][0], 2)}, {_fmt(s['acc_ci'][1], 2)}] | {_fmt(s['edge_first'])} / {_fmt(s['edge_last'])} | {_fmt(s['edge_diff_cm'])} [{_fmt(s['edge_ci'][0])}, {_fmt(s['edge_ci'][1])}] | {s['n_clusters']} | {p1['models'][m]['verdict']} |")
+    a("")
+    a("Samples and trades: " + "; ".join(f"{m.upper()} first {p1['models'][m]['pooled']['n_first']:.0f} / last {p1['models'][m]['pooled']['n_last']:.0f} samples, {p1['models'][m]['pooled']['trades_first']:.0f} / {p1['models'][m]['pooled']['trades_last']:.0f} trades (seed-averaged)" for m in PART1_MODELS) + ".")
+    a("")
+    for m in PART1_MODELS:
+        a(f"**{m.upper()} per instrument (report-only)**")
+        a("")
+        a("| Instrument | accuracy diff (pp) [95% CI] | edge diff (cost multiples) [95% CI] |")
+        a("|---|---|---|")
+        for t, s in p1["models"][m]["per_instrument"].items():
+            a(f"| {t} | {_fmt(s['acc_diff_pp'], 2)} [{_fmt(s['acc_ci'][0], 2)}, {_fmt(s['acc_ci'][1], 2)}] | {_fmt(s['edge_diff_cm'])} [{_fmt(s['edge_ci'][0])}, {_fmt(s['edge_ci'][1])}] |")
+        mid = p1["models"][m]["middle"]
+        a("")
+        a(f"Middle of the window (report-only): accuracy {mid['acc']:.2f}%, edge {_fmt(mid['edge_cm'])} cost multiples, {mid['n']:.0f} samples.")
+        a("")
+    a("## Caveats")
+    a("")
+    a("- Same data as Study 18 (MetaQuotes-Demo bars, Study 13a costs from a prop-firm evaluation account).  Overlapping 4-bar targets: accuracy intervals in the report-only tables are optimistic; the Part 1 intervals are cluster-bootstrapped over test windows.")
+    a("- Part 2 uses a 1,000-sample minimum for training sets (Study 18's 4,000 would skip every 3- and 6-month window); skipped cells are counted above.")
+    a("- Monthly retraining multiplies the number of models (and trades) but not the out-of-sample span; every L is judged on the same weekdays as Study 18.")
+    return "\n".join(L) + "\n"
+
+
+def readme_status(repo: str) -> str:
+    p = os.path.join(repo, OUT_DIR, "results.json")
+    if not os.path.exists(p):
+        return "Study 29 (does recency help): not yet run."
+    r = json.load(open(p, encoding="utf-8"))
+    w = r["part2"]["windows"]
+    cells = ", ".join(f"{g} {'PASS' if w[g]['pass'] else 'FAIL'} (R1 {w[g]['R1']['value']}/7, gross Sharpe {w[g]['gross_sharpe']:+.3f})" for g in GATES)
+    p1 = "; ".join(f"{m.upper()} first-minus-last {r['part1']['models'][m]['pooled']['acc_diff_pp']:+.2f} pp accuracy [{r['part1']['models'][m]['pooled']['acc_ci'][0]:+.2f}, {r['part1']['models'][m]['pooled']['acc_ci'][1]:+.2f}]" for m in PART1_MODELS)
+    verdict = "no window passes both conditions -- recency does not rescue the signal" if not r["part2"]["any_pass"] else "at least one window passes both conditions (candidate for forward confirmation, not a finding of edge)"
+    return f"Study 29 (does recency help, `{OUT_DIR}/FINDINGS.md`): {verdict}; {cells}.  Part 1 (diagnostic): {p1}"
+
+
+def _clean(o):
+    if isinstance(o, dict):
+        return {str(k): _clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_clean(v) for v in o]
+    if isinstance(o, np.floating):
+        return float(o)
+    if isinstance(o, np.integer):
+        return int(o)
+    if isinstance(o, np.bool_):
+        return bool(o)
+    return o
+
+
+def main() -> None:
+    os.chdir(REPO)
+    part = sys.argv[1] if len(sys.argv) > 1 else "all"
+    out = os.path.join(REPO, OUT_DIR)
+    os.makedirs(out, exist_ok=True)
+    S_by, h1s = load_all()
+    print({t: len(S) for t, S in S_by.items()}, flush=True)
+    for name, fn in (("part2", run_part2), ("part1", run_part1)):
+        if part in ("all", name):
+            r = _clean(fn(S_by, h1s))
+            json.dump(r, open(os.path.join(out, f"{name}.json"), "w", encoding="utf-8"), indent=1, default=float)
+            print(name, "done", flush=True)
+    if all(os.path.exists(os.path.join(out, f"{n}.json")) for n in ("part1", "part2")):
+        p1 = json.load(open(os.path.join(out, "part1.json"), encoding="utf-8"))
+        p2 = json.load(open(os.path.join(out, "part2.json"), encoding="utf-8"))
+        json.dump({"part1": p1, "part2": p2}, open(os.path.join(out, "results.json"), "w", encoding="utf-8"), indent=1)
+        open(os.path.join(out, "FINDINGS.md"), "w", encoding="utf-8", newline="\n").write(render(p1, p2))
+        print(readme_status(REPO))
+
+
+if __name__ == "__main__":
+    main()

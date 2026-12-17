@@ -1,0 +1,652 @@
+{
+ "windows": {
+  "W3": {
+   "R1": {
+    "value": 0,
+    "pass": false,
+    "rule": "gross edge/trade > cost/trade on >= 3/7 instruments",
+    "per_instrument": {
+     "EURUSD": {
+      "edge_pips": 0.40869451011295155,
+      "cost_pips": 0.6,
+      "n_trades": 30551.0,
+      "pass": false
+     },
+     "GBPUSD": {
+      "edge_pips": 0.16505780444234375,
+      "cost_pips": 0.687,
+      "n_trades": 29642.0,
+      "pass": false
+     },
+     "USDJPY": {
+      "edge_pips": 0.03359502675682528,
+      "cost_pips": 0.9289999999999999,
+      "n_trades": 31207.0,
+      "pass": false
+     },
+     "AUDUSD": {
+      "edge_pips": 0.43265748286121003,
+      "cost_pips": 0.6719999999999999,
+      "n_trades": 30654.0,
+      "pass": false
+     },
+     "USDCAD": {
+      "edge_pips": 0.36237943180696247,
+      "cost_pips": 1.066,
+      "n_trades": 30350.0,
+      "pass": false
+     },
+     "NZDUSD": {
+      "edge_pips": 0.305342597825726,
+      "cost_pips": 0.6849999999999999,
+      "n_trades": 30065.0,
+      "pass": false
+     },
+     "XAUUSD": {
+      "edge_pips": -0.25637245081935045,
+      "cost_pips": 51.928,
+      "n_trades": 25098.0,
+      "pass": false
+     }
+    }
+   },
+   "R2": {
+    "value": 1.0616942318809321,
+    "pass": true,
+    "rule": "median-seed gross Sharpe > 95th pct of null (500 runs)",
+    "null_p95": 0.6084903122520604,
+    "null_median": 0.01299766381924693,
+    "pctile_of_strategy": 99.6
+   },
+   "pass": false,
+   "gross_sharpe": 1.0616942318809321,
+   "net_sharpe": -7.853070250689021,
+   "acc": {
+    "EURUSD": {
+     "n": 40504,
+     "acc": 0.5105174797550859,
+     "ci": [
+      0.505648371782062,
+      0.5153845928575548
+     ]
+    },
+    "GBPUSD": {
+     "n": 40498,
+     "acc": 0.5048150525951899,
+     "ci": [
+      0.49994527323040955,
+      0.509683918544416
+     ]
+    },
+    "USDJPY": {
+     "n": 40504,
+     "acc": 0.5054562512344459,
+     "ci": [
+      0.5005868358964565,
+      0.5103246316748
+     ]
+    },
+    "AUDUSD": {
+     "n": 40504,
+     "acc": 0.5115544143788268,
+     "ci": [
+      0.5066854309836817,
+      0.5164212062260383
+     ]
+    },
+    "USDCAD": {
+     "n": 40503,
+     "acc": 0.5050243191862331,
+     "ci": [
+      0.5001548406164582,
+      0.5098928447602264
+     ]
+    },
+    "NZDUSD": {
+     "n": 40509,
+     "acc": 0.5041348836061122,
+     "ci": [
+      0.4992657706880044,
+      0.5090032123497099
+     ]
+    },
+    "XAUUSD": {
+     "n": 32752,
+     "acc": 0.5043356130923302,
+     "ci": [
+      0.4989205172097576,
+      0.5097496920148467
+     ]
+    }
+   },
+   "acc_total": {
+    "n": 275774,
+    "acc": 0.5064255513572709,
+    "ci": [
+     0.5045594666283194,
+     0.508291457069678
+    ]
+   },
+   "n_days": 1761,
+   "n_trades": {
+    "EURUSD": 30551.0,
+    "GBPUSD": 29642.0,
+    "USDJPY": 31207.0,
+    "AUDUSD": 30654.0,
+    "USDCAD": 30350.0,
+    "NZDUSD": 30065.0,
+    "XAUUSD": 25098.0
+   },
+   "skipped": {
+    "EURUSD": 0,
+    "GBPUSD": 0,
+    "USDJPY": 0,
+    "AUDUSD": 0,
+    "USDCAD": 0,
+    "NZDUSD": 0,
+    "XAUUSD": 0
+   },
+   "cells": {
+    "EURUSD": 81,
+    "GBPUSD": 81,
+    "USDJPY": 81,
+    "AUDUSD": 81,
+    "USDCAD": 81,
+    "NZDUSD": 81,
+    "XAUUSD": 81
+   }
+  },
+  "W6": {
+   "R1": {
+    "value": 0,
+    "pass": false,
+    "rule": "gross edge/trade > cost/trade on >= 3/7 instruments",
+    "per_instrument": {
+     "EURUSD": {
+      "edge_pips": 0.4413836477987508,
+      "cost_pips": 0.6,
+      "n_trades": 26509.0,
+      "pass": false
+     },
+     "GBPUSD": {
+      "edge_pips": 0.10595957249070816,
+      "cost_pips": 0.687,
+      "n_trades": 25717.0,
+      "pass": false
+     },
+     "USDJPY": {
+      "edge_pips": -0.027816939206350415,
+      "cost_pips": 0.9289999999999999,
+      "n_trades": 27999.0,
+      "pass": false
+     },
+     "AUDUSD": {
+      "edge_pips": 0.42946431787888545,
+      "cost_pips": 0.6719999999999999,
+      "n_trades": 27855.0,
+      "pass": false
+     },
+     "USDCAD": {
+      "edge_pips": 0.614732665784995,
+      "cost_pips": 1.066,
+      "n_trades": 26465.0,
+      "pass": false
+     },
+     "NZDUSD": {
+      "edge_pips": 0.2623550710681422,
+      "cost_pips": 0.6849999999999999,
+      "n_trades": 26214.0,
+      "pass": false
+     },
+     "XAUUSD": {
+      "edge_pips": -0.14881667413716812,
+      "cost_pips": 51.928,
+      "n_trades": 22394.0,
+      "pass": false
+     }
+    }
+   },
+   "R2": {
+    "value": 1.0320097067096419,
+    "pass": true,
+    "rule": "median-seed gross Sharpe > 95th pct of null (500 runs)",
+    "null_p95": 0.6819925142707338,
+    "null_median": 0.047406044999272465,
+    "pctile_of_strategy": 99.6
+   },
+   "pass": false,
+   "gross_sharpe": 1.0320097067096419,
+   "net_sharpe": -7.575737606780449,
+   "acc": {
+    "EURUSD": {
+     "n": 40504,
+     "acc": 0.5130357495555995,
+     "ci": [
+      0.5081669804833836,
+      0.517902046112198
+     ]
+    },
+    "GBPUSD": {
+     "n": 40498,
+     "acc": 0.5052348264111808,
+     "ci": [
+      0.5003650483151266,
+      0.5101036114605809
+     ]
+    },
+    "USDJPY": {
+     "n": 40504,
+     "acc": 0.5045921390479953,
+     "ci": [
+      0.499722721104936,
+      0.5094606859912347
+     ]
+    },
+    "AUDUSD": {
+     "n": 40504,
+     "acc": 0.509085522417539,
+     "ci": [
+      0.5042162768560207,
+      0.5139530447105968
+     ]
+    },
+    "USDCAD": {
+     "n": 40503,
+     "acc": 0.510949806187196,
+     "ci": [
+      0.5060806874928628,
+      0.5158168479595185
+     ]
+    },
+    "NZDUSD": {
+     "n": 40509,
+     "acc": 0.5008022908489471,
+     "ci": [
+      0.4959333337324448,
+      0.5056710958121864
+     ]
+    },
+    "XAUUSD": {
+     "n": 32752,
+     "acc": 0.5037860283341475,
+     "ci": [
+      0.49837094857269026,
+      0.5092002200459783
+     ]
+    }
+   },
+   "acc_total": {
+    "n": 275774,
+    "acc": 0.507041998157912,
+    "ci": [
+     0.5051759358298555,
+     0.5089078642951508
+    ]
+   },
+   "n_days": 1761,
+   "n_trades": {
+    "EURUSD": 26509.0,
+    "GBPUSD": 25717.0,
+    "USDJPY": 27999.0,
+    "AUDUSD": 27855.0,
+    "USDCAD": 26465.0,
+    "NZDUSD": 26214.0,
+    "XAUUSD": 22394.0
+   },
+   "skipped": {
+    "EURUSD": 0,
+    "GBPUSD": 0,
+    "USDJPY": 0,
+    "AUDUSD": 0,
+    "USDCAD": 0,
+    "NZDUSD": 0,
+    "XAUUSD": 0
+   },
+   "cells": {
+    "EURUSD": 81,
+    "GBPUSD": 81,
+    "USDJPY": 81,
+    "AUDUSD": 81,
+    "USDCAD": 81,
+    "NZDUSD": 81,
+    "XAUUSD": 81
+   }
+  },
+  "W12": {
+   "R1": {
+    "value": 0,
+    "pass": false,
+    "rule": "gross edge/trade > cost/trade on >= 3/7 instruments",
+    "per_instrument": {
+     "EURUSD": {
+      "edge_pips": 0.2559005645601988,
+      "cost_pips": 0.6,
+      "n_trades": 21925.0,
+      "pass": false
+     },
+     "GBPUSD": {
+      "edge_pips": -0.04164836773532435,
+      "cost_pips": 0.687,
+      "n_trades": 20522.0,
+      "pass": false
+     },
+     "USDJPY": {
+      "edge_pips": -0.11553764139903402,
+      "cost_pips": 0.9289999999999999,
+      "n_trades": 23171.0,
+      "pass": false
+     },
+     "AUDUSD": {
+      "edge_pips": 0.3456158068057038,
+      "cost_pips": 0.6719999999999999,
+      "n_trades": 22657.0,
+      "pass": false
+     },
+     "USDCAD": {
+      "edge_pips": 0.6857387173396657,
+      "cost_pips": 1.066,
+      "n_trades": 21161.0,
+      "pass": false
+     },
+     "NZDUSD": {
+      "edge_pips": 0.4864977659940108,
+      "cost_pips": 0.6849999999999999,
+      "n_trades": 20413.0,
+      "pass": false
+     },
+     "XAUUSD": {
+      "edge_pips": -0.6374469439728336,
+      "cost_pips": 51.928,
+      "n_trades": 18827.0,
+      "pass": false
+     }
+    }
+   },
+   "R2": {
+    "value": 0.8532742079919236,
+    "pass": true,
+    "rule": "median-seed gross Sharpe > 95th pct of null (500 runs)",
+    "null_p95": 0.7789949573606979,
+    "null_median": 0.1462920574548549,
+    "pctile_of_strategy": 97.0
+   },
+   "pass": false,
+   "gross_sharpe": 0.8532742079919236,
+   "net_sharpe": -6.822720708992149,
+   "acc": {
+    "EURUSD": {
+     "n": 40504,
+     "acc": 0.5097274343274738,
+     "ci": [
+      0.5048582455024734,
+      0.5145947781313506
+     ]
+    },
+    "GBPUSD": {
+     "n": 40498,
+     "acc": 0.5039755049632081,
+     "ci": [
+      0.49910573335811387,
+      0.5088445224149472
+     ]
+    },
+    "USDJPY": {
+     "n": 40504,
+     "acc": 0.5070363420896702,
+     "ci": [
+      0.5021669691292653,
+      0.5119043804535771
+     ]
+    },
+    "AUDUSD": {
+     "n": 40504,
+     "acc": 0.5129863717163737,
+     "ci": [
+      0.5081175948109055,
+      0.5178526854718141
+     ]
+    },
+    "USDCAD": {
+     "n": 40503,
+     "acc": 0.5121595931165592,
+     "ci": [
+      0.5072906319986857,
+      0.5170262478441504
+     ]
+    },
+    "NZDUSD": {
+     "n": 40509,
+     "acc": 0.5037152237774322,
+     "ci": [
+      0.49884611857542693,
+      0.5085836243927879
+     ]
+    },
+    "XAUUSD": {
+     "n": 32752,
+     "acc": 0.5053737176355643,
+     "ci": [
+      0.49995860915126256,
+      0.5107875656623316
+     ]
+    }
+   },
+   "acc_total": {
+    "n": 275774,
+    "acc": 0.5078325005257929,
+    "ci": [
+     0.5059664710758401,
+     0.5096983117614479
+    ]
+   },
+   "n_days": 1761,
+   "n_trades": {
+    "EURUSD": 21925.0,
+    "GBPUSD": 20522.0,
+    "USDJPY": 23171.0,
+    "AUDUSD": 22657.0,
+    "USDCAD": 21161.0,
+    "NZDUSD": 20413.0,
+    "XAUUSD": 18827.0
+   },
+   "skipped": {
+    "EURUSD": 0,
+    "GBPUSD": 0,
+    "USDJPY": 0,
+    "AUDUSD": 0,
+    "USDCAD": 0,
+    "NZDUSD": 0,
+    "XAUUSD": 0
+   },
+   "cells": {
+    "EURUSD": 81,
+    "GBPUSD": 81,
+    "USDJPY": 81,
+    "AUDUSD": 81,
+    "USDCAD": 81,
+    "NZDUSD": 81,
+    "XAUUSD": 81
+   }
+  },
+  "W24": {
+   "R1": {
+    "value": 0,
+    "pass": false,
+    "rule": "gross edge/trade > cost/trade on >= 3/7 instruments",
+    "per_instrument": {
+     "EURUSD": {
+      "edge_pips": 0.3930595076085719,
+      "cost_pips": 0.6,
+      "n_trades": 16022.0,
+      "pass": false
+     },
+     "GBPUSD": {
+      "edge_pips": 0.057526881720435484,
+      "cost_pips": 0.687,
+      "n_trades": 14137.0,
+      "pass": false
+     },
+     "USDJPY": {
+      "edge_pips": -0.06251601879538536,
+      "cost_pips": 0.9289999999999999,
+      "n_trades": 18803.0,
+      "pass": false
+     },
+     "AUDUSD": {
+      "edge_pips": 0.4177724117114395,
+      "cost_pips": 0.6719999999999999,
+      "n_trades": 16403.0,
+      "pass": false
+     },
+     "USDCAD": {
+      "edge_pips": 0.6171341624768428,
+      "cost_pips": 1.066,
+      "n_trades": 15122.0,
+      "pass": false
+     },
+     "NZDUSD": {
+      "edge_pips": 0.40551885787342534,
+      "cost_pips": 0.6849999999999999,
+      "n_trades": 14103.0,
+      "pass": false
+     },
+     "XAUUSD": {
+      "edge_pips": -0.27036156637057884,
+      "cost_pips": 51.928,
+      "n_trades": 15875.0,
+      "pass": false
+     }
+    }
+   },
+   "R2": {
+    "value": 0.9559703643451062,
+    "pass": true,
+    "rule": "median-seed gross Sharpe > 95th pct of null (500 runs)",
+    "null_p95": 0.8939975151279468,
+    "null_median": 0.23613196093033934,
+    "pctile_of_strategy": 97.0
+   },
+   "pass": false,
+   "gross_sharpe": 0.9559703643451062,
+   "net_sharpe": -6.096847038270432,
+   "acc": {
+    "EURUSD": {
+     "n": 40504,
+     "acc": 0.5089867667390875,
+     "ci": [
+      0.5041175131614885,
+      0.5138543157794048
+     ]
+    },
+    "GBPUSD": {
+     "n": 40498,
+     "acc": 0.5054817521852931,
+     "ci": [
+      0.5006119764389564,
+      0.5103504880431525
+     ]
+    },
+    "USDJPY": {
+     "n": 40504,
+     "acc": 0.5127394825202449,
+     "ci": [
+      0.5078706671614763,
+      0.5176058815569329
+     ]
+    },
+    "AUDUSD": {
+     "n": 40504,
+     "acc": 0.5096286786490223,
+     "ci": [
+      0.5047594805727303,
+      0.5144960504353696
+     ]
+    },
+    "USDCAD": {
+     "n": 40503,
+     "acc": 0.5126040046416315,
+     "ci": [
+      0.5077351085736101,
+      0.5174705100249033
+     ]
+    },
+    "NZDUSD": {
+     "n": 40509,
+     "acc": 0.5049988891357476,
+     "ci": [
+      0.5001297711318222,
+      0.5098670591078025
+     ]
+    },
+    "XAUUSD": {
+     "n": 32752,
+     "acc": 0.5081827063996092,
+     "ci": [
+      0.5027676808574717,
+      0.513595812608683
+     ]
+    }
+   },
+   "acc_total": {
+    "n": 275774,
+    "acc": 0.5087535445691037,
+    "ci": [
+     0.5068875593124107,
+     0.510619285951114
+    ]
+   },
+   "n_days": 1761,
+   "n_trades": {
+    "EURUSD": 16022.0,
+    "GBPUSD": 14137.0,
+    "USDJPY": 18803.0,
+    "AUDUSD": 16403.0,
+    "USDCAD": 15122.0,
+    "NZDUSD": 14103.0,
+    "XAUUSD": 15875.0
+   },
+   "skipped": {
+    "EURUSD": 0,
+    "GBPUSD": 0,
+    "USDJPY": 0,
+    "AUDUSD": 0,
+    "USDCAD": 0,
+    "NZDUSD": 0,
+    "XAUUSD": 0
+   },
+   "cells": {
+    "EURUSD": 81,
+    "GBPUSD": 81,
+    "USDJPY": 81,
+    "AUDUSD": 81,
+    "USDCAD": 81,
+    "NZDUSD": 81,
+    "XAUUSD": 81
+   }
+  }
+ },
+ "any_pass": false,
+ "study18_reference": {
+  "gross_sharpe": 0.8527017417368441,
+  "net_sharpe": -6.236600960095017,
+  "S1_passes": 0,
+  "pips": {
+   "EURUSD": 0.13007194244604903,
+   "GBPUSD": -0.06933155829596527,
+   "USDJPY": 0.533461015069802,
+   "AUDUSD": 0.22522935779816478,
+   "USDCAD": 0.7504854368932051,
+   "NZDUSD": 0.29478327313142494,
+   "XAUUSD": 1.5553373615307142
+  },
+  "acc": {
+   "EURUSD": 0.5047649614852854,
+   "GBPUSD": 0.5025186428959455,
+   "USDJPY": 0.512936993877148,
+   "AUDUSD": 0.5096533675686352,
+   "USDCAD": 0.5124064884082661,
+   "NZDUSD": 0.5071959317682491,
+   "XAUUSD": 0.5075109916951637
+  }
+ }
+}

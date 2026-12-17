@@ -42,3 +42,6 @@ live_logs/
 mql5/*.ex5
 # Study 26 downloaded Databento data (licensed; never committed)
 results/study26/cache/
+
+# Study 29 cached predictions (reproducible from the seeded run)
+results/study29/cache/
