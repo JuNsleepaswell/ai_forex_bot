@@ -34,6 +34,7 @@ Sub-periods (equal-count thirds of the OOS months): 2000-01..2008-11; 2008-12..2
 ## Benchmarks and agreement with Study 9
 
 - **B1, plain carry (Study 9 rules on THIS extended data; rate shift 2; gate M2 benchmark):** net Sharpe -0.131 (2 bps + mark-up), +0.397 on Study 9's cost basis (2 bps only), gross +0.406, max drawdown -71.9%, 323 months from 2000-01; equal-count thirds +0.27, -0.31, -0.38.
+- **Financing effect on plain carry (same trades, same 2 bps per side):** net Sharpe +0.397 on the 2 bps-only basis and -0.131 with the retail swap mark-up (1.815% p.a. of gross position), a change of -0.528 Sharpe from the mark-up alone; the mark-up alone removes the carry premium in this sample.
 - **Same B1 on Study 9's window (2000-01 to 2026-08, 320 months), Study 9's cost basis:** net +0.414, gross +0.423.  **Study 9 published: net +0.406, gross +0.415** (yfinance closes, rates forward-filled up to 3 months, SEK series stale after 2020-10, vol-scaling history from 2000-01 as here).
   Differences between the two runs come from the price source (FRED H.10 noon buying rates here), the SEK rate series, no forward-filling, NZD dropped from 2025 on, and RATE_SHIFT 2 (Study 9: 1).  The re-run of Study 9's own code was not possible: its cache (`data/lowfreq`, git-ignored) is not in the repository, so the agreement is with the PUBLISHED figures only.
 - Sensitivity: B1 at RATE_SHIFT 1 (Study 9's assumption): net -0.174 (2 bps + mark-up), +0.344 (2 bps only).
