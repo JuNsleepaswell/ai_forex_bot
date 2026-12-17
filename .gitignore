@@ -48,3 +48,5 @@ data/crypto/raw/
 
 # Stock hurdle table raw prices (Tiingo terms: personal use, no redistribution; never commit)
 data/stocks/raw/
+# Study 29 cached predictions (reproducible from the seeded run)
+results/study29/cache/
