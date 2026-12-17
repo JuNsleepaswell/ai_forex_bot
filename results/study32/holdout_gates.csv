@@ -1,0 +1,21 @@
+rule,gate,pass,value,threshold,holm_rank,holm_p,holm_threshold
+R1,G1,False,Sharpe diff -0.089 (rule 0.745 vs SPY 0.834); recentred p = 0.7168,Holm threshold 0.0250,4,0.7168,0.025
+R1,G2,True,rule CAGR +13.98%,>= SPY +13.79%,,,
+R1,G3,False,"diff first +0.212, second -0.203",both > 0,,,
+R1,G4,False,rule maxDD 29.6%,<= SPY 23.3%,,,
+R2,G1,False,Sharpe diff -0.005 (rule 0.803 vs SPY 0.809); recentred p = 0.5314,Holm threshold 0.0100,1,0.5314,0.01
+R2,G2,False,rule CAGR +13.34%,>= SPY +13.47%,,,
+R2,G3,False,"diff first +0.060, second -0.070",both > 0,,,
+R2,G4,False,rule maxDD 27.1%,<= SPY 23.3%,,,
+R3,G1,False,Sharpe diff -0.181 (rule 0.653 vs SPY 0.834); recentred p = 0.8982,Holm threshold 0.0500,5,0.8982,0.05
+R3,G2,False,rule CAGR +12.72%,>= SPY +13.79%,,,
+R3,G3,False,"diff first -0.286, second -0.101",both > 0,,,
+R3,G4,False,rule maxDD 32.5%,<= SPY 23.3%,,,
+R4,G1,False,Sharpe diff -0.047 (rule 0.867 vs SPY 0.914); recentred p = 0.6227,Holm threshold 0.0125,2,0.6227,0.0125
+R4,G2,False,rule CAGR +11.54%,>= SPY +14.59%,,,
+R4,G3,False,"diff first +0.219, second -0.218",both > 0,,,
+R4,G4,True,rule maxDD 22.5%,<= SPY 23.3%,,,
+R5,G1,False,Sharpe diff -0.033 (rule 0.775 vs SPY 0.809); recentred p = 0.6915,Holm threshold 0.0167,3,0.6915,0.016666666666666666
+R5,G2,False,rule CAGR +12.60%,>= SPY +13.47%,,,
+R5,G3,False,"diff first +0.031, second -0.096",both > 0,,,
+R5,G4,False,rule maxDD 24.0%,<= SPY 23.3%,,,

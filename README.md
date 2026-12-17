@@ -35,6 +35,8 @@ Before any methodology, here is what the research found.
 > **Study 30 (crypto trend following: long-or-flat SMA/TSMOM ensemble on BTCUSDT and ETHUSDT spot vs buy-and-hold, Malaysian-exchange costs, holdout 2022-2026; gates G1-G6 per asset, 12 registered):** see `results/study30/FINDINGS.md` and `results/study30/NOTE.md` (auto-generated; the holdout was run once).
 > **Study 31 (published monthly rules on post-publication data: Faber 10-month SMA on SPY and on five ETFs, Antonacci GEM; long-only US ETFs, Malaysian costs; gates G1-G6 per rule, 18 registered):** see `results/study31/FINDINGS.md` and `results/study31/NOTE.md` (auto-generated; the holdout was run once per rule).
 
+> **Study 32 (iShares MSCI factor ETFs MTUM, QUAL, VLUE, USMV and an equal-weight blend vs SPY, post-launch only; gates G1-G4 per rule, 20 registered):** see `results/study32/FINDINGS.md` and `results/study32/NOTE.md` (auto-generated; the holdout was run once).
+
 Walk-forward XGBoost on 15 currency pairs, 30 random seeds per window, 24-bar purge gaps between training and test. The signal is real: gross edge confirmed out-of-sample across the fleet.
 
 Break-even is **0.6 pip round-trip**. A retail raw-spread ECN account costs 0.8–0.9 pips — above the threshold. CME Euro FX futures (6E), the best available retail alternative, price at **0.62 pips** at the cheapest realistic commission (AMP Futures, $1.50 RT). The gap between break-even and the best retail futures execution is 3.3%. The edge exists and is not reachable.
