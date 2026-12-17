@@ -20,6 +20,7 @@ and rewritten from code by this script.
   * study23: one-line Study 23 status from results/study23/results.json (retail broker cost re-check; gate C1).
   * study24: one-line Study 24 status from results/study24/results.json (turn-of-the-month effect in US500; gates T1-T5).
   * study25: one-line Study 25 status from results/study25/results.json (shifted ToM window on DAX, FTSE 100, Nikkei 225; gates T1-T5 per index).
+  * study27: one-line Study 27 status from results/study27/results.json (Asian-range sweep at the London open and daily CRT; gates G1-G5 per test).
   * dji30  : one-line DJI30 status from exp2b_pair_breakeven.csv + results/dji30_robustness/results.json.
 
 Usage:  python src/readme_counts.py --write   # rewrite markers
@@ -88,11 +89,12 @@ def values() -> dict:
     from study23_retail_cost import readme_status as study23_status
     from study24_turn_of_month import readme_status as study24_status
     from study25_tom_shifted_indices import readme_status as study25_status
+    from study27_asian_sweep import readme_status as study27_status
     from study20_exec_audit import readme_status as study20_status, dependence_summary as dep13a_summary
     return {"tests": str(count_tests()), "gates": str(g), "fp": f"{g / 20:.1f}",
             "dji30": dji30_status(REPO), "h1": h1_verdict(REPO), "study14": study14_status(REPO), "study15": study15_status(REPO),
             "study17": study17_status(REPO),
-            "study18": study18_status(REPO), "hurdle": hurdle_status(REPO), "study19": study19_status(REPO), "study20": study20_status(REPO), "study21": study21_status(REPO), "study22": study22_status(REPO), "study23": study23_status(REPO), "study24": study24_status(REPO), "study25": study25_status(REPO), "dep13a": dep13a_summary(REPO), **_carry_demean(REPO)}
+            "study18": study18_status(REPO), "hurdle": hurdle_status(REPO), "study19": study19_status(REPO), "study20": study20_status(REPO), "study21": study21_status(REPO), "study22": study22_status(REPO), "study23": study23_status(REPO), "study24": study24_status(REPO), "study25": study25_status(REPO), "study27": study27_status(REPO), "dep13a": dep13a_summary(REPO), **_carry_demean(REPO)}
 
 
 def render(text: str, vals: dict) -> str:
