@@ -116,13 +116,13 @@ def n_needed(p_be: float) -> float:
     return Z_SUM ** 2 * 0.25 / (p_be - 0.5) ** 2
 
 
-def row_for(r: pd.Series, horizon: str, c: float) -> dict:
+def row_for(r: pd.Series, horizon: str, c: float, bars_per_year: dict = None) -> dict:
     a = np.abs(r.values)
     m = float(a.mean())
     pbe = p_break_even(m, c)
     impossible = pbe >= 1.0
     n = n_needed(pbe)
-    years = float("nan") if impossible else n / BARS_PER_YEAR[horizon]
+    years = float("nan") if impossible else n / (bars_per_year or BARS_PER_YEAR)[horizon]
     return {"n_bars": int(len(a)), "mean_abs": m, "median_abs": float(np.median(a)), "p25_abs": float(np.percentile(a, 25)), "p75_abs": float(np.percentile(a, 75)),
             "p_be": float("nan") if impossible else pbe, "p_be_text": "impossible" if impossible else f"{pbe * 100:.2f}%",
             "n_needed": n, "years_needed": years, "gap_to_ref_pp": float("nan") if impossible else (pbe - REF_ACC) * 100.0,

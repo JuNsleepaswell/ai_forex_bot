@@ -45,3 +45,6 @@ results/study26/cache/
 
 # Study 30 raw Binance public data (re-downloadable, checksum-verified)
 data/crypto/raw/
+
+# Stock hurdle table raw prices (Tiingo terms: personal use, no redistribution; never commit)
+data/stocks/raw/
