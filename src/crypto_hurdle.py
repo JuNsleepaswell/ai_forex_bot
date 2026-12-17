@@ -187,6 +187,8 @@ def render_note() -> str:
 
 **Data.** Binance official public data, https://data.binance.vision spot klines (1d and 1h), BTCUSDT and ETHUSDT, monthly zips with sha256 `.CHECKSUM` verified through the Study 30 loader (`src/study30_data.py`: timestamp units ms/us per file, ordering, duplicates, OHLC sanity; gaps logged, never filled).  One deviation from the strict daily loader: some hourly bars in early 2018 (exchange maintenance, e.g. BTCUSDT 2018-02-09) carry open times off the hour grid (e.g. 09:28:14.789); they are DROPPED and logged in `off_grid_1h_<asset>.csv` (never snapped to the grid), so they behave as gaps.  Likewise zero-volume bars with open = high = low = close (exchange downtime, last price carried forward) are dropped and logged in `empty_bars_1h_<asset>.csv`.  4h bars are built from 1h (UTC-aligned) and 1w bars from 1d (Monday 00:00 UTC start); a resampled bar is kept only if every source bar exists.  Returns are computed between adjacent bars only.  No other site was used.  Raw files are git-ignored.
 
+**Conclusion (owner decision, 2026-12-17).** Crypto chart-learning/CNN study not pursued: at BASE cost no horizon has p_be <= 55%; the only near-reachable cells (weekly, CHEAP) need 41-70 years of data to detect.
+
 **Costs.** Round-trip = 2 x the Study 30 per-side all-in costs: CHEAP 0.40%, BASE 1.00%, STRESS 2.00%.  No separate spread, slippage, tax or funding.
 
 **Caveats.**
