@@ -16,3 +16,5 @@
 - Cash is a real purchase of BIL: SPY to cash is 2 sides.  Sharpe is on monthly returns in excess of BIL.
 
 **Limitations.** Dividends are gross of the 30% US withholding tax for Malaysians (affects strategy and benchmark similarly, not identically).  Returns are in USD, not MYR.  The monthly sample is small, so power is low (minimum detectable Sharpe differences are in FINDINGS).  BIL's open prints are noisy at the 0.01% level.  Max drawdown is measured on monthly returns, so intra-month drawdowns are not seen.  The three rules share data (SPY), so their results are correlated; Holm is conservative for that.
+
+**2026-12-17 (post-holdout clarification only; no result changed).** Column definitions in FINDINGS.md: "switches (incl. entry)" counts every holding month in which ANY trade occurs, including drift rebalancing back to target weights and the entry on the first month, not only signal changes (so R2 and the monthly-rebalanced benchmarks show about one switch per month); "time in cash" is the share of holding months with any BIL weight > 0 (for R2 a month counts as soon as one of the five sleeves is in BIL).
