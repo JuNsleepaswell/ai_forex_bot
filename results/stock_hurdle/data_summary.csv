@@ -1,0 +1,15 @@
+ticker,group,first,last,bars,download_date,gap_runs,missing_vs_spy,dropped_1d,adjustment
+SPY,US ETF,1993-01-29,2026-12-16,8529,2026-12-17,1,0,3,adjClose
+QQQ,US ETF,1999-03-10,2026-12-16,6987,2026-12-17,1,0,3,adjClose
+IWM,US ETF,2000-05-26,2026-12-16,6679,2026-12-17,1,0,3,adjClose
+EFA,US ETF,2001-08-17,2026-12-16,6370,2026-12-17,1,0,3,adjClose
+EEM,US ETF,2003-04-11,2026-12-16,5959,2026-12-17,0,0,2,adjClose
+TLT,US ETF,2002-07-26,2026-12-16,6138,2026-12-17,0,0,2,adjClose
+GLD,US ETF,2004-11-18,2026-12-16,5554,2026-12-17,0,0,2,adjClose
+AAPL,US large cap (survivor list),1990-01-02,2026-12-16,9308,2026-12-17,1,0,3,adjClose
+MSFT,US large cap (survivor list),1990-01-02,2026-12-16,9308,2026-12-17,1,0,3,adjClose
+AMZN,US large cap (survivor list),1997-05-15,2026-12-16,7444,2026-12-17,1,0,3,adjClose
+JPM,US large cap (survivor list),1990-01-02,2026-12-16,9308,2026-12-17,1,0,3,adjClose
+XOM,US large cap (survivor list),1990-01-02,2026-12-16,9308,2026-12-17,1,0,3,adjClose
+JNJ,US large cap (survivor list),1990-01-02,2026-12-16,9308,2026-12-17,1,0,3,adjClose
+KO,US large cap (survivor list),1990-01-02,2026-12-16,9308,2026-12-17,1,0,3,adjClose
