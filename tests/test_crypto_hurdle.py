@@ -138,3 +138,12 @@ class TestHourlyLoader:
         s = hourly(30).drop(pd.date_range("2024-01-01 05:00", periods=3, freq="h")).drop(pd.Timestamp("2024-01-01 20:00"))
         g = h.find_gaps_step(s.index, h.STEP["1h"])
         assert g["n_missing"].tolist() == [3, 1] and len(s) == 26
+
+    def test_off_grid_hourly_bars_are_dropped_and_logged_not_snapped(self):
+        t0 = int(pd.Timestamp("2024-01-01 00:00").value // 1_000_000)
+        rows = [self.row(t0), self.row(t0 + 3_600_000), self.row(t0 + 2 * 3_600_000 + 28 * 60_000), self.row(t0 + 3 * 3_600_000)]
+        out = sd.parse_zip(self._zip(rows), "x", align_ms=3_600_000, on_misaligned="drop")
+        assert list(out.index) == [pd.Timestamp("2024-01-01 00:00"), pd.Timestamp("2024-01-01 01:00"), pd.Timestamp("2024-01-01 03:00")]
+        assert out.attrs["dropped_off_grid"] == [pd.Timestamp("2024-01-01 02:28")]
+        with pytest.raises(sd.DataError, match="aligned"):
+            sd.parse_zip(self._zip(rows), "x", align_ms=3_600_000)               # the default stays strict

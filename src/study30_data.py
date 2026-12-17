@@ -105,7 +105,7 @@ def to_ms(ts: np.ndarray, name: str = "") -> np.ndarray:
     raise DataError(f"mixed or unknown timestamp units in {name}: digit counts {sorted(units)}")
 
 
-def parse_zip(zip_bytes: bytes, name: str = "", align_ms: int = MS_PER_DAY) -> pd.DataFrame:
+def parse_zip(zip_bytes: bytes, name: str = "", align_ms: int = MS_PER_DAY, on_misaligned: str = "raise") -> pd.DataFrame:
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as z:
         members = z.namelist()
         if len(members) != 1:
@@ -116,13 +116,19 @@ def parse_zip(zip_bytes: bytes, name: str = "", align_ms: int = MS_PER_DAY) -> p
     if list(df.columns[:6]) != COLS[:6]:
         df.columns = COLS[:len(df.columns)]
     ms = to_ms(df["open_time"].values, name)
-    if (ms % align_ms != 0).any():
-        raise DataError(f"{name}: open_time not aligned to the bar start (UTC)")
+    off = ms % align_ms != 0
+    dropped = []
+    if off.any():
+        if on_misaligned != "drop":
+            raise DataError(f"{name}: open_time not aligned to the bar start (UTC)")
+        dropped = [pd.Timestamp(int(x), unit="ms") for x in ms[off]]          # logged by the caller, never snapped to the grid
+        df, ms = df[~off], ms[~off]
     out = df[["open", "high", "low", "close", "volume"]].astype(float).copy()
     out.index = pd.to_datetime(ms, unit="ms", utc=True).tz_localize(None)
     if align_ms == MS_PER_DAY:
         out.index = out.index.normalize()
     out.index.name = "date"
+    out.attrs["dropped_off_grid"] = dropped
     return out
 
 
