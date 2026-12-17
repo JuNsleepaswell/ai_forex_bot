@@ -110,3 +110,123 @@ REPORT_DELAY_MS = (0,)
 OUT_DIR = "results/study26"
 
 # =============================================================================================
+
+# IMPLEMENTATION (added after the constants were committed in 8942069; the constants block above is frozen)
+import json  # noqa: E402
+
+AMENDMENTS: list = [       # dated, post-constants decisions ONLY (outside the frozen block)
+    ("2026-12-17", "Correction made before any data was seen (not a rule change): the frozen text above maps the mbp-1 `side` of a trade to 'buyer-initiated = side A'. Databento's "
+                   "documentation defines side as the side of the AGGRESSOR ('B' = buy aggressor, 'A' = sell aggressor), so the report-only trade-sign signal will treat side 'B' as "
+                   "buyer-initiated and 'A' as seller-initiated, and will check the mapping against the data (buy-aggressor trades should print at or above the prevailing ask) before "
+                   "using it. The report-only signal is not a gate."),
+]
+
+
+class SpendRefused(RuntimeError):
+    pass
+
+
+def _client():
+    """Databento client from the environment.  The key is never printed, logged, stored or returned."""
+    key = os.environ.get(API_KEY_ENV)
+    if not key:
+        raise SpendRefused(f"{API_KEY_ENV} is not set in the environment")
+    import databento as db
+    return db.Historical(key)
+
+
+def scrub(text: str) -> str:
+    """Remove the key from any message before it can be shown."""
+    key = os.environ.get(API_KEY_ENV, "")
+    return text.replace(key, "***") if key else text
+
+
+def budget_cap(free_credits: float | None = None) -> float:
+    """min(MAX_SPEND_USD, the owner's remaining free credits).  The credits come from FREE_CREDITS_ENV; if it is missing the cap is unknown -> refuse."""
+    if free_credits is None:
+        raw = os.environ.get(FREE_CREDITS_ENV)
+        if raw is None or raw.strip() == "":
+            raise SpendRefused(f"{FREE_CREDITS_ENV} is not set: the remaining free credits cannot be read through the API, so the spending cap is unknown")
+        try:
+            free_credits = float(raw)
+        except ValueError:
+            raise SpendRefused(f"{FREE_CREDITS_ENV} is not a number")
+    if free_credits < 0:
+        raise SpendRefused("remaining free credits are negative")
+    return min(MAX_SPEND_USD, float(free_credits))
+
+
+def check_budget(total_usd: float, free_credits: float | None = None) -> float:
+    """Raises SpendRefused when the estimate exceeds the cap; returns the cap otherwise."""
+    cap = budget_cap(free_credits)
+    if total_usd is None or total_usd != total_usd:
+        raise SpendRefused("the cost estimate is not a number")
+    if total_usd > cap:
+        raise SpendRefused(f"estimated cost USD {total_usd:.2f} exceeds the cap USD {cap:.2f} = min(USD {MAX_SPEND_USD:g}, remaining free credits)")
+    return cap
+
+
+def request_args(symbol_continuous: str) -> dict:
+    return {"dataset": DATASET, "symbols": [symbol_continuous], "schema": SCHEMA, "stype_in": STYPE_IN, "start": DATA_START, "end": DATA_END_EXCLUSIVE}
+
+
+def estimate(client) -> dict:
+    """metadata.get_cost for exactly the requests that would be downloaded (one per symbol).  Downloads nothing."""
+    out = {"requests": {}, "total_usd": 0.0}
+    for label, sym, _, _ in SYMBOLS:
+        a = request_args(sym)
+        cost = float(client.metadata.get_cost(**a))
+        rec = size = None
+        try:
+            rec = int(client.metadata.get_record_count(**a))
+            size = int(client.metadata.get_billable_size(**a))
+        except Exception:                                                     # extra detail only; the cost is what matters
+            pass
+        out["requests"][label] = {"symbol": sym, "usd": cost, "records": rec, "billable_bytes": size}
+        out["total_usd"] += cost
+    return out
+
+
+def download(client, free_credits: float | None = None, approved: bool = False) -> list:
+    """Estimate -> guard -> download.  Refuses without the owner's explicit approval, and refuses when the estimate exceeds the cap."""
+    est = estimate(client)
+    cap = check_budget(est["total_usd"], free_credits)
+    if not approved:
+        raise SpendRefused(f"estimate USD {est['total_usd']:.2f} (cap USD {cap:.2f}) has to be reported to the owner first; run again with --approved after the owner agrees")
+    os.makedirs(os.path.join(REPO, CACHE_DIR), exist_ok=True)
+    paths = []
+    for label, sym, _, _ in SYMBOLS:
+        p = os.path.join(REPO, CACHE_DIR, f"{label}_{SCHEMA}_{DATA_START}_{DATA_END_EXCLUSIVE}.dbn.zst")
+        if not os.path.exists(p):
+            client.timeseries.get_range(path=p, **request_args(sym))
+        paths.append(p)
+    return paths
+
+
+def main() -> None:
+    stage = sys.argv[1] if len(sys.argv) > 1 else "estimate"
+    os.makedirs(os.path.join(REPO, OUT_DIR), exist_ok=True)
+    try:
+        client = _client()
+        if stage == "estimate":
+            est = estimate(client)
+            json.dump(est, open(os.path.join(REPO, OUT_DIR, "cost_estimate.json"), "w", encoding="utf-8"), indent=1)
+            print(json.dumps(est, indent=1))
+            try:
+                print(f"cap = USD {budget_cap():.2f}; total USD {est['total_usd']:.2f}; {'WITHIN' if est['total_usd'] <= budget_cap() else 'OVER'} the cap")
+            except SpendRefused as e:
+                print(f"cap unknown: {e}")
+        elif stage == "download":
+            print(download(client, approved="--approved" in sys.argv))
+        else:
+            print("stages: estimate | download [--approved]")
+    except SpendRefused as e:
+        print(f"REFUSED: {scrub(str(e))}")
+        raise SystemExit(2)
+    except Exception as e:                                                     # never let a client error echo the key
+        print(f"ERROR: {scrub(type(e).__name__ + ': ' + str(e))}")
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
