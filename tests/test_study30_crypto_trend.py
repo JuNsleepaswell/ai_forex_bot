@@ -159,6 +159,79 @@ class TestCostAccounting:
         for cname, c in m.COST_PER_SIDE.items():
             assert abs(out[cname]["BUY_AND_HOLD"]["total_cost_pct"] - c * 100) < 1e-9 and out[cname]["BUY_AND_HOLD"]["position_changes"] == 1
 
-    def test_holdout_is_not_runnable_yet(self):
+
+# ==================================================== holdout machinery tests (synthetic data only) ===========================================================
+class TestHoldoutMachinery:
+    def test_null_offsets_enumerate_all_admissible(self):
+        n = 1000
+        k = m.null_offsets(n)
+        assert k.min() == 180 and k.max() == n - 180 and len(k) == n - 360 + 1 and (np.diff(k) == 1).all()
+
+    def test_null_is_deterministic_and_unseeded(self):
+        rng = np.random.default_rng(1)
+        pos, r = rng.choice([0, 0.5, 1.0], 500), rng.normal(0, 0.02, 500)
+        a, b = m.circular_null(pos, r, 0.005), m.circular_null(pos, r, 0.005)
+        assert len(a) == 500 - 360 + 1 and np.array_equal(a, b)
+
+    def test_shift_preserves_exposure_and_size_distribution(self):
+        pos = np.random.default_rng(2).choice([0, 1 / 6, 0.5, 1.0], 400)
+        for k in (180, 200, 220):
+            s = np.roll(pos, k)
+            assert abs(s.mean() - pos.mean()) < 1e-12 and sorted(s) == sorted(pos)
+
+    def test_stationary_bootstrap_shape_block_length_and_seed(self):
+        idx = m.stationary_indices(500, 200, 20, np.random.default_rng(5))
+        assert idx.shape == (200, 500) and idx.min() >= 0 and idx.max() < 500
+        cont = np.mean(np.diff(idx, axis=1) % 500 == 1)             # continuation share ~ 1 - 1/20 (+ chance)
+        assert 0.93 < cont < 0.97
+        a = m.paired_bootstrap(np.random.default_rng(1).normal(0.001, 0.02, 300), np.random.default_rng(2).normal(0.0, 0.02, 300), draws=2000)
+        b = m.paired_bootstrap(np.random.default_rng(1).normal(0.001, 0.02, 300), np.random.default_rng(2).normal(0.0, 0.02, 300), draws=2000)
+        assert a == b and 0 <= a["p"] <= 1
+
+    def test_bootstrap_identical_series_gives_zero_diff_and_large_p(self):
+        x = np.random.default_rng(3).normal(0.0005, 0.02, 300)
+        o = m.paired_bootstrap(x, x.copy(), draws=2000)
+        assert o["diff_obs"] == 0 and o["p"] > 0.5
+
+    def test_holm_step_down(self):
+        r = m.holm_g1({"A": 0.01, "B": 0.04}, {"A": 0.3, "B": 0.2})
+        assert r["A"]["pass"] and r["B"]["pass"]                       # 0.01 < 0.025 and 0.04 < 0.05
+        r = m.holm_g1({"A": 0.03, "B": 0.04}, {"A": 0.3, "B": 0.2})
+        assert not r["A"]["pass"] and not r["B"]["pass"]               # smaller fails 0.025 -> both fail
+        r = m.holm_g1({"A": 0.01, "B": 0.06}, {"A": 0.3, "B": 0.2})
+        assert r["A"]["pass"] and not r["B"]["pass"]
+        r = m.holm_g1({"A": 0.001, "B": 0.5}, {"A": -0.3, "B": 0.2})
+        assert not r["A"]["pass"]                                      # negative observed difference cannot pass
+
+    def test_verdict_and_flag_logic(self):
+        ok = (True, "", "")
+        no = (False, "", "")
+        allp = {g: ok for g in m.GATES}
+        assert m.verdict(allp) == "CONFIRMED"
+        assert m.verdict({**allp, "G5": no}) == "NOT CONFIRMED"
+        assert m.verdict({**allp, "G1": no}) == "KILLED"
+        assert m.drawdown_reduction_only({**allp, "G1": no}) and not m.drawdown_reduction_only({**allp, "G1": no, "G2": no}) and not m.drawdown_reduction_only(allp)
+
+    def test_g3_rule_when_buyhold_cagr_not_positive(self):
+        v = {"cagr_bh": -0.1, "cagr_ens": -0.05, "dd_ens": .3, "dd_bh": .6, "sharpe_ens": 1, "sharpe_bh": .5, "sharpe_ens_stress": 1, "sharpe_bh_stress": .5, "null_p95": .5, "null_n": 10,
+             "boot": {"diff_obs": .5, "p": .01}, "halves": {"first": {"diff": 1}, "second": {"diff": 1}}}
+        assert m.gate_rows(v, True)["G3"][0]
+        v["cagr_ens"] = -0.2
+        assert not m.gate_rows(v, True)["G3"][0]
+        v.update(cagr_bh=0.4, cagr_ens=0.19)
+        assert not m.gate_rows(v, True)["G3"][0]
+        v["cagr_ens"] = 0.2
+        assert m.gate_rows(v, True)["G3"][0]
+
+    def test_holdout_asset_on_synthetic_bars_runs_and_halves_start_in_cash(self):
+        n = 1400
+        bars = random_bars(n=n, seed=21)
+        bars.index = pd.date_range("2019-03-01", periods=n)
+        res = m.holdout_asset(bars)
+        v = res["v"]
+        assert v["N"] == len(res["days"]) and v["halves"]["first"]["N"] + v["halves"]["second"]["N"] == v["N"]
+        assert v["null_n"] == v["N"] - 360 + 1 and abs(v["mde"] - (1.6449 + 0.8416) * v["boot"]["se"]) < 1e-12
+
+    def test_holdout_guard_refuses_a_second_run(self):
         src = open(os.path.join(REPO, "src", "study30_crypto_trend.py"), encoding="utf-8").read()
-        assert "the HOLDOUT run is not implemented yet" in src
+        assert "it is not rerun" in src and "uncommitted src/tests changes" in src
