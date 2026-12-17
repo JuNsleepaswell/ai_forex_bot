@@ -171,3 +171,8 @@ class TestCostsAndTables:
 
     def test_universe(self):
         assert s.ETFS == ("SPY", "QQQ", "IWM", "EFA", "EEM", "TLT", "GLD") and s.LARGE_CAPS == ("AAPL", "MSFT", "AMZN", "JPM", "XOM", "JNJ", "KO") and len(s.TICKERS) == 14
+
+    def test_note_states_fx_share_of_base_cost(self):
+        info = pd.DataFrame({"download_date": ["2026-12-17"]})
+        note = s.render_note(info)
+        assert "FX conversion spread is 57% of the BASE cost" in note and "roughly the CHEAP column" in note

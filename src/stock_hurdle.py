@@ -207,7 +207,7 @@ def render_findings(full: pd.DataFrame, by_year: pd.DataFrame, info: pd.DataFram
     reach = full[full["potentially_reachable"]]
     imp = full[full["p_be_text"] == "impossible"]
     L += ["", "## Reading", "",
-          f"{len(reach)} of {len(full)} full-history US cells have p_be <= 55% (\"potentially reachable\"): " + ("; ".join(f"{r.instrument} {r.horizon} {r.cost} ({r.p_be * 100:.2f}%)" for r in reach.itertuples()) if len(reach) else "none") + ".",
+          f"{len(reach)} of {len(full)} full-history US cells have p_be <= 55% (\"potentially reachable\"; " + ", ".join(f"{int((reach.cost == c).sum())} at {c}" for c in COSTS) + "; each cell listed once; bold **YES** in the table below): " + ("; ".join(f"{r.instrument} {r.horizon} {r.cost} ({r.p_be * 100:.2f}%)" for r in reach.itertuples()) if len(reach) else "none") + ".",
           f"{len(imp)} cells are impossible (costs exceed the average move)" + (": " + "; ".join(f"{r.instrument} {r.horizon} {r.cost}" for r in imp.itertuples()) if len(imp) else ".") + "",
           "", "## Full history (US instruments)", ""] + md_table(full)
     base = by_year[(by_year["cost"] == "BASE") & (~by_year["thin_year"])]
@@ -235,7 +235,7 @@ def render_note(info: pd.DataFrame) -> str:
 **Bursa.** No free source with terms allowing download was found, so Bursa rows read "{BURSA_STATUS}".  No Bursa line is estimated from assumptions.  (Cost inputs on file for a future Bursa run: brokerage 2 x 0.08% + clearing 2 x 0.03% + stamp duty 2 x 0.10% = {BURSA_BASE * 100:.2f}%; 8% SST on brokerage, 2 x 0.08% x 8% = 0.0128%, would be extra.  Not used.)
 
 **Costs (all-in % of trade value; the owner's broker price-list inputs, Dec 2026, not verified fills).**
-US base, on a US$2,000 trade: commission 2 x 0.03% = {US_COMMISSION * 100:.3f}%; platform fee 2 x US$0.99 = {US_PLATFORM * 100:.3f}%; Malaysian stamp duty 2 x 0.10% = {US_STAMP * 100:.3f}%; 8% SST on commission and platform fee = {US_SST * 100:.4f}% (INCLUDED); FX conversion spread 2 x 0.25% = {US_FX * 100:.3f}%.  Total BASE = {US_BASE * 100:.3f}%; STRESS = 2x = {COSTS['STRESS'] * 100:.3f}%; CHEAP = half = {COSTS['CHEAP'] * 100:.3f}% (reference only).
+US base, on a US$2,000 trade: commission 2 x 0.03% = {US_COMMISSION * 100:.3f}%; platform fee 2 x US$0.99 = {US_PLATFORM * 100:.3f}%; Malaysian stamp duty 2 x 0.10% = {US_STAMP * 100:.3f}%; 8% SST on commission and platform fee = {US_SST * 100:.4f}% (INCLUDED); FX conversion spread 2 x 0.25% = {US_FX * 100:.3f}%.  Total BASE = {US_BASE * 100:.3f}%; the FX conversion spread is {US_FX / US_BASE * 100:.0f}% of the BASE cost, so an investor who converts once and holds USD faces roughly the CHEAP column; STRESS = 2x = {COSTS['STRESS'] * 100:.3f}%; CHEAP = half = {COSTS['CHEAP'] * 100:.3f}% (reference only).
 
 **Caveats.**
 - The formula assumes accuracy is independent of move size and moves are symmetric; real models can do better or worse on big moves.

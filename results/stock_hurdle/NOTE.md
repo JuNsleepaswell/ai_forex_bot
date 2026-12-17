@@ -9,7 +9,7 @@
 **Bursa.** No free source with terms allowing download was found, so Bursa rows read "no data (no free source with terms allowing download)".  No Bursa line is estimated from assumptions.  (Cost inputs on file for a future Bursa run: brokerage 2 x 0.08% + clearing 2 x 0.03% + stamp duty 2 x 0.10% = 0.42%; 8% SST on brokerage, 2 x 0.08% x 8% = 0.0128%, would be extra.  Not used.)
 
 **Costs (all-in % of trade value; the owner's broker price-list inputs, Dec 2026, not verified fills).**
-US base, on a US$2,000 trade: commission 2 x 0.03% = 0.060%; platform fee 2 x US$0.99 = 0.099%; Malaysian stamp duty 2 x 0.10% = 0.200%; 8% SST on commission and platform fee = 0.0127% (INCLUDED); FX conversion spread 2 x 0.25% = 0.500%.  Total BASE = 0.872%; STRESS = 2x = 1.743%; CHEAP = half = 0.436% (reference only).
+US base, on a US$2,000 trade: commission 2 x 0.03% = 0.060%; platform fee 2 x US$0.99 = 0.099%; Malaysian stamp duty 2 x 0.10% = 0.200%; 8% SST on commission and platform fee = 0.0127% (INCLUDED); FX conversion spread 2 x 0.25% = 0.500%.  Total BASE = 0.872%; the FX conversion spread is 57% of the BASE cost, so an investor who converts once and holds USD faces roughly the CHEAP column; STRESS = 2x = 1.743%; CHEAP = half = 0.436% (reference only).
 
 **Caveats.**
 - The formula assumes accuracy is independent of move size and moves are symmetric; real models can do better or worse on big moves.

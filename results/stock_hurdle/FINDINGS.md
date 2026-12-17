@@ -32,7 +32,7 @@ Break-even accuracy p_be = 0.5 + c / (2 m), m = mean |close-to-close return| ove
 
 ## Reading
 
-10 of 126 full-history US cells have p_be <= 55% ("potentially reachable"): QQQ 1m CHEAP (54.24%); IWM 1m CHEAP (54.76%); EEM 1m CHEAP (54.69%); AAPL 1m CHEAP (52.39%); AAPL 1m BASE (54.77%); MSFT 1m CHEAP (53.30%); AMZN 1w CHEAP (54.48%); AMZN 1m CHEAP (52.06%); AMZN 1m BASE (54.11%); JPM 1m CHEAP (53.25%).
+10 of 126 full-history US cells have p_be <= 55% ("potentially reachable"; 8 at CHEAP, 2 at BASE, 0 at STRESS; each cell listed once; bold **YES** in the table below): QQQ 1m CHEAP (54.24%); IWM 1m CHEAP (54.76%); EEM 1m CHEAP (54.69%); AAPL 1m CHEAP (52.39%); AAPL 1m BASE (54.77%); MSFT 1m CHEAP (53.30%); AMZN 1w CHEAP (54.48%); AMZN 1m CHEAP (52.06%); AMZN 1m BASE (54.11%); JPM 1m CHEAP (53.25%).
 17 cells are impossible (costs exceed the average move): SPY 1d BASE; SPY 1d STRESS; SPY 1w STRESS; QQQ 1d STRESS; IWM 1d STRESS; EFA 1d STRESS; EEM 1d STRESS; TLT 1d BASE; TLT 1d STRESS; TLT 1w STRESS; GLD 1d BASE; GLD 1d STRESS; MSFT 1d STRESS; JPM 1d STRESS; XOM 1d STRESS; JNJ 1d STRESS; KO 1d STRESS
 
 ## Full history (US instruments)
