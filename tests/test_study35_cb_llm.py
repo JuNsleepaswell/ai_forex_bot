@@ -10,7 +10,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "src"))
 import study35_cb_llm as m  # noqa: E402
 
-GATES_COMMIT = "09f2a3b"
+GATES_COMMIT = "e5b7ff8"
 KEY = "# PRE-COMMITTED CONSTANTS AND GATES"
 IMPL_MARK = "# IMPLEMENTATION (added after"
 
