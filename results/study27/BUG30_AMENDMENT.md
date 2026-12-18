@@ -1,0 +1,5 @@
+# Bug #30 amendment
+
+---
+
+**Amendment 2026-12-18 (Bug #30): cost correction (the published FINDINGS in this folder are the ORIGINALS and are left unchanged, except the hurdle table which is regenerated).**  Two cost inputs corrected: gold (519.28 -> 24.28 points; its stop buffer is defined on the 13a round-trip cost, so Test B's trade count 4067 -> 4119) and the FX commission that the 13a figures already contained and that this study added again ($4/lot on top).  Test A mean net -0.1438 -> -0.0304 (G1 t -20.65 -> -5.33); Test B mean net -0.0874 -> -0.0530.  Gate change: Test A G5 PASS -> FAIL (net Sharpe -6.11 vs null p95 -6.43 -> -1.51 vs -1.25; the old pass came from a null dominated by the same oversized costs).  Verdicts: Test A KILLED -> KILLED (killed by G1, G4 -> G1, G4, G5); Test B KILLED -> KILLED.  No verdict flips.  Frozen rules, gates and thresholds are unchanged.  Full original-vs-corrected tables: `results/bug30/BEFORE_AFTER.md`; bug-log entry: `results/AUDIT.md` (Bug #30).

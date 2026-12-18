@@ -1,0 +1,250 @@
+{
+ "cost_pips_old": {
+  "EURUSD": 0.6,
+  "GBPUSD": 0.687,
+  "USDJPY": 0.9289999999999999,
+  "AUDUSD": 0.6719999999999999,
+  "USDCAD": 1.066,
+  "NZDUSD": 0.6849999999999999,
+  "XAUUSD": 51.928
+ },
+ "cost_pips_new": {
+  "EURUSD": 0.6,
+  "GBPUSD": 0.687,
+  "USDJPY": 0.9289999999999999,
+  "AUDUSD": 0.6719999999999999,
+  "USDCAD": 1.066,
+  "NZDUSD": 0.6849999999999999,
+  "XAUUSD": 2.428
+ },
+ "windows": {
+  "W3": {
+   "R1_saved": {
+    "value": 0,
+    "pass": false,
+    "rule": "gross edge/trade > cost/trade on >= 3/7 instruments"
+   },
+   "R1_keys": [
+    "value",
+    "pass",
+    "rule",
+    "per_instrument"
+   ],
+   "per": {
+    "EURUSD": {
+     "edge_pips": 0.40869451011295155,
+     "cost_pips": 0.6,
+     "n_trades": 30551.0,
+     "pass": false
+    },
+    "GBPUSD": {
+     "edge_pips": 0.16505780444234375,
+     "cost_pips": 0.687,
+     "n_trades": 29642.0,
+     "pass": false
+    },
+    "USDJPY": {
+     "edge_pips": 0.03359502675682528,
+     "cost_pips": 0.9289999999999999,
+     "n_trades": 31207.0,
+     "pass": false
+    },
+    "AUDUSD": {
+     "edge_pips": 0.43265748286121003,
+     "cost_pips": 0.6719999999999999,
+     "n_trades": 30654.0,
+     "pass": false
+    },
+    "USDCAD": {
+     "edge_pips": 0.36237943180696247,
+     "cost_pips": 1.066,
+     "n_trades": 30350.0,
+     "pass": false
+    },
+    "NZDUSD": {
+     "edge_pips": 0.305342597825726,
+     "cost_pips": 0.6849999999999999,
+     "n_trades": 30065.0,
+     "pass": false
+    },
+    "XAUUSD": {
+     "edge_pips": -0.25637245081935045,
+     "cost_pips": 51.928,
+     "n_trades": 25098.0,
+     "pass": false
+    }
+   }
+  },
+  "W6": {
+   "R1_saved": {
+    "value": 0,
+    "pass": false,
+    "rule": "gross edge/trade > cost/trade on >= 3/7 instruments"
+   },
+   "R1_keys": [
+    "value",
+    "pass",
+    "rule",
+    "per_instrument"
+   ],
+   "per": {
+    "EURUSD": {
+     "edge_pips": 0.4413836477987508,
+     "cost_pips": 0.6,
+     "n_trades": 26509.0,
+     "pass": false
+    },
+    "GBPUSD": {
+     "edge_pips": 0.10595957249070816,
+     "cost_pips": 0.687,
+     "n_trades": 25717.0,
+     "pass": false
+    },
+    "USDJPY": {
+     "edge_pips": -0.027816939206350415,
+     "cost_pips": 0.9289999999999999,
+     "n_trades": 27999.0,
+     "pass": false
+    },
+    "AUDUSD": {
+     "edge_pips": 0.42946431787888545,
+     "cost_pips": 0.6719999999999999,
+     "n_trades": 27855.0,
+     "pass": false
+    },
+    "USDCAD": {
+     "edge_pips": 0.614732665784995,
+     "cost_pips": 1.066,
+     "n_trades": 26465.0,
+     "pass": false
+    },
+    "NZDUSD": {
+     "edge_pips": 0.2623550710681422,
+     "cost_pips": 0.6849999999999999,
+     "n_trades": 26214.0,
+     "pass": false
+    },
+    "XAUUSD": {
+     "edge_pips": -0.14881667413716812,
+     "cost_pips": 51.928,
+     "n_trades": 22394.0,
+     "pass": false
+    }
+   }
+  },
+  "W12": {
+   "R1_saved": {
+    "value": 0,
+    "pass": false,
+    "rule": "gross edge/trade > cost/trade on >= 3/7 instruments"
+   },
+   "R1_keys": [
+    "value",
+    "pass",
+    "rule",
+    "per_instrument"
+   ],
+   "per": {
+    "EURUSD": {
+     "edge_pips": 0.2559005645601988,
+     "cost_pips": 0.6,
+     "n_trades": 21925.0,
+     "pass": false
+    },
+    "GBPUSD": {
+     "edge_pips": -0.04164836773532435,
+     "cost_pips": 0.687,
+     "n_trades": 20522.0,
+     "pass": false
+    },
+    "USDJPY": {
+     "edge_pips": -0.11553764139903402,
+     "cost_pips": 0.9289999999999999,
+     "n_trades": 23171.0,
+     "pass": false
+    },
+    "AUDUSD": {
+     "edge_pips": 0.3456158068057038,
+     "cost_pips": 0.6719999999999999,
+     "n_trades": 22657.0,
+     "pass": false
+    },
+    "USDCAD": {
+     "edge_pips": 0.6857387173396657,
+     "cost_pips": 1.066,
+     "n_trades": 21161.0,
+     "pass": false
+    },
+    "NZDUSD": {
+     "edge_pips": 0.4864977659940108,
+     "cost_pips": 0.6849999999999999,
+     "n_trades": 20413.0,
+     "pass": false
+    },
+    "XAUUSD": {
+     "edge_pips": -0.6374469439728336,
+     "cost_pips": 51.928,
+     "n_trades": 18827.0,
+     "pass": false
+    }
+   }
+  },
+  "W24": {
+   "R1_saved": {
+    "value": 0,
+    "pass": false,
+    "rule": "gross edge/trade > cost/trade on >= 3/7 instruments"
+   },
+   "R1_keys": [
+    "value",
+    "pass",
+    "rule",
+    "per_instrument"
+   ],
+   "per": {
+    "EURUSD": {
+     "edge_pips": 0.3930595076085719,
+     "cost_pips": 0.6,
+     "n_trades": 16022.0,
+     "pass": false
+    },
+    "GBPUSD": {
+     "edge_pips": 0.057526881720435484,
+     "cost_pips": 0.687,
+     "n_trades": 14137.0,
+     "pass": false
+    },
+    "USDJPY": {
+     "edge_pips": -0.06251601879538536,
+     "cost_pips": 0.9289999999999999,
+     "n_trades": 18803.0,
+     "pass": false
+    },
+    "AUDUSD": {
+     "edge_pips": 0.4177724117114395,
+     "cost_pips": 0.6719999999999999,
+     "n_trades": 16403.0,
+     "pass": false
+    },
+    "USDCAD": {
+     "edge_pips": 0.6171341624768428,
+     "cost_pips": 1.066,
+     "n_trades": 15122.0,
+     "pass": false
+    },
+    "NZDUSD": {
+     "edge_pips": 0.40551885787342534,
+     "cost_pips": 0.6849999999999999,
+     "n_trades": 14103.0,
+     "pass": false
+    },
+    "XAUUSD": {
+     "edge_pips": -0.27036156637057884,
+     "cost_pips": 51.928,
+     "n_trades": 15875.0,
+     "pass": false
+    }
+   }
+  }
+ }
+}

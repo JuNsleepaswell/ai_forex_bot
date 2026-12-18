@@ -548,6 +548,8 @@ def render(r: dict) -> str:
           "- Overlapping signals on one instrument stack (no netting); the three patterns often fire on the same bar.",
           "- The S4 null does not condition on the D1 trend, so it also tests whether the trend filter alone explains the result.",
           "- D1 bars are date-stamped broker-server bars; a bar dated d is treated as complete at d + 24h. The D1 file contains some Saturday-dated bars; they are used as-is.", ""]
+    if r.get("bug30_note"):
+        L[2:2] = [f"**{r['bug30_note']}**", ""]
     return "\n".join(L)
 
 

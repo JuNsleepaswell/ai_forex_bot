@@ -44,7 +44,7 @@
      },
      "XAUUSD": {
       "edge_pips": -0.25637245081935045,
-      "cost_pips": 51.928,
+      "cost_pips": 2.428,
       "n_trades": 25098.0,
       "pass": false
      }
@@ -200,7 +200,7 @@
      },
      "XAUUSD": {
       "edge_pips": -0.14881667413716812,
-      "cost_pips": 51.928,
+      "cost_pips": 2.428,
       "n_trades": 22394.0,
       "pass": false
      }
@@ -356,7 +356,7 @@
      },
      "XAUUSD": {
       "edge_pips": -0.6374469439728336,
-      "cost_pips": 51.928,
+      "cost_pips": 2.428,
       "n_trades": 18827.0,
       "pass": false
      }
@@ -512,7 +512,7 @@
      },
      "XAUUSD": {
       "edge_pips": -0.27036156637057884,
-      "cost_pips": 51.928,
+      "cost_pips": 2.428,
       "n_trades": 15875.0,
       "pass": false
      }
@@ -648,5 +648,6 @@
    "NZDUSD": 0.5071959317682491,
    "XAUUSD": 0.5075109916951637
   }
- }
+ },
+ "bug30_note": "Bug #30 corrected (2026-12-18): cost inputs corrected (gold round trip 24.28 points, FX commission counted once); originals in results/bug30/BEFORE_AFTER.md; R1 recomputed from the saved per-instrument gross edges; the fleet net-Sharpe row still reflects the original costs (recomputing it needs the retrained window models, not on disk; it is report-only)"
 }

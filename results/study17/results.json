@@ -46,7 +46,7 @@
     "rule": "gross Sharpe > 0.3"
    },
    "S2": {
-    "value": -6.5153705973594205,
+    "value": -2.6341692371573924,
     "pass": false,
     "rule": "net Sharpe > 0.2"
    },
@@ -70,50 +70,50 @@
    0.008919776483226659
   ],
   "sub_net": [
-   -10.250554217333502,
-   -6.011622124641238,
-   -3.6884653074665597
+   -4.089559832481135,
+   -1.9703878837281412,
+   -1.9547850033398817
   ],
   "killed": true,
   "all_pass": false,
   "gross_sharpe": -0.5663011386900911,
-  "net_sharpe": -6.5153705973594205
+  "net_sharpe": -2.6341692371573924
  },
  "pnl": {
   "gross": -0.29254758682836957,
-  "cost": 3.077491652824327,
+  "cost": 0.9797477693504737,
   "fin": -0.08761989479649705,
-  "net": -3.457659134449193
+  "net": -1.3599152509753405
  },
  "filtered": {
   "fleet": {
    "n": 62374,
    "gross_sharpe": -0.5663011386900911,
-   "net_sharpe": -6.5153705973594205,
+   "net_sharpe": -2.6341692371573924,
    "gross_pips": -0.27233302337512677,
-   "cost_pips": 6.3973108987719245
+   "cost_pips": 0.9555964023471317
   },
   "per_pattern": {
    "engulfing": {
     "n": 33247,
     "gross_sharpe": -0.29375600445021005,
-    "net_sharpe": -5.578491011630597,
+    "net_sharpe": -2.150578807694959,
     "gross_pips": -0.213219237825968,
-    "cost_pips": 6.244076518182091
+    "cost_pips": 0.9497040936024304
    },
    "pin_bar": {
     "n": 21086,
     "gross_sharpe": -0.6683906678626782,
-    "net_sharpe": -4.955130430095597,
+    "net_sharpe": -2.1570850280114815,
     "gross_pips": -0.47400644977710654,
-    "cost_pips": 6.595258133358626
+    "cost_pips": 0.9635356634733947
    },
    "inside_bar": {
     "n": 8041,
     "gross_sharpe": -0.3173284615659792,
-    "net_sharpe": -3.329998191058836,
+    "net_sharpe": -1.3575954800941255,
     "gross_pips": 0.012100485014285383,
-    "cost_pips": 6.511807610993658
+    "cost_pips": 0.9591400323342869
    }
   },
   "per_instrument": {
@@ -162,9 +162,9 @@
    "XAUUSD": {
     "n": 6857,
     "gross_sharpe": 0.18123889835039475,
-    "net_sharpe": -12.265142814918994,
+    "net_sharpe": -0.6121002238077956,
     "gross_pips": -0.34275922415051496,
-    "cost_pips": 51.928000000000004
+    "cost_pips": 2.4280000000000004
    }
   },
   "per_pattern_instrument": {
@@ -213,9 +213,9 @@
    "engulfing|XAUUSD": {
     "n": 3556,
     "gross_sharpe": 0.29988934934340317,
-    "net_sharpe": -10.259448592156968,
+    "net_sharpe": -0.37892021044056257,
     "gross_pips": -0.6752812148481667,
-    "cost_pips": 51.928
+    "cost_pips": 2.4280000000000004
    },
    "pin_bar|EURUSD": {
     "n": 2985,
@@ -262,9 +262,9 @@
    "pin_bar|XAUUSD": {
     "n": 2399,
     "gross_sharpe": -0.029517651076387853,
-    "net_sharpe": -8.367460875951558,
+    "net_sharpe": -0.5909256038425613,
     "gross_pips": -0.7188828678615997,
-    "cost_pips": 51.92799999999999
+    "cost_pips": 2.4280000000000004
    },
    "inside_bar|EURUSD": {
     "n": 1222,
@@ -311,9 +311,9 @@
    "inside_bar|XAUUSD": {
     "n": 902,
     "gross_sharpe": 0.03301448143711351,
-    "net_sharpe": -5.257418305751421,
+    "net_sharpe": -0.29218041854189525,
     "gross_pips": 1.9685144124168257,
-    "cost_pips": 51.928
+    "cost_pips": 2.4280000000000004
    }
   }
  },
@@ -321,31 +321,31 @@
   "fleet": {
    "n": 123486,
    "gross_sharpe": -1.0752931447363268,
-   "net_sharpe": -11.72802056425211,
+   "net_sharpe": -5.0954091884558075,
    "gross_pips": -0.06277553730787708,
-   "cost_pips": 6.360989140469365
+   "cost_pips": 0.9546556289781837
   },
   "per_pattern": {
    "engulfing": {
     "n": 66913,
     "gross_sharpe": -0.586291454355535,
-    "net_sharpe": -9.44705090557096,
+    "net_sharpe": -3.9245136472591975,
     "gross_pips": -0.0918790070688833,
-    "cost_pips": 6.233719755503414
+    "cost_pips": 0.9503069657615113
    },
    "pin_bar": {
     "n": 40990,
     "gross_sharpe": -0.729769880987827,
-    "net_sharpe": -7.308299691808202,
+    "net_sharpe": -3.06866431706444,
     "gross_pips": -0.011329592583559063,
-    "cost_pips": 6.460278750914857
+    "cost_pips": 0.958400243961942
    },
    "inside_bar": {
     "n": 15583,
     "gross_sharpe": -0.796477513198449,
-    "net_sharpe": -5.081066159098831,
+    "net_sharpe": -2.2801923905406967,
     "gross_pips": -0.07313097606367397,
-    "cost_pips": 6.646306166976832
+    "cost_pips": 0.9634787268176859
    }
   },
   "per_instrument": {
@@ -394,9 +394,9 @@
    "XAUUSD": {
     "n": 13487,
     "gross_sharpe": 0.1843190014265367,
-    "net_sharpe": -16.522189059481665,
+    "net_sharpe": -1.2186213961194754,
     "gross_pips": 1.2685030028916664,
-    "cost_pips": 51.928
+    "cost_pips": 2.428
    }
   },
   "per_pattern_instrument": {
@@ -445,9 +445,9 @@
    "engulfing|XAUUSD": {
     "n": 7142,
     "gross_sharpe": 0.03344236703995462,
-    "net_sharpe": -13.793495275189818,
+    "net_sharpe": -1.1129117189712117,
     "gross_pips": 0.09231307756931637,
-    "cost_pips": 51.92799999999999
+    "cost_pips": 2.428000000000001
    },
    "pin_bar|EURUSD": {
     "n": 5926,
@@ -494,9 +494,9 @@
    "pin_bar|XAUUSD": {
     "n": 4556,
     "gross_sharpe": 0.14312286905951538,
-    "net_sharpe": -11.328065326045405,
+    "net_sharpe": -0.7037098000503813,
     "gross_pips": 2.4069578577699566,
-    "cost_pips": 51.928
+    "cost_pips": 2.4280000000000004
    },
    "inside_bar|EURUSD": {
     "n": 2297,
@@ -543,9 +543,9 @@
    "inside_bar|XAUUSD": {
     "n": 1789,
     "gross_sharpe": 0.2098553242738507,
-    "net_sharpe": -7.229649195958806,
+    "net_sharpe": -0.24518246704543573,
     "gross_pips": 3.0647847959753642,
-    "cost_pips": 51.928
+    "cost_pips": 2.4280000000000004
    }
   }
  },
@@ -554,5 +554,6 @@
   "p50": 0.10175103472120933,
   "p95": 0.6087445135625966,
   "p99": 0.8605379994421833
- }
+ },
+ "bug30_note": "Bug #30 corrected (2026-12-18): cost inputs corrected (gold round trip 24.28 points, FX commission counted once); originals in results/bug30/BEFORE_AFTER.md"
 }

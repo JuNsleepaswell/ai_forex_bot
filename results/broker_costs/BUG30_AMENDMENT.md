@@ -1,0 +1,5 @@
+# Bug #30 amendment
+
+---
+
+**Amendment 2026-12-18 (Bug #30): cost correction (the published FINDINGS in this folder are the ORIGINALS and are left unchanged, except the hurdle table which is regenerated).**  The XAUUSD round-trip cost of 519.28 points was 19.28 points of spread plus a 500-point commission term that came from converting the $5/lot commission with the server-reported tick value (0.01; a 100-oz lot with a 0.01 tick is $1/tick). Converted through the contract size the commission is 5 points and the round trip is 24.28 points ($0.24); XAUUSDmicro 513.96 -> 63.96; XAGUSD 110 -> 101.  The XAUUSD cost/ATR ratio is 0.021 (was 0.458), label viable@median (was unviable).  FX round-trip figures already contain the $5/lot commission (EURUSD 6.00 = 1.00 + 5.00) and are unchanged.  Corrected table: `results/broker_costs` is not regenerable (the account expired), so the corrected figures are derived arithmetically from this file and stored in `results/bug30/cost_table_corrected.csv`.  Frozen rules, gates and thresholds are unchanged.  Full original-vs-corrected tables: `results/bug30/BEFORE_AFTER.md`; bug-log entry: `results/AUDIT.md` (Bug #30).

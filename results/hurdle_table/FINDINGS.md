@@ -6,7 +6,7 @@ Data: MetaQuotes-Demo (second device), data/study17_demo/; H1 from 2018-01-02, D
 
 ## Reading
 
-After costs and financing, at H4 the break-even accuracy runs from 0.521 (GBPUSD) to 0.851 (XAUUSD); at D1 the break-even accuracy runs from 0.513 (GBPUSD) to 0.680 (XAUUSD); at W1 the break-even accuracy runs from 0.517 (AUDUSD) to 0.583 (XAUUSD). Of 21 instrument-horizon cells, 9 have enough non-overlapping trades in this data to detect their own break-even accuracy at 80% power and 5% significance, 0 are unreachable (costs exceed the average move), and in 12 reachable cells the data cannot detect even the break-even accuracy (the smallest detectable accuracy is above it). Pooling the six FX pairs (which assumes independent trades; pairs sharing the dollar are correlated, so this is optimistic): H4 needs 2445 trades against 83266 available (detectable); D1 needs 8840 trades against 26417 available (detectable); W1 needs 4866 trades against 5242 available (detectable).
+After costs and financing, at H4 the break-even accuracy runs from 0.518 (XAUUSD) to 0.539 (USDCAD); at D1 the break-even accuracy runs from 0.511 (XAUUSD) to 0.520 (USDCAD); at W1 the break-even accuracy runs from 0.511 (XAUUSD) to 0.525 (USDCAD). Of 21 instrument-horizon cells, 7 have enough non-overlapping trades in this data to detect their own break-even accuracy at 80% power and 5% significance, 0 are unreachable (costs exceed the average move), and in 14 reachable cells the data cannot detect even the break-even accuracy (the smallest detectable accuracy is above it). Pooling the six FX pairs (which assumes independent trades; pairs sharing the dollar are correlated, so this is optimistic): H4 needs 2445 trades against 83266 available (detectable); D1 needs 8840 trades against 26417 available (detectable); W1 needs 4866 trades against 5242 available (detectable).
 
 ## Definitions
 
@@ -26,7 +26,7 @@ After costs and financing, at H4 the break-even accuracy runs from 0.521 (GBPUSD
 | AUDUSD | H4 | 13877 | 1550 | 0.67 | 0.058 | 0.73 | 12.5 | 9.1 | 0.529 | 0.514 | 0.509 | 0.507 | 2317 | 1.5 | 0.512 | yes |
 | USDCAD | H4 | 13878 | 1550 | 1.07 | 0.111 | 1.18 | 15.2 | 10.6 | 0.539 | 0.519 | 0.513 | 0.509 | 1308 | 0.8 | 0.512 | yes |
 | NZDUSD | H4 | 13879 | 1550 | 0.68 | 0.053 | 0.74 | 11.8 | 8.8 | 0.531 | 0.515 | 0.510 | 0.508 | 2011 | 1.3 | 0.512 | yes |
-| XAUUSD | H4 | 11522 | 1287 | 51.93 | 0.185 | 52.11 | 74.3 | 37.4 | 0.851 | 0.680 | 0.620 | 0.590 | 16 | 0.0 | 0.513 | yes |
+| XAUUSD | H4 | 11522 | 1287 | 2.43 | 0.185 | 2.61 | 74.3 | 37.4 | 0.518 | 0.509 | 0.506 | 0.505 | 6329 | 4.9 | 0.513 | yes |
 | POOLED_FX | H4 | 83266 | 9302 | 0.77 | 0.088 | 0.86 | 15.2 | 10.4 | 0.528 | 0.514 | 0.509 | 0.507 | 2445 | 0.3 | 0.505 | yes |
 | EURUSD | D1 | 4403 | 260 | 0.60 | 0.589 | 1.19 | 45.6 | 34.4 | 0.513 | 0.506 | 0.504 | 0.503 | 11554 | 44.5 | 0.521 | no |
 | GBPUSD | D1 | 4403 | 260 | 0.69 | 0.696 | 1.38 | 54.8 | 42.6 | 0.513 | 0.506 | 0.504 | 0.503 | 12284 | 47.3 | 0.521 | no |
@@ -34,7 +34,7 @@ After costs and financing, at H4 the break-even accuracy runs from 0.521 (GBPUSD
 | AUDUSD | D1 | 4404 | 260 | 0.67 | 0.391 | 1.06 | 38.6 | 28.9 | 0.514 | 0.507 | 0.504 | 0.503 | 10335 | 39.8 | 0.521 | no |
 | USDCAD | D1 | 4403 | 260 | 1.07 | 0.616 | 1.68 | 42.0 | 32.1 | 0.520 | 0.510 | 0.507 | 0.505 | 4884 | 18.8 | 0.521 | no |
 | NZDUSD | D1 | 4403 | 260 | 0.68 | 0.345 | 1.03 | 35.6 | 28.1 | 0.514 | 0.507 | 0.505 | 0.503 | 9366 | 36.0 | 0.521 | no |
-| XAUUSD | D1 | 4369 | 258 | 51.93 | 0.904 | 52.83 | 146.4 | 83.6 | 0.680 | 0.590 | 0.560 | 0.545 | 60 | 0.2 | 0.521 | yes |
+| XAUUSD | D1 | 4369 | 258 | 2.43 | 0.904 | 3.33 | 146.4 | 83.6 | 0.511 | 0.506 | 0.504 | 0.503 | 15131 | 58.7 | 0.521 | no |
 | POOLED_FX | D1 | 26417 | 1559 | 0.77 | 0.535 | 1.31 | 43.9 | 33.2 | 0.515 | 0.507 | 0.505 | 0.504 | 8840 | 5.7 | 0.509 | yes |
 | EURUSD | W1 | 874 | 52 | 0.60 | 3.561 | 4.16 | 101.0 | 76.8 | 0.521 | 0.510 | 0.507 | 0.505 | 4622 | 89.5 | 0.547 | no |
 | GBPUSD | W1 | 874 | 52 | 0.69 | 4.214 | 4.90 | 124.4 | 103.8 | 0.520 | 0.510 | 0.506 | 0.505 | 5050 | 97.8 | 0.547 | no |
@@ -42,7 +42,7 @@ After costs and financing, at H4 the break-even accuracy runs from 0.521 (GBPUSD
 | AUDUSD | W1 | 874 | 52 | 0.67 | 2.351 | 3.02 | 88.5 | 70.3 | 0.517 | 0.509 | 0.506 | 0.504 | 6725 | 130.3 | 0.547 | no |
 | USDCAD | W1 | 874 | 52 | 1.07 | 3.749 | 4.81 | 94.9 | 78.2 | 0.525 | 0.513 | 0.508 | 0.506 | 3045 | 59.0 | 0.547 | no |
 | NZDUSD | W1 | 874 | 52 | 0.68 | 2.084 | 2.77 | 80.8 | 66.0 | 0.517 | 0.508 | 0.506 | 0.504 | 6678 | 129.4 | 0.547 | no |
-| XAUUSD | W1 | 847 | 50 | 51.93 | 5.065 | 56.99 | 343.0 | 207.9 | 0.583 | 0.543 | 0.529 | 0.522 | 284 | 5.7 | 0.548 | yes |
+| XAUUSD | W1 | 847 | 50 | 2.43 | 5.065 | 7.49 | 343.0 | 207.9 | 0.511 | 0.506 | 0.504 | 0.503 | 16430 | 328.5 | 0.548 | no |
 | POOLED_FX | W1 | 5242 | 310 | 0.77 | 3.244 | 4.02 | 100.1 | 79.3 | 0.520 | 0.510 | 0.507 | 0.505 | 4866 | 15.7 | 0.519 | yes |
 
 Pips for every price column; paying-side financing and the full column set are in `hurdle_table.csv`.
@@ -59,6 +59,6 @@ Study 18 accuracy is the median-seed accuracy over all test samples (every hour,
 | AUDUSD | 0.529 | 0.5071 | -0.022 | 0.5097 | -0.019 |
 | USDCAD | 0.539 | 0.5024 | -0.036 | 0.5124 | -0.026 |
 | NZDUSD | 0.531 | 0.4985 | -0.033 | 0.5072 | -0.024 |
-| XAUUSD | 0.851 | 0.5033 | -0.348 | 0.5075 | -0.343 |
+| XAUUSD | 0.518 | 0.5033 | -0.014 | 0.5075 | -0.010 |
 
 ![p_be and minimum detectable accuracy by horizon](hurdle_chart.png)
