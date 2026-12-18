@@ -1,0 +1,9 @@
+bank,date,file,in_list,canonical_url,chars,text_sha256,file_sha256,status
+RBA,2025-05-20,RBA_2025-05-20.html,yes,https://www.rba.gov.au/media-releases/2025/mr-25-13.html,7448,74b46f722d42c37272527042fbf54869e4b15a4ecd45429f870764b17ad2de39,aaee0645771a084b64fb3c08d3fff15a4f999b1fab8af0a5640ec9caed05b996,ok
+RBA,2024-08-06,RBA_2024-08-06.html,yes,https://www.rba.gov.au/media-releases/2024/mr-24-15.html,7161,5f1a433d3977e998930e7400940c97812a25cf5ffc22c911c0093d83f0ce150e,62a988a1853f4ab51f85a2b901c13aeda2369764e76ad2779f2dc2bc2f4956eb,ok
+RBA,2024-06-18,RBA_2024-06-18.html,yes,https://www.rba.gov.au/media-releases/2024/mr-24-12.html,7708,9fb59a9c98be4bc8567ef3374b633eaac53bf53258b7b905bdd969a8c2e49cdf,e84451817f4820e3d0753cd1505c0b32f5af2020ea4e4497a74e5df33f303341,ok
+RBA,2024-03-19,RBA_2024-03-19.html,yes,https://www.rba.gov.au/media-releases/2024/mr-24-05.html,6877,e1dc36f82f13062f6970da56454dfcfd2fb6debfecbc6b1cc85cc8fbc4896349,384e02ff5535bd7d45f66094bb58bd8a05c424210b09f91515f11bd675db8f8b,ok
+RBA,2024-05-07,RBA_2024-05-07.html,yes,https://www.rba.gov.au/media-releases/2024/mr-24-08.html,7571,e2f0476bcd4e72b01c632689dc3bfdba5b214f69a1edbe6beb3977bd9cf5a209,c6810ee85acd259ab3324925281b82c6934b2329c0466cde6ee27245f5a62a1a,ok
+RBA,2024-11-05,RBA_2024-11-05.html,yes,https://www.rba.gov.au/media-releases/2024/mr-24-24.html,8177,3d1b04fce992d8bb57f3a30d5c8464aeeef3e6c3c831db6bd47c6b9655270783,038633687736d0920020f207fdf46f438e1a91fda1f51014b84f069801b03f6a,ok
+RBA,2024-09-24,RBA_2024-09-24.html,yes,https://www.rba.gov.au/media-releases/2024/mr-24-18.html,7564,510565a35573ea19efc130d3d86650f4fd07e4fcc938fc8e50ffe6fb5e6efee4,10decd9876298344f9454d7ab209321c66bda721e53e6fc3ce4a8816a94c9942,ok
+RBA,2024-12-10,RBA_2024-12-10.html,yes,https://www.rba.gov.au/media-releases/2024/mr-24-27.html,7636,bce27926090f72c5f9cd116d69cb2a22f733444d6637845ede017586c9e215a6,cb35aed2451926997cab8e9b90b05e7a84dc0fcf0dabbfd8c96e27a7ca60be4a,ok
