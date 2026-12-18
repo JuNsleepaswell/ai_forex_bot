@@ -209,6 +209,86 @@ def stage_hurdle_write() -> None:
     h.main()
 
 
+# ------------------------------------------------------------------------------------------------ overwrite the published results with the corrected runs
+def _note() -> str:
+    import bug30_cost_fix as b
+    return b.BUG30_NOTE
+
+
+def _add_note_json(path: str, key_path=()) -> None:
+    d = json.load(open(path, encoding="utf-8"))
+    d["bug30_note"] = _note()
+    json.dump(d, open(path, "w", encoding="utf-8"), indent=1, default=float)
+
+
+def stage_write_s17() -> None:
+    import study17_candlestick as s17
+    apply("fixed")
+    base = s17.render
+    s17.render = lambda out: base({**out, "bug30_note": _note()})
+    s17.main()
+    _add_note_json(os.path.join(REPO, "results", "study17", "results.json"))
+
+
+def stage_write_s27() -> None:
+    import study27_asian_sweep as s27
+    apply("fixed")
+    base = s27.render
+    s27.render = lambda r: base({**r, "bug30_note": _note()})
+    s27.main()
+    _add_note_json(os.path.join(REPO, "results", "study27", "results.json"))
+
+
+def stage_write_s18() -> None:
+    """Study 18's main() would retrain; use the regenerated predictions (the 'original' run reproduced the published gates exactly)."""
+    import pickle
+    import study18_cnn_raw as s18
+    os.chdir(REPO)
+    apply("fixed")
+    D = pickle.load(open(PRED, "rb"))
+    h1s = {t: s18.load_bars(t, "H1", s18.DATA_DIR) for t in s18.INSTRUMENTS}
+    h4s = {t: s18.load_h4(t, s18.DATA_DIR) for t in s18.INSTRUMENTS}
+    d1s = {t: s18.load_bars(t, "D1", s18.DATA_DIR) for t in s18.INSTRUMENTS}
+    S_by = {t: s18.build_samples(t, h1s[t], h4s[t], d1s[t]) for t in s18.INSTRUMENTS}
+    carry_sig, mk, _ = s18.load_financing()
+    r = s18.run_study(S_by, D["res"], carry_sig, mk)
+    o = s18.to_out(r)
+    o["bug30_note"] = _note()
+    out = os.path.join(REPO, s18.OUT_DIR)
+    json.dump(o, open(os.path.join(out, "results.json"), "w", encoding="utf-8"), indent=1, default=float)
+    cols = {f"cnn_gross_s{s}": r["cnn"]["stats"]["gross"][s] for s in range(len(s18.SEEDS))}
+    cols.update({f"cnn_net_s{s}": r["cnn"]["stats"]["net"][s] for s in range(len(s18.SEEDS))})
+    cols.update({f"xgb_gross_s{s}": r["xgb"]["stats"]["gross"][s] for s in range(len(s18.SEEDS))})
+    pd.DataFrame(cols, index=r["idx"]).to_csv(os.path.join(out, "daily_returns.csv"))
+    open(os.path.join(out, "FINDINGS.md"), "w", encoding="utf-8", newline="\n").write(s18.render(o))
+    print(s18.verdict_text(r["eval"]))
+
+
+def stage_write_s29() -> None:
+    """R1 (the cost-dependent gate) is recomputed from the saved per-instrument gross edges.  The fleet NET Sharpe row needs the retrained window models (not on disk) and is NOT recomputed; it is report-only."""
+    import study18_cnn_raw as s18
+    import study29_recency as s29
+    c = costs()
+    new = {k: v / s18.PIP_POINTS for k, v in c["rt_incl_commission"].items()}
+    out = os.path.join(REPO, "results", "study29")
+    p1 = json.load(open(os.path.join(out, "part1.json"), encoding="utf-8"))
+    p2 = json.load(open(os.path.join(out, "part2.json"), encoding="utf-8"))
+    for w, v in p2["windows"].items():
+        per = v["R1"]["per_instrument"]
+        for t, x in per.items():
+            x["cost_pips"] = new[t]
+            x["pass"] = bool(np.isfinite(x["edge_pips"]) and x["n_trades"] >= s29.GATE_R1_MIN_TRADES and x["edge_pips"] > new[t])
+        v["R1"]["value"] = int(sum(x["pass"] for x in per.values()))
+        v["R1"]["pass"] = bool(v["R1"]["value"] >= s29.GATE_R1_MIN_INSTRUMENTS)
+        v["pass"] = bool(v["R1"]["pass"] and v["R2"]["pass"])
+    p2["any_pass"] = bool(any(v["pass"] for v in p2["windows"].values()))
+    p2["bug30_note"] = _note() + "; R1 recomputed from the saved per-instrument gross edges; the fleet net-Sharpe row still reflects the original costs (recomputing it needs the retrained window models, not on disk; it is report-only)"
+    json.dump(p2, open(os.path.join(out, "part2.json"), "w", encoding="utf-8"), indent=1, default=float)
+    json.dump({"part1": p1, "part2": p2}, open(os.path.join(out, "results.json"), "w", encoding="utf-8"), indent=1)
+    open(os.path.join(out, "FINDINGS.md"), "w", encoding="utf-8", newline="\n").write(s29.render(p1, p2))
+    print(s29.readme_status(REPO))
+
+
 # ------------------------------------------------------------------------------------------------ Study 29 (R1 only; R2 and the accuracy are cost-free)
 def stage_s29() -> None:
     d = json.load(open(os.path.join(REPO, "results", "study29", "results.json")))
@@ -272,4 +352,4 @@ def stage_s34() -> None:
 
 
 if __name__ == "__main__":
-    {"s17": stage_s17, "s18": stage_s18, "s27": stage_s27, "s33": stage_s33, "hurdle": stage_hurdle, "hurdle_write": stage_hurdle_write, "s29": stage_s29, "s34": stage_s34}[sys.argv[1]]()
+    {"s17": stage_s17, "s18": stage_s18, "s27": stage_s27, "s33": stage_s33, "hurdle": stage_hurdle, "hurdle_write": stage_hurdle_write, "write_s17": stage_write_s17, "write_s18": stage_write_s18, "write_s27": stage_write_s27, "write_s29": stage_write_s29, "s29": stage_s29, "s34": stage_s34}[sys.argv[1]]()

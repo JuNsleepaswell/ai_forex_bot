@@ -78,7 +78,7 @@ def study19_status(repo: str) -> str:
             f"{f['cells_testable']} of {f['cells']} cells testable")
 
 
-def values() -> dict:
+def _values_raw() -> dict:
     g = count_gates()
     sys.path.insert(0, os.path.join(REPO, "src"))
     from dji30_robustness import dji30_status, h1_verdict
@@ -101,6 +101,18 @@ def values() -> dict:
             "dji30": dji30_status(REPO), "h1": h1_verdict(REPO), "study14": study14_status(REPO), "study15": study15_status(REPO),
             "study17": study17_status(REPO),
             "study18": study18_status(REPO), "hurdle": hurdle_status(REPO), "study19": study19_status(REPO), "study20": study20_status(REPO), "study21": study21_status(REPO), "study22": study22_status(REPO), "study23": study23_status(REPO), "study24": study24_status(REPO), "study25": study25_status(REPO), "study26": study26_status(REPO), "study27": study27_status(REPO), "study28": study28_status(REPO), "study29": study29_status(REPO), "dep13a": dep13a_summary(REPO), **_carry_demean(REPO)}
+
+
+BUG30_MARK = " (Bug #30 corrected; originals in results/bug30/BEFORE_AFTER.md)"
+BUG30_KEYS = ("study17", "study18", "study27", "study29", "hurdle")
+
+
+def values() -> dict:
+    """Generated values; the studies recomputed after Bug #30 carry a correction marker."""
+    v = _values_raw()
+    for k in BUG30_KEYS:
+        v[k] = v[k] + BUG30_MARK
+    return v
 
 
 def render(text: str, vals: dict) -> str:

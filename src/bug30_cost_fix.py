@@ -21,7 +21,7 @@ import sys
 import pandas as pd
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FINDINGS_13A = os.path.join(REPO, "results", "broker_costs", "FINDINGS.md")
+FINDINGS_13A = os.path.join(REPO, "results", "bug30", "13a_FINDINGS_original.md")      # the ORIGINAL 13a file (results/broker_costs/FINDINGS.md itself now carries the corrected metals rows)
 COMMISSION_USD = 5.0            # 13a round trip, $/lot (the per-symbol commission table lists 5.00 for every non-index symbol)
 TOL = 0.02
 STUDY_INSTRUMENTS = ("EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "NZDUSD", "XAUUSD")
@@ -151,3 +151,5 @@ if __name__ == "__main__":
     tb = corrected_table(os.environ.get("AI_FOREX_DATA_DIR"))
     print(tb[tb.rt_old != tb.rt_new][["spread_med_pts", "comm_pts_old", "comm_pts_new", "rt_old", "rt_new", "ratio_active_old", "ratio_active_new", "status"]].to_string())
     print(study_cost_dicts(os.environ.get("AI_FOREX_DATA_DIR")))
+
+BUG30_NOTE = "Bug #30 corrected (2026-12-18): cost inputs corrected (gold round trip 24.28 points, FX commission counted once); originals in results/bug30/BEFORE_AFTER.md"

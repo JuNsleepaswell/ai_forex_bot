@@ -2,6 +2,8 @@
 
 **Correction (2026-12-16): the account behind every figure in this study was a prop-firm evaluation account (it has since expired), not a retail broker's demo. Its server's execution is likely simulated rather than a retail broker's real fills, so the spread, commission and swap figures may not represent what a retail account pays. Nothing below was recomputed; see `results/study20/FINDINGS.md` for which verdicts depend on them.**
 
+**Bug #30 correction (2026-12-18):** the XAUUSD, XAUUSDmicro and XAGUSD round-trip costs below were corrected (commission converted through the contract size instead of the server-reported tick value, which is wrong for these three symbols): XAUUSD 519.28 -> 24.28 points, XAUUSDmicro 513.96 -> 63.96, XAGUSD 110 -> 101; XAUUSD cost/ATR 0.458 -> 0.021 (label viable@median).  Only the Cost-to-ATR table and the p99 ranking were re-derived (arithmetically from the recorded spreads and ATRs; the account has expired and 13a cannot be re-run); the rank-shift table and any other derived text for these three symbols are SUPERSEDED by `results/bug30/cost_table_corrected.csv`.  FX figures already include the $5/lot commission and are unchanged.  Originals: `results/bug30/BEFORE_AFTER.md`.
+
 **Generated:** 2026-08-27 06:50 UTC  
 **Scope:** Measurement only. No gates, no strategy. Pipeline count: 48 (unchanged).
 
@@ -737,9 +739,7 @@ Rollover / weighted-median ratio: **1.00**
 | Symbol | Spread type | RT pts | Spread p99 | Spread max | Tail p99/med | ATR 24h med | ATR active med | Ratio@24h | Ratio@active | EURUSD-rel@med | Ratio@p99 | EURUSD-rel@p99 | Bars/day | Opp-adj | Comm source | Label |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | ETHUSD | fixed | 3151.00 | 51.00 | 359.00 | 1.0 | 2498.00 | 2337.14 | 1.261 | 1.348 | 25.95× | 1.348 | 12.98× | 23.6 | 1.284 | category_avg:Crypto (from ['BTCUSD']) | unviable (provisional) |
-| XAGUSD | fixed | 110.00 | 100.00 | 1497.00 | 1.0 | 216.93 | 210.00 | 0.507 | 0.524 | 10.08× | 0.524 | 5.04× | 21.7 | 0.543 | category_avg:Metals (from ['XAUUSD']) | unviable (provisional) |
-| XAUUSD | floating | 519.28 | 50.00 | 511.00 | 2.6 | 1179.68 | 1132.64 | 0.440 | 0.458 | 8.83× | 0.486 | 4.67× | 21.6 | 0.477 | history_deals_get | unviable |
-| XAUUSDmicro | floating | 513.96 | 44.00 | 504.00 | 3.2 | 1616.43 | 1561.75 | 0.318 | 0.329 | 6.33× | 0.348 | 3.35× | 22.5 | 0.329 | category_avg:Metals (from ['XAUUSD']) | unviable |
+| XAGUSD | fixed | 101.00 | 100.00 | 1497.00 | 1.0 | 216.93 | 210.00 | 0.466 | 0.481 | 9.26× | 0.481 | 4.63× | 21.7 | 0.499 | category_avg:Metals (from ['XAUUSD']) | unviable (provisional) |
 | AUDNZD | floating | 19.76 | 125.00 | 416.00 | 11.0 | 101.00 | 103.57 | 0.196 | 0.191 | 3.67× | 1.288 | 12.40× | 22.5 | 0.191 | category_avg:FX Crosses (from ['EURJPY']) | unviable |
 | CADCHF | floating | 12.03 | 38.00 | 204.00 | 4.8 | 74.64 | 67.79 | 0.161 | 0.177 | 3.42× | 0.620 | 5.97× | 22.5 | 0.177 | category_avg:FX Crosses (from ['EURJPY']) | unviable |
 | NZDCHF | floating | 12.03 | 49.37 | 176.00 | 6.2 | 73.79 | 72.64 | 0.163 | 0.166 | 3.19× | 0.735 | 7.08× | 22.5 | 0.166 | category_avg:FX Crosses (from ['EURJPY']) | unviable |
@@ -774,9 +774,11 @@ Rollover / weighted-median ratio: **1.00**
 | GER40 | floating | 308.70 | 850.00 | 6286.00 | 2.8 | 5579.36 | 5366.21 | 0.055 | 0.058 | 1.11× | 0.158 | 1.52× | 22.8 | 0.057 | verified zero — spread-only (confirmed) | viable@median |
 | EURUSD | floating | 6.00 | 7.00 | 84.00 | 7.0 | 126.75 | 115.50 | 0.047 | 0.052 | 1.00× | 0.104 | 1.00× | 22.5 | 0.052 | category_avg:FX Majors (from ['AUDUSD']) | viable@median |
 | GBPUSD | floating | 6.87 | 11.00 | 206.00 | 5.9 | 159.14 | 146.14 | 0.043 | 0.047 | 0.90× | 0.109 | 1.05× | 22.5 | 0.047 | category_avg:FX Majors (from ['AUDUSD']) | viable@median |
+| XAUUSDmicro | floating | 63.96 | 44.00 | 504.00 | 3.2 | 1616.43 | 1561.75 | 0.040 | 0.041 | 0.79× | 0.060 | 0.58× | 22.5 | 0.041 | category_avg:Metals (from ['XAUUSD']) | viable@median |
 | USDJPY | floating | 9.29 | 14.00 | 169.00 | 10.6 | 225.50 | 224.07 | 0.041 | 0.041 | 0.80× | 0.098 | 0.94× | 22.5 | 0.041 | category_avg:FX Majors (from ['AUDUSD']) | viable@median |
 | FTSE100 | floating | 70.00 | 600.00 | 2343.00 | 8.6 | 1823.29 | 1713.79 | 0.038 | 0.041 | 0.79× | 0.350 | 3.37× | 22.7 | 0.040 | verified zero — spread-only (confirmed, category:Indices) | viable@median |
 | NDX100 | floating | 160.00 | 300.00 | 3415.00 | 1.9 | 7003.29 | 5838.79 | 0.023 | 0.027 | 0.53× | 0.051 | 0.49× | 22.8 | 0.027 | verified zero — spread-only (confirmed) | viable@median |
+| XAUUSD | floating | 24.28 | 50.00 | 511.00 | 2.6 | 1179.68 | 1132.64 | 0.021 | 0.021 | 0.41× | 0.049 | 0.47× | 21.6 | 0.022 | history_deals_get | viable@median |
 | DJI30 | floating | 100.00 | 580.00 | 10980.00 | 5.8 | 9263.07 | 7297.50 | 0.011 | 0.014 | 0.26× | 0.079 | 0.76× | 22.8 | 0.014 | verified zero — spread-only (confirmed, category:Indices) | viable@median |
 
 
@@ -784,8 +786,10 @@ Rollover / weighted-median ratio: **1.00**
 
 | Symbol | Spread type | RT pts@p99 | Ratio@p99 | EURUSD-rel@p99 | Label |
 |---|---|---|---|---|---|
+| XAUUSD | floating | 55.00 | 0.049 | 0.47× | viable@median |
 | NDX100 | floating | 300.00 | 0.051 | 0.49× | viable@median |
 | JP225 | fixed | 1000.00 | 0.059 | 0.57× | viable@median (provisional) |
+| XAUUSDmicro | floating | 94.00 | 0.060 | 0.58× | viable@median |
 | DJI30 | floating | 580.00 | 0.079 | 0.76× | viable@median |
 | USDJPY | floating | 21.97 | 0.098 | 0.94× | viable@median |
 | EURUSD | floating | 12.00 | 0.104 | 1.00× | viable@median |
@@ -805,7 +809,6 @@ Rollover / weighted-median ratio: **1.00**
 | NZDJPY | floating | 50.97 | 0.328 | 3.15× | unviable |
 | GBPAUD | floating | 79.96 | 0.331 | 3.19× | viable@median |
 | AUDUSD | floating | 35.00 | 0.348 | 3.35× | viable@median |
-| XAUUSDmicro | floating | 544.00 | 0.348 | 3.35× | unviable |
 | FTSE100 | floating | 600.00 | 0.350 | 3.37× | viable@median |
 | USDCAD | floating | 36.94 | 0.358 | 3.44× | unviable |
 | USDCHF | floating | 37.03 | 0.374 | 3.60× | viable@median |
@@ -813,8 +816,7 @@ Rollover / weighted-median ratio: **1.00**
 | STX50 | floating | 600.00 | 0.441 | 4.24× | unviable |
 | AUDCAD | floating | 49.94 | 0.451 | 4.34× | unviable |
 | CHFJPY | floating | 110.97 | 0.456 | 4.39× | viable@median |
-| XAUUSD | floating | 550.00 | 0.486 | 4.67× | unviable |
-| XAGUSD | fixed | 110.00 | 0.524 | 5.04× | unviable (provisional) |
+| XAGUSD | fixed | 101.00 | 0.481 | 4.63× | unviable (provisional) |
 | EURNZD | floating | 125.41 | 0.531 | 5.11× | viable@median |
 | GBPCHF | floating | 66.03 | 0.564 | 5.43× | unviable |
 | CADCHF | floating | 42.03 | 0.620 | 5.97× | unviable |

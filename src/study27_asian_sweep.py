@@ -620,6 +620,8 @@ def render(r: dict) -> str:
           "- Trades are sized so the day's range is one unit, so a pooled mean is in range units; instruments with wide ranges (gold) are not up-weighted.  Trades of different instruments on the same day are correlated, so the trade-level t overstates precision; the day-clustered t is reported above.",
           "- Ten gates are registered (G1-G5 x two tests).  Report-only items (continuation direction, per instrument, day-clustered t) are not gates and not registered.", "",
           "## Amendments", ""] + ([f"- {a}: {b}" for a, b in AMENDMENTS] or ["- none"])
+    if r.get("bug30_note"):
+        L[2:2] = [f"**{r['bug30_note']}**", ""]
     return "\n".join(L) + "\n"
 
 

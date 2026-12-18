@@ -763,7 +763,7 @@ def render(o: dict) -> str:
     for t in INSTRUMENTS:
         cs, xs = o["cnn"]["stats"], o["xgb"]["stats"]
         L.append(f"| {t} | {_med([x[t] for x in cs['n']]):.0f} | {_med([x[t] for x in cs['pips']]):+.3f} | "
-                 f"{_med([x[t] for x in xs['n']]):.0f} | {_med([x[t] for x in xs['pips']]):+.3f} | {COST_PIPS[t]:.3f} |")
+                 f"{_med([x[t] for x in xs['n']]):.0f} | {_med([x[t] for x in xs['pips']]):+.3f} | {o['eval']['gates']['S1']['per_instrument'].get(t, {'cost_pips': COST_PIPS[t]})['cost_pips']:.3f} |")
     L += ["", "### Out-of-sample accuracy vs 50% (all test samples; overlapping 4-bar targets make the interval optimistic)", "", "**CNN**", ""]
     L += _acc_table(o["cnn"]["acc"]) + ["", "**XGBoost baseline**", ""] + _acc_table(o["xgb"]["acc"])
     L += ["", "### Train vs test accuracy per window (mean over windows of the median-over-seeds accuracy)", "", "**CNN**", ""]
@@ -773,8 +773,10 @@ def render(o: dict) -> str:
           f"- Data: {DATA_SOURCE}; prices, history depth and the server UTC offset may differ from the Study 13a broker; costs are the Study 13a measured values (median, charged in full per trade).",
           "- Each seed is an independent model; the gates use the median over 5 seeds. One design on one data set.",
           "- The 24-sample purge and next-bar-open entry remove the obvious label overlap; the accuracy confidence intervals ignore the overlap of successive 4-bar targets.",
-          "- Signals on successive hourly bars stack (no netting); costs are per trade. XAUUSD cost is ~52 pips per trade.",
+          f"- Signals on successive hourly bars stack (no netting); costs are per trade. XAUUSD cost is ~{o['eval']['gates']['S1']['per_instrument'].get('XAUUSD', {'cost_pips': COST_PIPS.get('XAUUSD', float('nan'))})['cost_pips']:.1f} pips per trade.",
           "- NZD carry is 0 after its FRED series ended (2024-12); gold has no carry term; financing is negligible for a 4-hour hold.", ""]
+    if o.get("bug30_note"):
+        L[2:2] = [f"**{o['bug30_note']}**", ""]
     return "\n".join(L)
 
 

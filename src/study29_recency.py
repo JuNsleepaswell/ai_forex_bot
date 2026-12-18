@@ -411,7 +411,7 @@ def render(p1: dict, p2: dict) -> str:
     a("|---|---|" + "---|" * (len(GATES) + 1))
     for t in INSTRUMENTS:
         cells = [f"{_fmt(win[g]['R1']['per_instrument'][t]['edge_pips'])}{'*' if win[g]['R1']['per_instrument'][t]['pass'] else ''}" for g in GATES]
-        a(f"| {t} | {COST_PIPS[t]:.3f} | " + " | ".join(cells) + f" | {_fmt(ref['pips'][t])} |")
+        a(f"| {t} | {win[GATES[0]]['R1']['per_instrument'].get(t, {'cost_pips': COST_PIPS[t]})['cost_pips']:.3f} | " + " | ".join(cells) + f" | {_fmt(ref['pips'][t])} |")
     a("")
     a("`*` = edge above cost with at least 30 trades.")
     a("")
@@ -466,6 +466,8 @@ def render(p1: dict, p2: dict) -> str:
     a("- Same data as Study 18 (MetaQuotes-Demo bars, Study 13a costs from a prop-firm evaluation account).  Overlapping 4-bar targets: accuracy intervals in the report-only tables are optimistic; the Part 1 intervals are cluster-bootstrapped over test windows.")
     a("- Part 2 uses a 1,000-sample minimum for training sets (Study 18's 4,000 would skip every 3- and 6-month window); skipped cells are counted above.")
     a("- Monthly retraining multiplies the number of models (and trades) but not the out-of-sample span; every L is judged on the same weekdays as Study 18.")
+    if p2.get("bug30_note"):
+        L[2:2] = [f"**{p2['bug30_note']}**", ""]
     return "\n".join(L) + "\n"
 
 
