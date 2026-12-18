@@ -11,3 +11,5 @@
 **Data.** MetaQuotes-Demo D1 bars (data/study17_demo, git-ignored).  USDCHF was excluded before any result because its D1 file is missing (a data fact, not a result-based choice).  USDJPY has a documented hole 2013-07-01..03 (not repaired).  Gold is reported separately.
 
 **Limitations.** The null allows overlapping trades within a pair; bars and costs come from different venues; about seven holdout years of D1 data means low power (the MDE is in FINDINGS); five pairs are highly correlated through USD; five candidates tested with Holm across five.
+
+**Post-holdout note (2026-12-18, documentation only; no result changed):** C4's +0.61 R in the holdout rests on 22 trades (18 of them USDJPY), is below MIN_TRADES_HOLDOUT (100) and lies inside its MDE of 0.76 R, so it is not evidence of an edge.  The gold no-budget results coincide with gold's 2020-2026 rally and are not evidence of an entry edge.
