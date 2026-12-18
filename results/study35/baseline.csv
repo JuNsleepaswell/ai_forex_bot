@@ -1,0 +1,201 @@
+bank,date,call,citation
+Fed,2022-01-26,hold,"In support of these goals, the Committee decided to keep the target range for the federal funds rate at 0 to 1/4 percent."
+Fed,2022-03-16,hike,"In support of these goals, the Committee decided to raise the target range for the federal funds rate to 1/4 to 1/2 percent and anticipates that ongoing increases in the target range will be appropriate."
+Fed,2022-05-04,hike,"In support of these goals, the Committee decided to raise the target range for the federal funds rate to 3/4 to 1 percent and anticipates that ongoing increases in the target range will be appropriate."
+Fed,2022-06-15,hike,"In support of these goals, the Committee decided to raise the target range for the federal funds rate to 1‑1/2 to 1-3/4 percent and anticipates that ongoing increases in the target range will be appropriate."
+Fed,2022-07-27,hike,"In support of these goals, the Committee decided to raise the target range for the federal funds rate to 2-1/4 to 2-1/2 percent and anticipates that ongoing increases in the target range will be appropriate."
+Fed,2022-09-21,hike,"In support of these goals, the Committee decided to raise the target range for the federal funds rate to 3 to 3-1/4 percent and anticipates that ongoing increases in the target range will be appropriate."
+Fed,2022-11-02,hike,"In support of these goals, the Committee decided to raise the target range for the federal funds rate to 3-3/4 to 4 percent."
+Fed,2022-12-14,hike,"In support of these goals, the Committee decided to raise the target range for the federal funds rate to 4-1/4 to 4-1/2 percent."
+Fed,2023-02-01,hike,"In support of these goals, the Committee decided to raise the target range for the federal funds rate to 4-1/2 to 4-3/4 percent."
+Fed,2023-03-22,hike,"In support of these goals, the Committee decided to raise the target range for the federal funds rate to 4-3/4 to 5 percent."
+Fed,2023-05-03,hike,"In support of these goals, the Committee decided to raise the target range for the federal funds rate to 5 to 5-1/4 percent."
+Fed,2023-06-14,hold,"In support of these goals, the Committee decided to maintain the target range for the federal funds rate at 5 to 5-1/4 percent."
+Fed,2023-07-26,hike,"In support of these goals, the Committee decided to raise the target range for the federal funds rate to 5-1/4 to 5-1/2 percent."
+Fed,2023-09-20,hold,"In support of these goals, the Committee decided to maintain the target range for the federal funds rate at 5-1/4 to 5-1/2 percent."
+Fed,2023-11-01,hold,"In support of these goals, the Committee decided to maintain the target range for the federal funds rate at 5-1/4 to 5-1/2 percent."
+Fed,2023-12-13,hold,"In support of these goals, the Committee decided to maintain the target range for the federal funds rate at 5-1/4 to 5-1/2 percent."
+Fed,2024-01-31,hold,"In support of its goals, the Committee decided to maintain the target range for the federal funds rate at 5-1/4 to 5-1/2 percent."
+Fed,2024-03-20,hold,"In support of its goals, the Committee decided to maintain the target range for the federal funds rate at 5-1/4 to 5-1/2 percent."
+Fed,2024-05-01,hold,"In support of its goals, the Committee decided to maintain the target range for the federal funds rate at 5-1/4 to 5-1/2 percent."
+Fed,2024-06-12,hold,"In support of its goals, the Committee decided to maintain the target range for the federal funds rate at 5-1/4 to 5-1/2 percent."
+Fed,2024-07-31,hold,"In support of its goals, the Committee decided to maintain the target range for the federal funds rate at 5-1/4 to 5-1/2 percent."
+Fed,2024-09-18,cut,"In light of the progress on inflation and the balance of risks, the Committee decided to lower the target range for the federal funds rate by 1/2 percentage point to 4-3/4 to 5 percent."
+Fed,2024-11-07,cut,"In support of its goals, the Committee decided to lower the target range for the federal funds rate by 1/4 percentage point to 4-1/2 to 4-3/4 percent."
+Fed,2024-12-18,cut,"In support of its goals, the Committee decided to lower the target range for the federal funds rate by 1/4 percentage point to 4-1/4 to 4-1/2 percent."
+Fed,2025-01-29,hold,"In support of its goals, the Committee decided to maintain the target range for the federal funds rate at 4-1/4 to 4-1/2 percent."
+Fed,2025-03-19,hold,"In support of its goals, the Committee decided to maintain the target range for the federal funds rate at 4-1/4 to 4-1/2 percent."
+Fed,2025-05-07,hold,"In support of its goals, the Committee decided to maintain the target range for the federal funds rate at 4-1/4 to 4-1/2 percent."
+Fed,2025-06-18,hold,"In support of its goals, the Committee decided to maintain the target range for the federal funds rate at 4-1/4 to 4-1/2 percent."
+Fed,2025-07-30,hold,"In support of its goals, the Committee decided to maintain the target range for the federal funds rate at 4-1/4 to 4-1/2 percent."
+Fed,2025-09-17,cut,"In support of its goals and in light of the shift in the balance of risks, the Committee decided to lower the target range for the federal funds rate by 1/4 percentage point to 4 to 4‑1/4 percent."
+Fed,2025-10-29,cut,"In support of its goals and in light of the shift in the balance of risks, the Committee decided to lower the target range for the federal funds rate by 1/4 percentage point to 3-3/4 to 4 percent."
+Fed,2025-12-10,cut,"In support of its goals and in light of the shift in the balance of risks, the Committee decided to lower the target range for the federal funds rate by 1/4 percentage point to 3-1/2 to 3‑3/4 percent."
+Fed,2026-01-28,hold,"In support of its goals, the Committee decided to maintain the target range for the federal funds rate at 3‑1/2 to 3‑3/4 percent."
+Fed,2026-03-18,hold,"In support of its goals, the Committee decided to maintain the target range for the federal funds rate at 3‑1/2 to 3‑3/4 percent."
+Fed,2026-04-29,hold,"In support of its goals, the Committee decided to maintain the target range for the federal funds rate at 3‑1/2 to 3‑3/4 percent."
+Fed,2026-06-17,hold,"The Federal Open Market Committee approved the following statement for release by a 12 – 0 vote: The Committee decided to maintain the target range for the federal funds rate at 3-1/2 to 3-3/4 percent, in support of the Federal Re"
+Fed,2026-07-29,hold,"The Federal Open Market Committee approved the following statement for release by a 9 – 3 vote: The Committee decided to maintain the target range for the federal funds rate at 3-1/2 to 3-3/4 percent, in support of the Federal Res"
+Fed,2026-09-16,hike,"The Federal Open Market Committee approved the following statement for release by a 12 – 0 vote: The Committee decided to raise the target range for the federal funds rate by 1/4 percentage point to 3-3/4 to 4 percent, in support "
+Fed,2026-10-28,hold,"The Federal Open Market Committee approved the following statement for release by a 10 – 2 vote: The Committee decided to maintain the target range for the federal funds rate at 3-3/4 to 4 percent, in support of the Federal Reserv"
+ECB,2022-02-03,hold,"Key ECB interest rates The interest rate on the main refinancing operations and the interest rates on the marginal lending facility and the deposit facility will remain unchanged at 0.00%, 0.25% and -0.50% respectively."
+ECB,2022-03-10,hold,"Key ECB interest rates The interest rate on the main refinancing operations and the interest rates on the marginal lending facility and the deposit facility will remain unchanged at 0.00%, 0.25% and -0.50% respectively."
+ECB,2022-04-14,hold,"Key ECB interest rates The interest rate on the main refinancing operations and the interest rates on the marginal lending facility and the deposit facility will remain unchanged at 0.00%, 0.25% and -0.50% respectively."
+ECB,2022-06-09,hold,"In the meantime, the Governing Council decided to leave the interest rate on the main refinancing operations and the interest rates on the marginal lending facility and the deposit facility unchanged at 0.00%, 0.25% and -0.50% res"
+ECB,2022-07-21,hike,The Governing Council decided to raise the three key ECB interest rates by 50 basis points and approved the Transmission Protection Instrument (TPI).
+ECB,2022-09-08,hike,The Governing Council today decided to raise the three key ECB interest rates by 75 basis points.
+ECB,2022-10-27,hike,The Governing Council today decided to raise the three key ECB interest rates by 75 basis points.
+ECB,2022-12-15,hike,"The Governing Council today decided to raise the three key ECB interest rates by 50 basis points and, based on the substantial upward revision to the inflation outlook, expects to raise them further."
+ECB,2023-02-02,hike,"Accordingly, the Governing Council today decided to raise the three key ECB interest rates by 50 basis points and it expects to raise them further."
+ECB,2023-03-16,hike,"Therefore, the Governing Council today decided to increase the three key ECB interest rates by 50 basis points, in line with its determination to ensure the timely return of inflation to the 2% medium-term target."
+ECB,2023-05-04,hike,"In light of the ongoing high inflation pressures, the Governing Council today decided to raise the three key ECB interest rates by 25 basis points."
+ECB,2023-06-15,hike,It therefore today decided to raise the three key ECB interest rates by 25 basis points.
+ECB,2023-07-27,hike,It therefore today decided to raise the three key ECB interest rates by 25 basis points.
+ECB,2023-09-14,hike,"In order to reinforce progress towards its target, the Governing Council today decided to raise the three key ECB interest rates by 25 basis points."
+ECB,2023-10-26,hold,The Governing Council today decided to keep the three key ECB interest rates unchanged.
+ECB,2023-12-14,hold,The Governing Council today decided to keep the three key ECB interest rates unchanged.
+ECB,2024-01-25,hold,The Governing Council today decided to keep the three key ECB interest rates unchanged.
+ECB,2024-03-07,hold,The Governing Council today decided to keep the three key ECB interest rates unchanged.
+ECB,2024-04-11,hold,The Governing Council today decided to keep the three key ECB interest rates unchanged.
+ECB,2024-06-06,cut,The Governing Council today decided to lower the three key ECB interest rates by 25 basis points.
+ECB,2024-07-18,hold,The Governing Council today decided to keep the three key ECB interest rates unchanged.
+ECB,2024-09-12,cut,The Governing Council today decided to lower the deposit facility rate – the rate through which it steers the monetary policy stance – by 25 basis points.
+ECB,2024-10-17,cut,The Governing Council today decided to lower the three key ECB interest rates by 25 basis points.
+ECB,2024-12-12,cut,The Governing Council today decided to lower the three key ECB interest rates by 25 basis points.
+ECB,2025-01-30,cut,The Governing Council today decided to lower the three key ECB interest rates by 25 basis points.
+ECB,2025-03-06,cut,The Governing Council today decided to lower the three key ECB interest rates by 25 basis points.
+ECB,2025-04-17,cut,The Governing Council today decided to lower the three key ECB interest rates by 25 basis points.
+ECB,2025-06-05,cut,The Governing Council today decided to lower the three key ECB interest rates by 25 basis points.
+ECB,2025-07-24,hold,The Governing Council today decided to keep the three key ECB interest rates unchanged.
+ECB,2025-09-11,hold,The Governing Council today decided to keep the three key ECB interest rates unchanged.
+ECB,2025-10-30,hold,The Governing Council today decided to keep the three key ECB interest rates unchanged.
+ECB,2025-12-18,hold,The Governing Council today decided to keep the three key ECB interest rates unchanged.
+ECB,2026-02-05,hold,The Governing Council today decided to keep the three key ECB interest rates unchanged.
+ECB,2026-03-19,hold,The Governing Council today decided to keep the three key ECB interest rates unchanged.
+ECB,2026-04-30,hold,The Governing Council today decided to keep the three key ECB interest rates unchanged.
+ECB,2026-06-11,hike,"In line with this commitment, it today decided to raise the three key ECB interest rates by 25 basis points."
+ECB,2026-07-23,hold,The Governing Council today decided to keep the three key ECB interest rates unchanged.
+ECB,2026-09-10,hike,The Governing Council today decided to raise the three key ECB interest rates by 25 basis points.
+ECB,2026-10-29,hold,The Governing Council today decided to keep the three key ECB interest rates unchanged.
+BoE,2022-02-03,hike,"At its meeting ending on 2 February 2022, the MPC voted by a majority of 5-4 to increase Bank Rate by 0.25 percentage points, to 0.5%."
+BoE,2022-03-17,hike,"At its meeting ending on 16 March 2022, the MPC voted by a majority of 8-1 to increase Bank Rate by 0.25 percentage points, to 0.75%."
+BoE,2022-05-05,hike,"At its meeting ending on 4 May 2022, the MPC voted by a majority of 6-3 to increase Bank Rate by 0.25 percentage points, to 1%."
+BoE,2022-06-16,hike,"At its meeting ending on 15 June 2022, the MPC voted by a majority of 6-3 to increase Bank Rate by 0.25 percentage points, to 1.25%."
+BoE,2022-08-04,hike,"At its meeting ending on 3 August 2022, the MPC voted by a majority of 8-1 to increase Bank Rate by 0.5 percentage points, to 1.75%."
+BoE,2022-09-22,hike,"At its meeting ending on 21 September 2022, the MPC voted to increase Bank Rate by 0.5 percentage points, to 2.25%."
+BoE,2022-11-03,hike,"At its meeting ending on 2 November 2022, the MPC voted by a majority of 7-2 to increase Bank Rate by 0.75 percentage points, to 3%."
+BoE,2022-12-15,hike,"At its meeting ending on 14 December 2022, the MPC voted by a majority of 6-3 to increase Bank Rate by 0.5 percentage points, to 3.5%."
+BoE,2023-02-02,hike,"At its meeting ending on 1 February 2023, the MPC voted by a majority of 7–2 to increase Bank Rate by 0.5 percentage points, to 4%."
+BoE,2023-03-23,hike,"At its meeting ending on 22 March 2023, the MPC voted by a majority of 7–2 to increase Bank Rate by 0.25 percentage points, to 4.25%."
+BoE,2023-05-11,hike,"At its meeting ending on 10 May 2023, the MPC voted by a majority of 7–2 to increase Bank Rate by 0.25 percentage points, to 4.5%."
+BoE,2023-06-22,hike,"At its meeting ending on 21 June 2023, the MPC voted by a majority of 7–2 to increase Bank Rate by 0.5 percentage points, to 5%."
+BoE,2023-08-03,hike,"At its meeting ending on 2 August 2023, the MPC voted by a majority of 6–3 to increase Bank Rate by 0.25 percentage points, to 5.25%."
+BoE,2023-09-21,hold,"At its meeting ending on 20 September 2023, the MPC voted by a majority of 5–4 to maintain Bank Rate at 5.25%."
+BoE,2023-11-02,hold,"At its meeting ending on 1 November 2023, the MPC voted by a majority of 6–3 to maintain Bank Rate at 5.25%."
+BoE,2023-12-14,hold,"At its meeting ending on 13 December 2023, the MPC voted by a majority of 6–3 to maintain Bank Rate at 5.25%."
+BoE,2024-02-01,hold,"At its meeting ending on 31 January 2024, the MPC voted by a majority of 6–3 to maintain Bank Rate at 5.25%."
+BoE,2024-03-21,hold,"At its meeting ending on 20 March 2024, the MPC voted by a majority of 8–1 to maintain Bank Rate at 5.25%."
+BoE,2024-05-09,hold,"At its meeting ending on 8 May 2024, the MPC voted by a majority of 7–2 to maintain Bank Rate at 5.25%."
+BoE,2024-06-20,hold,"At its meeting ending on 19 June 2024, the MPC voted by a majority of 7–2 to maintain Bank Rate at 5.25%."
+BoE,2024-08-01,cut,"At its meeting ending on 31 July 2024, the MPC voted by a majority of 5–4 to reduce Bank Rate by 0.25 percentage points, to 5%."
+BoE,2024-09-19,hold,"At its meeting ending on 18 September 2024, the MPC voted by a majority of 8–1 to maintain Bank Rate at 5%."
+BoE,2024-11-07,cut,"At its meeting ending on 6 November 2024, the MPC voted by a majority of 8–1 to reduce Bank Rate by 0.25 percentage points, to 4.75%."
+BoE,2024-12-19,hold,"At its meeting ending on 18 December 2024, the MPC voted by a majority of 6–3 to maintain Bank Rate at 4.75%."
+BoE,2025-02-06,cut,"At its meeting ending on 5 February 2025, the MPC voted by a majority of 7–2 to reduce Bank Rate by 0.25 percentage points, to 4.5%."
+BoE,2025-03-20,hold,"At its meeting ending on 19 March 2025, the MPC voted by a majority of 8–1 to maintain Bank Rate at 4.5%."
+BoE,2025-05-08,cut,"At its meeting ending on 7 May 2025, the MPC voted by a majority of 5–4 to reduce Bank Rate by 0.25 percentage points, to 4.25%."
+BoE,2025-06-19,hold,"At its meeting ending on 18 June 2025, the MPC voted by a majority of 6–3 to maintain Bank Rate at 4.25%."
+BoE,2025-08-07,cut,"At its meeting ending on 6 August 2025, the MPC voted by a majority of 5–4 to reduce Bank Rate by 0.25 percentage points, to 4%, rather than maintaining it at 4.25%."
+BoE,2025-09-18,hold,"At its meeting ending on 17 September 2025, the MPC voted by a majority of 7–2 to maintain Bank Rate at 4%."
+BoE,2025-11-06,hold,"Monetary Policy Summary, November 2025 At its meeting ending on 5 November 2025, the Monetary Policy Committee voted by a majority of 5–4 to maintain Bank Rate at 4%."
+BoE,2025-12-18,cut,"Monetary Policy Summary, December 2025 At its meeting ending on 17 December 2025, the Monetary Policy Committee voted by a majority of 5–4 to reduce Bank Rate by 0.25 percentage points, to 3.75%."
+BoE,2026-02-05,hold,"Monetary Policy Summary, February 2026 At its meeting ending on 4 February 2026, the Monetary Policy Committee voted by a majority of 5–4 to maintain Bank Rate at 3.75%."
+BoE,2026-03-19,hold,"Monetary Policy Summary, March 2026 At its meeting ending on 18 March 2026, the Monetary Policy Committee (MPC) voted unanimously to maintain Bank Rate at 3.75%."
+BoE,2026-04-30,hold,"Monetary Policy Summary, April 2026 At its meeting ending on 29 April 2026, the Monetary Policy Committee (MPC) voted by a majority of 8–1 to maintain Bank Rate at 3.75%."
+BoE,2026-06-18,hold,"Monetary Policy Summary, June 2026 At its meeting ending on 17 June 2026, the Monetary Policy Committee (MPC) voted by a majority of 7–2 to maintain Bank Rate at 3.75%."
+BoE,2026-07-30,hold,"Monetary Policy Summary, July 2026 At its meeting ending on 29 July 2026, the Monetary Policy Committee (MPC) voted by a majority of 6–3 to maintain Bank Rate at 3.75%."
+BoE,2026-09-17,hold,"Monetary Policy Summary, September 2026 At its meeting ending on 16 September 2026, the Monetary Policy Committee (MPC) voted by a majority of 6–3 to maintain Bank Rate at 3.75%."
+BoE,2026-11-05,hike,"Monetary Policy Summary, November 2026 At its meeting ending on 4 November 2026, the Monetary Policy Committee (MPC) voted by a majority of 8–1 to increase Bank Rate by 0.25 percentage points, to 4%."
+BoJ,2022-01-18,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous None%)
+BoJ,2022-03-18,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2022-04-28,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2022-06-17,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2022-07-21,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2022-09-22,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2022-10-28,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2022-12-20,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2023-01-18,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2023-03-10,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2023-04-28,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2023-06-16,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2023-07-28,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2023-09-22,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2023-10-31,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2023-12-19,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2024-01-23,hold,negative interest rate of minus 0.1 percent (level -0.1%; previous -0.1%)
+BoJ,2024-03-19,hike,call rate to remain at around 0 to 0.1 percent (level 0.05%; previous -0.1%)
+BoJ,2024-04-26,hold,call rate to remain at around 0 to 0.1 percent (level 0.05%; previous 0.05%)
+BoJ,2024-06-14,hold,call rate to remain at around 0 to 0.1 percent (level 0.05%; previous 0.05%)
+BoJ,2024-07-31,hike,call rate to remain at around 0.25 percent (level 0.25%; previous 0.05%)
+BoJ,2024-09-20,hold,call rate to remain at around 0.25 percent (level 0.25%; previous 0.25%)
+BoJ,2024-10-31,hold,call rate to remain at around 0.25 percent (level 0.25%; previous 0.25%)
+BoJ,2024-12-19,hold,call rate to remain at around 0.25 percent (level 0.25%; previous 0.25%)
+BoJ,2025-01-24,hike,call rate to remain at around 0.5 percent (level 0.5%; previous 0.25%)
+BoJ,2025-03-19,hold,call rate to remain at around 0.5 percent (level 0.5%; previous 0.5%)
+BoJ,2025-05-01,hold,call rate to remain at around 0.5 percent (level 0.5%; previous 0.5%)
+BoJ,2025-06-17,hold,call rate to remain at around 0.5 percent (level 0.5%; previous 0.5%)
+BoJ,2025-07-31,hold,call rate to remain at around 0.5 percent (level 0.5%; previous 0.5%)
+BoJ,2025-09-19,hold,call rate to remain at around 0.5 percent (level 0.5%; previous 0.5%)
+BoJ,2025-10-30,hold,call rate to remain at around 0.5 percent (level 0.5%; previous 0.5%)
+BoJ,2025-12-19,hike,call rate to remain at around 0.75 percent (level 0.75%; previous 0.5%)
+BoJ,2026-01-23,hold,call rate to remain at around 0.75 percent (level 0.75%; previous 0.75%)
+BoJ,2026-03-19,hold,call rate to remain at around 0.75 percent (level 0.75%; previous 0.75%)
+BoJ,2026-04-28,hold,call rate to remain at around 0.75 percent (level 0.75%; previous 0.75%)
+BoJ,2026-06-16,hike,call rate to remain at around 1.0 percent (level 1.0%; previous 0.75%)
+BoJ,2026-07-31,hold,call rate to remain at around 1.0 percent (level 1.0%; previous 1.0%)
+BoJ,2026-09-18,hike,call rate to remain at around 1.25 percent (level 1.25%; previous 1.0%)
+BoJ,2026-10-30,hold,call rate to remain at around 1.25 percent (level 1.25%; previous 1.25%)
+RBA,2024-03-19,hold,"At its meeting today, the Board decided to leave the cash rate target unchanged at 4.35 per cent and the interest rate paid on Exchange Settlement balances unchanged at 4.25 per cent."
+RBA,2024-05-07,hold,"At its meeting today, the Board decided to leave the cash rate target unchanged at 4.35 per cent and the interest rate paid on Exchange Settlement balances unchanged at 4.25 per cent."
+RBA,2024-06-18,hold,"At its meeting today, the Board decided to leave the cash rate target unchanged at 4.35 per cent and the interest rate paid on Exchange Settlement balances unchanged at 4.25 per cent."
+RBA,2024-08-06,hold,"At its meeting today, the Board decided to leave the cash rate target unchanged at 4.35 per cent and the interest rate paid on Exchange Settlement balances unchanged at 4.25 per cent."
+RBA,2024-09-24,hold,"At its meeting today, the Board decided to leave the cash rate target unchanged at 4.35 per cent and the interest rate paid on Exchange Settlement balances unchanged at 4.25 per cent."
+RBA,2024-11-05,hold,"At its meeting today, the Board decided to leave the cash rate target unchanged at 4.35 per cent and the interest rate paid on Exchange Settlement balances unchanged at 4.25 per cent."
+RBA,2024-12-10,hold,"At its meeting today, the Board decided to leave the cash rate target unchanged at 4.35 per cent and the interest rate paid on Exchange Settlement balances unchanged at 4.25 per cent."
+RBA,2025-02-18,cut,"At its meeting today, the Board decided to lower the cash rate target to 4.10 per cent and the interest rate paid on Exchange Settlement balances to 4 per cent."
+RBA,2025-04-01,hold,"At its meeting today, the Board decided to leave the cash rate target unchanged at 4.10 per cent and the interest rate paid on Exchange Settlement balances at 4 per cent."
+RBA,2025-05-20,cut,"At its meeting today, the Board decided to lower the cash rate target by 25 basis points to 3.85 per cent."
+RBA,2025-07-08,hold,"At its meeting today, the Board decided to leave the cash rate target unchanged at 3.85 per cent."
+RBA,2025-08-12,cut,"At its meeting today, the Board decided to lower the cash rate target by 25 basis points to 3.60 per cent."
+RBA,2025-09-30,hold,"At its meeting today, the Board decided to leave the cash rate unchanged at 3.60 per cent."
+RBA,2025-11-04,hold,"At its meeting today, the Board decided to leave the cash rate unchanged at 3.60 per cent."
+RBA,2025-12-09,hold,"At its meeting today, the Board decided to leave the cash rate unchanged at 3.60 per cent."
+RBA,2026-02-03,hike,"At its meeting today, the Board decided to increase the cash rate target by 25 basis points to 3.85 per cent."
+RBA,2026-03-17,hike,"At its meeting today, the Board decided to increase the cash rate target by 25 basis points to 4.10 per cent."
+RBA,2026-05-05,hike,"At its meeting today, the Board decided to increase the cash rate target by 25 basis points to 4.35 per cent."
+RBA,2026-06-16,hold,"At its meeting today, the Board decided to leave the cash rate target unchanged at 4.35 per cent."
+RBA,2026-08-11,hold,"At its meeting today, the Board decided to leave the cash rate target unchanged at 4.35 per cent."
+RBA,2026-09-29,hike,"At its meeting today, the Board decided to increase the cash rate target by 25 basis points to 4.60 per cent."
+RBA,2026-11-03,hike,"At its meeting today, the Board decided to increase the cash rate target by 25 basis points to 4.85 per cent."
+BoC,2024-03-06,hold,"The Bank of Canada today held its target for the overnight rate at 5%, with the Bank Rate at 5¼% and the deposit rate at 5%."
+BoC,2024-04-10,hold,"The Bank of Canada today held its target for the overnight rate at 5%, with the Bank Rate at 5¼% and the deposit rate at 5%."
+BoC,2024-06-05,cut,"The Bank of Canada today reduced its target for the overnight rate to 4¾%, with the Bank Rate at 5% and the deposit rate at 4¾%."
+BoC,2024-07-24,cut,"The Bank of Canada today reduced its target for the overnight rate to 4½%, with the Bank Rate at 4¾% and the deposit rate at 4½%."
+BoC,2024-09-04,cut,"The Bank of Canada today reduced its target for the overnight rate to 4¼%, with the Bank Rate at 4½% and the deposit rate at 4¼%."
+BoC,2024-10-23,cut,"The Bank of Canada today reduced its target for the overnight rate to 3¾%, with the Bank Rate at 4% and the deposit rate at 3¾%."
+BoC,2024-12-11,cut,"The Bank of Canada today reduced its target for the overnight rate to 3¼%, with the Bank Rate at 3½% and the deposit rate at 3¼%."
+BoC,2025-01-29,cut,"The Bank of Canada today reduced its target for the overnight rate to 3%, with the Bank Rate at 3.25% and the deposit rate at 2.95%."
+BoC,2025-03-12,cut,"The Bank of Canada today reduced its target for the overnight rate to 2.75%, with the Bank Rate at 3% and the deposit rate at 2.70%."
+BoC,2025-04-16,hold,"The Bank of Canada today maintained its target for the overnight rate at 2.75%, with the Bank Rate at 3% and the deposit rate at 2.70%."
+BoC,2025-06-04,hold,"The Bank of Canada today maintained its target for the overnight rate at 2.75%, with the Bank Rate at 3% and the deposit rate at 2.70%."
+BoC,2025-07-30,hold,"The Bank of Canada today maintained its target for the overnight rate at 2.75%, with the Bank Rate at 3% and the deposit rate at 2.70%."
+BoC,2025-09-17,cut,"The Bank of Canada today reduced its target for the overnight rate by 25 basis points to 2.5%, with the Bank Rate at 2.75% and the deposit rate at 2.45%."
+BoC,2025-10-29,cut,"The Bank of Canada today reduced its target for the overnight rate by 25 basis points to 2.25%, with the Bank Rate at 2.5% and the deposit rate at 2.20%."
+BoC,2025-12-10,hold,"The Bank of Canada today held its target for the overnight rate at 2.25%, with the Bank Rate at 2.5% and the deposit rate at 2.20%."
+BoC,2026-01-28,hold,"The Bank of Canada today held its target for the overnight rate at 2.25%, with the Bank Rate at 2.5% and the deposit rate at 2.20%."
+BoC,2026-03-18,hold,"The Bank of Canada today held its target for the overnight rate at 2.25%, with the Bank Rate at 2.5% and the deposit rate at 2.20%."
+BoC,2026-04-29,hold,"The Bank of Canada today held its target for the overnight rate at 2.25%, with the Bank Rate at 2.5% and the deposit rate at 2.20%."
+BoC,2026-06-10,hold,"The Bank of Canada today held its target for the overnight rate at 2.25%, with the Bank Rate at 2.5% and the deposit rate at 2.20%."
+BoC,2026-07-15,hold,"The Bank of Canada today held its target for the overnight rate at 2.25%, with the Bank Rate at 2.5% and the deposit rate at 2.20%."
+BoC,2026-09-02,hold,"The Bank of Canada today held its target for the overnight rate at 2.25%, with the Bank Rate at 2.5% and the deposit rate at 2.20%."
+BoC,2026-10-28,hike,"The Bank of Canada today increased its target for the overnight rate by 25 basis points to 2.5%, with the Bank Rate at 2.75% and the deposit rate at 2.45%."
