@@ -28,6 +28,8 @@ def identify(raw: str) -> tuple:
     """-> (bank, iso date or None, canonical url or '')"""
     can = (re.findall(r'rel="canonical"\s+href="([^"]+)"', raw) or re.findall(r'href="([^"]+)"\s+rel="canonical"', raw) or [""])[0]
     s = clean(raw)
+    if "/int-rate-decisions/" in can:                               # the RBA decision-list pages are indexes, not statements
+        return "RBA-INDEX", None, can
     if "rba.gov.au" in can or "Reserve Bank of Australia" in s[:600]:
         m = re.search(r"(?:Date|Released)[: ]+" + DATE, s) or re.search(r"Media Release Number[^D]{0,40}Date " + DATE, s) or re.search(DATE, s[s.find("Media Release"):] if "Media Release" in s else s)
         d = f"{m.group(3)}-{MON[m.group(2).lower()]:02d}-{int(m.group(1)):02d}" if m and m.group(2).lower() in MON else None
@@ -60,14 +62,20 @@ def main() -> None:
                 status.append(f"DATE MISMATCH: page says {d}, list says {hit[0][1]}")
             if hit and not d:
                 d, key = hit[0][1], hit[0]
-        if bank == "?" or not d:
+        if bank == "RBA-INDEX":
+            pass
+        elif bank == "?" or not d:
             status.append("UNIDENTIFIED")
         elif key not in exp:
-            status.append("NOT IN LIST")
-        if key in seen:
+            status.append("NOT IN LIST" + (" (outside the 2026-11-30 window; unused)" if d > "2026-11-30" else ""))
+        if key in seen and bank != "RBA-INDEX":
             status.append("DUPLICATE of " + seen[key])
         t = clean(raw)
-        new = f"{bank}_{d}.html" if d and bank != "?" else os.path.basename(f)
+        if bank == "RBA-INDEX":
+            status.append("INDEX PAGE (not a statement; ignored)")
+            new = "RBA-INDEX_" + re.sub(r"\W+", "_", can.split("rba.gov.au")[1].strip("/")) + ".html"
+        else:
+            new = f"{bank}_{d}.html" if d and bank != "?" else os.path.basename(f)
         if os.path.basename(f) != new and "DUPLICATE" not in " ".join(status) and not os.path.exists(os.path.join(MAN, new)):
             os.rename(f, os.path.join(MAN, new))
             side = f[:-5] + "_files"
