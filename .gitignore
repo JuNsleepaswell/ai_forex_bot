@@ -50,3 +50,6 @@ data/crypto/raw/
 data/stocks/raw/
 # Study 29 cached predictions (reproducible from the seeded run)
 results/study29/cache/
+
+# Study 35 raw statement texts (local only; non-commercial research use)
+data/study35_raw/
