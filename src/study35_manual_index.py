@@ -33,8 +33,12 @@ def identify(raw: str) -> tuple:
         d = f"{m.group(3)}-{MON[m.group(2).lower()]:02d}-{int(m.group(1)):02d}" if m and m.group(2).lower() in MON else None
         return "RBA", d, can
     if "bankofcanada.ca" in can or "Bank of Canada" in s[:600]:
-        m = re.search(DATE_US, s)
-        d = f"{m.group(3)}-{MON[m.group(1).lower()]:02d}-{int(m.group(2)):02d}" if m and m.group(1).lower() in MON else None
+        mu = re.search(r"/(20\d\d)/(\d\d)/fad-press-release-(20\d\d)-(\d\d)-(\d\d)/", can)
+        d = f"{mu.group(3)}-{mu.group(4)}-{mu.group(5)}" if mu else None       # decision date = the date in the page's canonical URL (the page chrome carries unrelated "latest news" dates)
+        mp = re.search(DATE_US + r" (?:PRESS )?RELEASE", s)                   # date line of the release itself, used as the check
+        page = f"{mp.group(3)}-{MON[mp.group(1).lower()]:02d}-{int(mp.group(2)):02d}" if mp and mp.group(1).lower() in MON else None
+        if d and page and d != page:
+            return "BoC", d, can + " |PAGEDATE:" + page
         return "BoC", d, can
     return "?", None, can
 
@@ -47,6 +51,8 @@ def main() -> None:
         bank, d, can = identify(raw)
         status = []
         m = re.search(r"/(mr-\d\d-\d\d)\.html", can)
+        if "|PAGEDATE:" in can:
+            status.append("DATE MISMATCH: canonical " + d + ", page " + can.split("|PAGEDATE:")[1]); can = can.split("|PAGEDATE:")[0]
         key = (bank, d)
         if bank == "RBA" and m:                                    # cross-check page date against the expected list through the canonical URL
             hit = [k for k, r in exp.items() if r["url"] == can]
