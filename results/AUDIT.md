@@ -1080,3 +1080,29 @@ Tests: `TestCommissionPerRoundTrip` (3 tests):
 - `test_per_rt_broker_sums_both_legs` — pins the per-RT semantics with a known IN/OUT pair
 - `test_zero_commission_instrument_excluded_from_sym_commission` — zero RT sum excluded from survey
 - `test_mixed_positions_each_rt_summed_independently` — two positions with commission on different legs
+
+---
+
+## Suspected Bug #30 -- Study 13a XAUUSD round-trip cost (519.28 points) contains a 500-point commission term (logged 2026-12-18; NOTHING CHANGED YET, awaiting owner decision)
+
+**What was found (read-only; files only, no terminal query).**
+- `results/broker_costs/FINDINGS.md` XAUUSD session-weighted median SPREAD is **19.28 points ($0.19)**, from 128,778 to 716,596 ticks per session over 11-14 days.  That is a normal raw gold spread.  The spread is NOT in error.
+- The 13a round-trip figure is `rt_pts = spread_pts + comm_pts` with `comm_pts = commission * tick_size / (tick_value * point)` (`src/broker_cost_audit.py`).  For XAUUSD the symbol table lists
+  tick_value 0.01, tick_size 0.01, point 0.01, so `comm_pts = 5 * 0.01 / (0.01 * 0.01) = 500` and RT = 19.28 + 500 = **519.28**.
+- The raw deal dump shows the XAUUSD commission is $0.05 for a 0.01-lot deal, i.e. $5/lot round trip.  With the symbol described as "1 Lot = 100 oz" and a 0.01 price tick, one tick is worth $1 per lot, so $5/lot is about
+  **5 points ($0.05 per oz)**, not 500.  The reported tick_value 0.01 is not trustworthy: XAUUSDmicro ("1 Lot = 10 oz") reports the same 0.01, which cannot both be right.  Corrected RT would be about 24 points ($0.24) instead of 519 ($5.19).
+- The same formula gives the right answer for FX (EURUSD tick_value 1.0 -> 5 points; RT 6.00 = 1.00 spread + 5.00 commission).
+- NOT verifiable from files on disk: the raw ticks were not kept (only a stub file in `data/broker_costs`), and the contract size and the probe position's profit were not saved.  The conclusion rests on the arithmetic above plus the description text; the account has expired and live queries are not allowed.
+
+**Status:** very likely a units error in the commission-to-points conversion (about 100x for the commission term); not proven.
+
+**Affected (gold only; FX unaffected):** `RT_COST_POINTS["XAUUSD"] = 519.28` is hard-coded in Study 17 (`study17_candlestick.py`), Study 18 (`study18_cnn_raw.py`), Study 27 (`study27_asian_sweep.py`, which also adds $4/lot on top) and is reached by Study 33's
+gold report (via Study 27), plus the Study 13a XAUUSD and XAUUSDmicro rows (micro 513.96 = 13.96 + 500) and its cost-to-ATR ratios.  Consequences: Study 33's gold with-budget run rejected most gold signals at the 5% budget (true cost would be about 0.3% of the stop, so
+gold would have traded under the budget); the Study 18 gold net results (about -50 pips per trade) and the selective-prediction check's gold break-even (0.9-0.99) are artefacts of this number; gold is in the seven-instrument pools of Studies 17, 18 and 27, so their NET figures are affected (Study 17 and
+Study 18 were closed on gross, cost-free gates and are not expected to change; whether any Study 27 gate pools gold needs checking at fix time).  No verdict was changed and no code, constant or result was modified.
+
+**Related observation to verify (FX):** the FX `RT_COST_POINTS` (EURUSD 6.00, GBPUSD 6.87, ...) already contain the $5/lot commission (5 points).  Study 27 and Study 33 describe them as "median round-trip spread" and add a further $4/lot commission, so their FX costs
+may include the commission twice (about +0.4 pip per trade; small against Study 33's 130-pip stops, about 1% of SL).  Not changed.
+
+**Proposed fix (not applied):** split the 13a figure into spread (19.28 for XAUUSD) and commission, convert commission by contract size (5 / 100 oz = 0.05 USD per oz = 5 points), re-run the gold report-only analyses (Study 33 gold, the Study 18 gold and Study 27 gold figures), keep every frozen
+gate and verdict as published, and record the corrected numbers as dated amendments.
