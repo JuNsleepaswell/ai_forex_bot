@@ -1,0 +1,21 @@
+candidate,gate,pass,value,threshold
+C1,G1,False,mean net R -0.0764; recentred p = 0.8089,Holm threshold 0.0125 (rank 2)
+C1,G2,False,mean net R -0.0764,> null p95 +0.0804
+C1,G3,False,"first -0.0585 (168 trades), second -0.0963 (151)",both > 0
+C1,G4,False,mean net R at 2x cost -0.1465,> 0
+C2,G1,False,mean net R -0.0906; recentred p = 0.8509,Holm threshold 0.0167 (rank 3)
+C2,G2,False,mean net R -0.0906,> null p95 +0.0790
+C2,G3,False,"first +0.0395 (182 trades), second -0.2187 (185)",both > 0
+C2,G4,False,mean net R at 2x cost -0.1580,> 0
+C3,G1,False,mean net R -0.0052; recentred p = 0.5198,Holm threshold 0.0100 (rank 1)
+C3,G2,False,mean net R -0.0052,> null p95 +0.0323
+C3,G3,False,"first +0.0695 (389 trades), second -0.0826 (375)",both > 0
+C3,G4,False,mean net R at 2x cost -0.0751,> 0
+C4,G1,False,NOT EVALUABLE: 22 trades,>= 100
+C4,G2,False,NOT EVALUABLE: 22 trades,>= 100
+C4,G3,False,NOT EVALUABLE: 22 trades,>= 100
+C4,G4,False,NOT EVALUABLE: 22 trades,>= 100
+C5,G1,False,mean net R -0.1633; recentred p = 0.9591,Holm threshold 0.0250 (rank 4)
+C5,G2,False,mean net R -0.1633,> null p95 +0.0628
+C5,G3,False,"first -0.1697 (117 trades), second -0.1571 (121)",both > 0
+C5,G4,False,mean net R at 2x cost -0.2506,> 0
