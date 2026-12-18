@@ -1,0 +1,800 @@
+{
+ "study": "Study 36",
+ "commit": "c5cbc37",
+ "events_sha256": "99fdde6fcedbad88f487e9d27f96e3db19a7e44047670338750a9abf85b341aa",
+ "source_index_sha256": "94fb825fb4d5487e33653c8626e9fd6957b72550e64d1841207b91a7113fcce6",
+ "sets": {
+  "primary_ME": {
+   "per_horizon": {
+    "1": {
+     "n_trades": 284,
+     "evaluable": true,
+     "n_zero_gross": 1,
+     "G1": {
+      "n_trades": 283,
+      "n_events": 142,
+      "p": 0.4244,
+      "se": 0.03235509786149346,
+      "mde": 0.08045095083260348,
+      "acc": 0.5053003533568905,
+      "holm": {
+       "p": 0.4244,
+       "threshold": 0.05,
+       "rank": 2,
+       "pass": false
+      },
+      "pass": false
+     },
+     "G2": {
+      "n_events": 142,
+      "diff": 1.6791509567572684,
+      "p": 0.3667,
+      "se": 5.318485299354705,
+      "mde": 13.224413696845474,
+      "strategy_mean": 3.1903134882920527,
+      "placebo_mean": 1.511162531534783,
+      "pass": false
+     },
+     "G3": {
+      "n_trades": 284,
+      "n_events": 142,
+      "mean": 3.190313488292051,
+      "p": 0.2389,
+      "se": 4.721693451693166,
+      "mde": 11.740490767635055,
+      "pass": true
+     },
+     "G4": {
+      "mean": 3.190313488292051,
+      "null_p95": 7.158598779456836,
+      "null_mean": -0.2232828526235215,
+      "null_acc_p95": 0.5477031802120141,
+      "null_acc_mean": 0.4967597173144876,
+      "mde": 11.740490767635055,
+      "pass": false
+     },
+     "G5": {
+      "halves": [
+       {
+        "n_trades": 164,
+        "mean": 3.066221905122604
+       },
+       {
+        "n_trades": 120,
+        "mean": 3.359905318623632
+       }
+      ],
+      "pass": true
+     }
+    },
+    "5": {
+     "n_trades": 284,
+     "evaluable": true,
+     "n_zero_gross": 0,
+     "G1": {
+      "n_trades": 284,
+      "n_events": 142,
+      "p": 0.0009,
+      "se": 0.0326783471543132,
+      "mde": 0.08125471019919976,
+      "acc": 0.5985915492957746,
+      "holm": {
+       "p": 0.0009,
+       "threshold": 0.025,
+       "rank": 1,
+       "pass": true
+      },
+      "pass": true
+     },
+     "G2": {
+      "n_events": 142,
+      "diff": -6.312595789403471,
+      "p": 0.7066,
+      "se": 11.868799110023268,
+      "mde": 29.511768987072855,
+      "strategy_mean": 11.100037707812454,
+      "placebo_mean": 17.41263349721593,
+      "pass": false
+     },
+     "G3": {
+      "n_trades": 284,
+      "n_events": 142,
+      "mean": 11.10003770781245,
+      "p": 0.1236,
+      "se": 9.366642075236548,
+      "mde": 23.290155520075675,
+      "pass": true
+     },
+     "G4": {
+      "mean": 11.10003770781245,
+      "null_p95": 17.75285681939633,
+      "null_mean": 3.7189182465916453,
+      "null_acc_p95": 0.5845070422535211,
+      "null_acc_mean": 0.5369014084507042,
+      "mde": 23.290155520075675,
+      "pass": false
+     },
+     "G5": {
+      "halves": [
+       {
+        "n_trades": 164,
+        "mean": 9.568552397824927
+       },
+       {
+        "n_trades": 120,
+        "mean": 13.193067631462075
+       }
+      ],
+      "pass": true
+     }
+    }
+   },
+   "verdict": "NOT CONFIRMED",
+   "all_five_at": [],
+   "events_in_set": 142,
+   "events_used": 142,
+   "events_excluded_no_5d_hold": 0,
+   "col": "ME",
+   "carry_missing": {
+    "1": 0,
+    "5": 0
+   },
+   "by_pair": {
+    "1": [
+     {
+      "pair": "EURUSD",
+      "n": 142,
+      "acc": 0.48226950354609927,
+      "mean_net_bp": -0.7582920861317002,
+      "mean_gross_pips": 0.5218309859156278,
+      "mean_net_pips": -1.0646278844297308
+     },
+     {
+      "pair": "USDJPY",
+      "n": 142,
+      "acc": 0.528169014084507,
+      "mean_net_bp": 7.1389190627158055,
+      "mean_gross_pips": 10.928169014084506,
+      "mean_net_pips": 9.28061384657534
+     }
+    ],
+    "5": [
+     {
+      "pair": "EURUSD",
+      "n": 142,
+      "acc": 0.6267605633802817,
+      "mean_net_bp": 10.80153587410554,
+      "mean_gross_pips": 17.425352112676244,
+      "mean_net_pips": 12.743972873143159
+     },
+     {
+      "pair": "USDJPY",
+      "n": 142,
+      "acc": 0.5704225352112676,
+      "mean_net_bp": 11.398539541519371,
+      "mean_gross_pips": 18.143661971830994,
+      "mean_net_pips": 13.416394410129275
+     }
+    ]
+   },
+   "by_half": {
+    "1": [
+     {
+      "half": 0,
+      "n": 164,
+      "acc": 0.5276073619631901,
+      "mean_net_bp": 3.066221905122604,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     },
+     {
+      "half": 1,
+      "n": 120,
+      "acc": 0.475,
+      "mean_net_bp": 3.359905318623632,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     }
+    ],
+    "5": [
+     {
+      "half": 0,
+      "n": 164,
+      "acc": 0.5975609756097561,
+      "mean_net_bp": 9.568552397824927,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     },
+     {
+      "half": 1,
+      "n": 120,
+      "acc": 0.6,
+      "mean_net_bp": 13.193067631462075,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     }
+    ]
+   },
+   "by_unscheduled": {
+    "1": [
+     {
+      "unscheduled": "0",
+      "n": 268,
+      "acc": 0.5093632958801498,
+      "mean_net_bp": 4.138603262352297,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     },
+     {
+      "unscheduled": "1",
+      "n": 16,
+      "acc": 0.4375,
+      "mean_net_bp": -12.693540227217047,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     }
+    ],
+    "5": [
+     {
+      "unscheduled": "0",
+      "n": 268,
+      "acc": 0.5970149253731343,
+      "mean_net_bp": 10.44489159141595,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     },
+     {
+      "unscheduled": "1",
+      "n": 16,
+      "acc": 0.625,
+      "mean_net_bp": 22.07373515745391,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     }
+    ]
+   },
+   "reaction": {
+    "1": {
+     "events_with_reaction": 142,
+     "me_sign_agrees_with_usd_reaction": 104,
+     "events_scored_for_continuation": 142,
+     "drift_continues_reaction": 82
+    },
+    "5": {
+     "events_with_reaction": 142,
+     "me_sign_agrees_with_usd_reaction": 104,
+     "events_scored_for_continuation": 142,
+     "drift_continues_reaction": 72
+    }
+   }
+  },
+  "stmt_report_only": {
+   "per_horizon": {
+    "1": {
+     "n_trades": 284,
+     "evaluable": true,
+     "n_zero_gross": 1,
+     "G1": {
+      "n_trades": 283,
+      "n_events": 142,
+      "p": 0.7643,
+      "se": 0.032094602324552614,
+      "mde": 0.07980322868000007,
+      "acc": 0.47703180212014135,
+      "holm": {
+       "p": 0.7643,
+       "threshold": 0.05,
+       "rank": 2,
+       "pass": false
+      },
+      "pass": false
+     },
+     "G2": {
+      "n_events": 142,
+      "diff": -3.4402889092077586,
+      "p": 0.7465,
+      "se": 5.11705773670329,
+      "mde": 12.72356406231273,
+      "strategy_mean": -1.9291263776729752,
+      "placebo_mean": 1.511162531534783,
+      "pass": false
+     },
+     "G3": {
+      "n_trades": 284,
+      "n_events": 142,
+      "mean": -1.9291263776729763,
+      "p": 0.6571,
+      "se": 4.709418716342026,
+      "mde": 11.709969638184447,
+      "pass": false
+     },
+     "G4": {
+      "mean": -1.9291263776729763,
+      "null_p95": 7.060429041145276,
+      "null_mean": -0.09887340997846687,
+      "null_acc_p95": 0.5477031802120141,
+      "null_acc_mean": 0.4963674911660777,
+      "mde": 11.709969638184447,
+      "pass": false
+     },
+     "G5": {
+      "halves": [
+       {
+        "n_trades": 164,
+        "mean": 1.8791268252575417
+       },
+       {
+        "n_trades": 120,
+        "mean": -7.133739088344685
+       }
+      ],
+      "pass": false
+     }
+    },
+    "5": {
+     "n_trades": 284,
+     "evaluable": true,
+     "n_zero_gross": 0,
+     "G1": {
+      "n_trades": 284,
+      "n_events": 142,
+      "p": 0.0001,
+      "se": 0.03197970096478838,
+      "mde": 0.0795175264489463,
+      "acc": 0.6197183098591549,
+      "holm": {
+       "p": 0.0001,
+       "threshold": 0.025,
+       "rank": 1,
+       "pass": true
+      },
+      "pass": true
+     },
+     "G2": {
+      "n_events": 142,
+      "diff": -0.14339944542690208,
+      "p": 0.5082,
+      "se": 11.747315236045788,
+      "mde": 29.20969933442785,
+      "strategy_mean": 17.26923405178902,
+      "placebo_mean": 17.41263349721593,
+      "pass": false
+     },
+     "G3": {
+      "n_trades": 284,
+      "n_events": 142,
+      "mean": 17.26923405178902,
+      "p": 0.0307,
+      "se": 9.269956664056492,
+      "mde": 23.049747245176466,
+      "pass": true
+     },
+     "G4": {
+      "mean": 17.26923405178902,
+      "null_p95": 19.5082479069236,
+      "null_mean": 4.607487963944213,
+      "null_acc_p95": 0.5915492957746479,
+      "null_acc_mean": 0.5404859154929577,
+      "mde": 23.049747245176466,
+      "pass": false
+     },
+     "G5": {
+      "halves": [
+       {
+        "n_trades": 164,
+        "mean": 11.321353776531469
+       },
+       {
+        "n_trades": 120,
+        "mean": 25.39800376130769
+       }
+      ],
+      "pass": true
+     }
+    }
+   },
+   "verdict": "NOT CONFIRMED",
+   "all_five_at": [],
+   "events_in_set": 142,
+   "events_used": 142,
+   "events_excluded_no_5d_hold": 0,
+   "col": "STMT",
+   "carry_missing": {
+    "1": 0,
+    "5": 0
+   },
+   "by_pair": {
+    "1": [
+     {
+      "pair": "EURUSD",
+      "n": 142,
+      "acc": 0.5177304964539007,
+      "mean_net_bp": 0.839581170344603,
+      "mean_gross_pips": 2.651408450704144,
+      "mean_net_pips": 1.1315718956202179
+     },
+     {
+      "pair": "USDJPY",
+      "n": 142,
+      "acc": 0.43661971830985913,
+      "mean_net_bp": -4.697833925690555,
+      "mean_gross_pips": -5.17323943661962,
+      "mean_net_pips": -6.614723530001834
+     }
+    ],
+    "5": [
+     {
+      "pair": "EURUSD",
+      "n": 142,
+      "acc": 0.6338028169014085,
+      "mean_net_bp": 14.98540653769756,
+      "mean_gross_pips": 21.1352112676057,
+      "mean_net_pips": 16.718940334072997
+     },
+     {
+      "pair": "USDJPY",
+      "n": 142,
+      "acc": 0.6056338028169014,
+      "mean_net_bp": 19.553061565880487,
+      "mean_gross_pips": 25.1492957746479,
+      "mean_net_pips": 21.246175214451107
+     }
+    ]
+   },
+   "by_half": {
+    "1": [
+     {
+      "half": 0,
+      "n": 164,
+      "acc": 0.5276073619631901,
+      "mean_net_bp": 1.8791268252575417,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     },
+     {
+      "half": 1,
+      "n": 120,
+      "acc": 0.4083333333333333,
+      "mean_net_bp": -7.133739088344685,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     }
+    ],
+    "5": [
+     {
+      "half": 0,
+      "n": 164,
+      "acc": 0.6219512195121951,
+      "mean_net_bp": 11.321353776531469,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     },
+     {
+      "half": 1,
+      "n": 120,
+      "acc": 0.6166666666666667,
+      "mean_net_bp": 25.39800376130769,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     }
+    ]
+   },
+   "by_unscheduled": {
+    "1": [
+     {
+      "unscheduled": "0",
+      "n": 268,
+      "acc": 0.4794007490636704,
+      "mean_net_bp": -1.2864748045658676,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     },
+     {
+      "unscheduled": "1",
+      "n": 16,
+      "acc": 0.4375,
+      "mean_net_bp": -12.693540227217047,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     }
+    ],
+    "5": [
+     {
+      "unscheduled": "0",
+      "n": 268,
+      "acc": 0.6194029850746269,
+      "mean_net_bp": 16.98239816488366,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     },
+     {
+      "unscheduled": "1",
+      "n": 16,
+      "acc": 0.625,
+      "mean_net_bp": 22.07373515745391,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     }
+    ]
+   },
+   "reaction": {
+    "1": {
+     "events_with_reaction": 142,
+     "me_sign_agrees_with_usd_reaction": 89,
+     "events_scored_for_continuation": 142,
+     "drift_continues_reaction": 82
+    },
+    "5": {
+     "events_with_reaction": 142,
+     "me_sign_agrees_with_usd_reaction": 89,
+     "events_scored_for_continuation": 142,
+     "drift_continues_reaction": 72
+    }
+   }
+  },
+  "abs_me_ge_1bp_report_only": {
+   "per_horizon": {
+    "1": {
+     "n_trades": 154,
+     "evaluable": true,
+     "n_zero_gross": 0,
+     "G1": {
+      "n_trades": 154,
+      "n_events": 77,
+      "p": 0.0826,
+      "se": 0.04488234699414293,
+      "mde": 0.1115999558009364,
+      "acc": 0.564935064935065,
+      "holm": {
+       "p": 0.0826,
+       "threshold": 0.05,
+       "rank": 2,
+       "pass": false
+      },
+      "pass": false
+     },
+     "G2": {
+      "n_events": 77,
+      "diff": 11.100519693099146,
+      "p": 0.0927,
+      "se": 8.287966513434775,
+      "mde": 20.608028735655566,
+      "strategy_mean": 9.047182452141215,
+      "placebo_mean": -2.053337240957932,
+      "pass": false
+     },
+     "G3": {
+      "n_trades": 154,
+      "n_events": 77,
+      "mean": 9.047182452141215,
+      "p": 0.0984,
+      "se": 6.9872078277995575,
+      "mde": 17.3736922638236,
+      "pass": true
+     },
+     "G4": {
+      "mean": 9.047182452141215,
+      "null_p95": 9.562391495975147,
+      "null_mean": -1.7583073134837357,
+      "null_acc_p95": 0.564935064935065,
+      "null_acc_mean": 0.4994155844155844,
+      "mde": 17.3736922638236,
+      "pass": false
+     },
+     "G5": {
+      "halves": [
+       {
+        "n_trades": 74,
+        "mean": 8.098038769876666
+       },
+       {
+        "n_trades": 80,
+        "mean": 9.925140358235922
+       }
+      ],
+      "pass": true
+     }
+    },
+    "5": {
+     "n_trades": 154,
+     "evaluable": true,
+     "n_zero_gross": 0,
+     "G1": {
+      "n_trades": 154,
+      "n_events": 77,
+      "p": 0.0221,
+      "se": 0.04737856177112208,
+      "mde": 0.11780679384389506,
+      "acc": 0.5974025974025974,
+      "holm": {
+       "p": 0.0221,
+       "threshold": 0.025,
+       "rank": 1,
+       "pass": true
+      },
+      "pass": true
+     },
+     "G2": {
+      "n_events": 77,
+      "diff": -5.051016363040885,
+      "p": 0.6123,
+      "se": 19.66009554695108,
+      "mde": 48.88482757749386,
+      "strategy_mean": 10.365566799641778,
+      "placebo_mean": 15.41658316268266,
+      "pass": false
+     },
+     "G3": {
+      "n_trades": 154,
+      "n_events": 77,
+      "mean": 10.365566799641778,
+      "p": 0.2242,
+      "se": 13.89424106952117,
+      "mde": 34.54803041936439,
+      "pass": true
+     },
+     "G4": {
+      "mean": 10.365566799641778,
+      "null_p95": 20.686215885588727,
+      "null_mean": -0.7343176076109882,
+      "null_acc_p95": 0.5974025974025974,
+      "null_acc_mean": 0.5192077922077922,
+      "mde": 34.54803041936439,
+      "pass": false
+     },
+     "G5": {
+      "halves": [
+       {
+        "n_trades": 74,
+        "mean": 21.221798821747292
+       },
+       {
+        "n_trades": 80,
+        "mean": 0.3235521791941768
+       }
+      ],
+      "pass": true
+     }
+    }
+   },
+   "verdict": "NOT CONFIRMED",
+   "all_five_at": [],
+   "events_in_set": 77,
+   "events_used": 77,
+   "events_excluded_no_5d_hold": 0,
+   "col": "ME",
+   "carry_missing": {
+    "1": 0,
+    "5": 0
+   },
+   "by_pair": {
+    "1": [
+     {
+      "pair": "EURUSD",
+      "n": 77,
+      "acc": 0.5324675324675324,
+      "mean_net_bp": 3.0554261872031456,
+      "mean_gross_pips": 4.877922077922227,
+      "mean_net_pips": 3.3273816246221046
+     },
+     {
+      "pair": "USDJPY",
+      "n": 77,
+      "acc": 0.5974025974025974,
+      "mean_net_bp": 15.038938717079283,
+      "mean_gross_pips": 20.141558441558516,
+      "mean_net_pips": 18.406667310656537
+     }
+    ],
+    "5": [
+     {
+      "pair": "EURUSD",
+      "n": 77,
+      "acc": 0.6363636363636364,
+      "mean_net_bp": 10.403241840090368,
+      "mean_gross_pips": 17.38961038961062,
+      "mean_net_pips": 12.767986199253038
+     },
+     {
+      "pair": "USDJPY",
+      "n": 77,
+      "acc": 0.5584415584415584,
+      "mean_net_bp": 10.327891759193179,
+      "mean_gross_pips": 16.146753246753313,
+      "mean_net_pips": 11.028679879879089
+     }
+    ]
+   },
+   "by_half": {
+    "1": [
+     {
+      "half": 0,
+      "n": 74,
+      "acc": 0.581081081081081,
+      "mean_net_bp": 8.098038769876666,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     },
+     {
+      "half": 1,
+      "n": 80,
+      "acc": 0.55,
+      "mean_net_bp": 9.925140358235922,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     }
+    ],
+    "5": [
+     {
+      "half": 0,
+      "n": 74,
+      "acc": 0.6486486486486487,
+      "mean_net_bp": 21.221798821747292,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     },
+     {
+      "half": 1,
+      "n": 80,
+      "acc": 0.55,
+      "mean_net_bp": 0.3235521791941768,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     }
+    ]
+   },
+   "by_unscheduled": {
+    "1": [
+     {
+      "unscheduled": "0",
+      "n": 146,
+      "acc": 0.5684931506849316,
+      "mean_net_bp": 8.765944524440327,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     },
+     {
+      "unscheduled": "1",
+      "n": 8,
+      "acc": 0.5,
+      "mean_net_bp": 14.179774632682431,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     }
+    ],
+    "5": [
+     {
+      "unscheduled": "0",
+      "n": 146,
+      "acc": 0.5958904109589042,
+      "mean_net_bp": 9.88871114844527,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     },
+     {
+      "unscheduled": "1",
+      "n": 8,
+      "acc": 0.625,
+      "mean_net_bp": 19.068182433977988,
+      "mean_gross_pips": NaN,
+      "mean_net_pips": NaN
+     }
+    ]
+   },
+   "reaction": {
+    "1": {
+     "events_with_reaction": 77,
+     "me_sign_agrees_with_usd_reaction": 71,
+     "events_scored_for_continuation": 77,
+     "drift_continues_reaction": 45
+    },
+    "5": {
+     "events_with_reaction": 77,
+     "me_sign_agrees_with_usd_reaction": 71,
+     "events_scored_for_continuation": 77,
+     "drift_continues_reaction": 41
+    }
+   }
+  }
+ }
+}
