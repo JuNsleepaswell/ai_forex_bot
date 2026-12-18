@@ -78,3 +78,39 @@ GATES_COUNTED_IN_TALLY = 10
 # =============================================================================================
 # IMPLEMENTATION (added after the gates commit; the constants block above is frozen by tests/test_study36_fomc_drift.py)
 # =============================================================================================
+AMENDMENTS = []   # dated post-result decisions go here, outside the constants block
+
+import numpy as np  # noqa: E402
+
+
+def direction(pair: str, sign: int) -> int:
+    """+1 buy / -1 sell the pair: PAIR_SIGN[pair] x sign, sign = +1 hawkish (ME > 0), -1 dovish (ME < 0)."""
+    if sign not in (1, -1):
+        raise ValueError("a zero surprise is no trade")
+    return PAIR_SIGN[pair] * sign
+
+
+def locate(dates, decision_date, h: int):
+    """Indices (entry, exit): entry = first bar whose date is strictly AFTER the decision date (weekend/holiday falls through), exit = h-th bar after the entry bar; None if the data end first."""
+    d = np.asarray(dates, dtype="datetime64[D]")
+    ie = int(np.searchsorted(d, np.datetime64(decision_date, "D"), side="right"))
+    ix = ie + int(h)
+    return None if ix >= len(d) else (ie, ix)
+
+
+def trade(pair: str, sign: int, decision_date, h: int, dates, opens, spread: float, commission: float, carry_pa: float, markup_pa: float):
+    """One (event, pair, horizon) trade in price units and basis points of notional.  net = direction x (exit - entry) - spread - commission + fin; fin = (direction x carry_pa - markup_pa) / 100 x days_held / 365 x entry
+    (model B), days_held = calendar days (exit date - entry date) + 1; net_bp = 10,000 x net / entry.  correct = gross > 0 (None if gross == 0)."""
+    loc = locate(dates, decision_date, h)
+    if loc is None:
+        return None
+    ie, ix = loc
+    d = direction(pair, sign)
+    en, ex = float(opens[ie]), float(opens[ix])
+    days = int((np.datetime64(dates[ix], "D") - np.datetime64(dates[ie], "D")).astype(int)) + 1
+    gross = d * (ex - en)
+    fin = (d * carry_pa - markup_pa) / 100.0 * days / 365.0 * en
+    net = gross - spread - commission + fin
+    return {"pair": pair, "decision_date": str(decision_date), "horizon": int(h), "direction": d, "entry_date": str(np.datetime64(dates[ie], "D")), "exit_date": str(np.datetime64(dates[ix], "D")),
+            "entry": en, "exit": ex, "days_held": days, "gross": gross, "spread": spread, "commission": commission, "fin": fin, "net": net, "net_bp": 1e4 * net / en,
+            "correct": None if gross == 0 else bool(gross > 0)}
