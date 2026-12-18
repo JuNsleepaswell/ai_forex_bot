@@ -66,7 +66,8 @@ HORIZONS = (1, 5)
 # COSTS: gross price move = direction x (exit - entry).  Net = gross - spread - commission + financing, with the Bug #30 corrected 13a round-trip SPREAD (median, spread only) for the pair,
 # the Fusion $4/lot round-trip commission converted through the contract size (Study 27 cost_price), and financing model B as in Study 33 (pro rata by CALENDAR days held, days_held =
 # (exit date - entry date) + 1, no triple-swap day, carry = Study 14 lagged policy-rate differential in the pair's sign convention, mark-up = Study 14 median G10 mark-up, credit positive, a
-# missing month = 0 carry counted and reported).  Pips: 0.01 for USDJPY, 0.0001 otherwise.  Pips are pooled across pairs (report-only: the same statistics per pair).
+# missing month = 0 carry counted and reported).  RETURN: net return of a trade in BASIS POINTS OF NOTIONAL = 10,000 x net price / entry price, where net price = direction x (exit - entry) - spread - commission + financing (all in price units of the pair); returns are pooled across pairs.
+# Pips (0.01 for USDJPY, 0.0001 otherwise) per pair are REPORT-ONLY.
 # CORRECT: a trade is correct if its gross price move is > 0; a zero gross move is excluded from accuracy.
 # BASELINE (for G2): direction of the policy-rate change at the event (+1 hike = hawkish, -1 cut = dovish, hold = no baseline call), read from the decision text of the same statement (rate decision
 # sentence), cited per event; events where the baseline calls a direction are the COMMON events.
@@ -82,18 +83,19 @@ MIN_COMMON_EVENTS = 25               # G2 only: fewer common events -> G2 NOT EV
 # GATES, per horizon h in HORIZONS (4 gates x 2 horizons = 8 gate comparisons counted in the tally):
 #  G1: accuracy of the primary binary labels > 0.5, ONE-SIDED, event-clustered bootstrap recentred p; HOLM across the two horizons (sorted p: smallest < ALPHA / 2, then largest < ALPHA).
 #  G2: accuracy of the LLM minus accuracy of the rate-change baseline on the COMMON events > 0, ONE-SIDED paired event bootstrap recentred p < ALPHA (needs >= MIN_COMMON_EVENTS).
-#  G3: mean NET pips per trade > 0 (point estimate).
-#  G4: mean NET pips per trade > the 95th percentile of the null of mean net pips, the null being NULL_SHUFFLES permutations of the LLM's primary labels WITHIN each bank (class counts per bank kept),
+#  G3: mean NET RETURN per trade in basis points of notional (net of spread, commission and swap) > 0 (point estimate).
+#  G4: mean NET RETURN (bp) per trade > the 95th percentile of the null of mean net return, the null being NULL_SHUFFLES permutations of the LLM's primary labels WITHIN each bank (class counts per bank kept),
 #      costs and moves unchanged.  (The null of accuracy is reported, not gated.)
 # VERDICT (per study): CONFIRMED if, at SOME horizon h, G1 (Holm), G2, G3 and G4 ALL pass; NOT CONFIRMED if G1 passes at some horizon but no horizon passes all four; KILLED if G1 fails at both
 # horizons or both horizons are NOT EVALUABLE.  (Following Study 33, a NOT EVALUABLE study is counted KILLED.)
 GATES = ("G1", "G2", "G3", "G4")
 GATES_COUNTED_IN_TALLY = 8
-# MDE (report-only, per horizon and gate): accuracy MDE at 80% power, one-sided ALPHA, from the bootstrap SE of the accuracy; net-pips MDE = (z_{1-ALPHA} + z_{0.8}) x bootstrap SE of the mean;
-# the G2 MDE uses the paired-difference SE.  REPORT-ONLY (no gate): per-bank and per-pair accuracy and net pips, the three-way run, confidence terciles, label distribution, raw gross pips,
+# MDE (report-only, per horizon and gate): accuracy MDE at 80% power, one-sided ALPHA, from the bootstrap SE of the accuracy; net-return MDE (bp) = (z_{1-ALPHA} + z_{0.8}) x bootstrap SE of the mean;
+# the G2 MDE uses the paired-difference SE.  REPORT-ONLY (no gate): per-bank and per-pair accuracy, net pips and net bp, the three-way run, confidence terciles, label distribution, raw gross pips,
 # the leak-buffer sensitivity (events from 2024-01-01 instead of 2024-04-01), and the same statistics on the 2022-2023 events (IN-cutoff, contaminated by training and labelled as such; NOT a gate).
 # =============================================================================================
 # IMPLEMENTATION (added after the gates commit; the constants block above is frozen by tests/test_study35_cb_llm.py)
 # =============================================================================================
-AMENDMENTS = [   # dated; outside the constants block; none changes a constant or a gate
+AMENDMENTS = [   # dated; outside the constants block
+    ("2026-12-18", "Owner-approved change BEFORE any label was generated: G3 and G4 use the mean net RETURN per trade in basis points of notional (net of costs and swap), not pooled pips; pips per pair stay report-only. The constants block, the registry rows and the freeze-test pin were updated; nothing else changed."),
 ]
