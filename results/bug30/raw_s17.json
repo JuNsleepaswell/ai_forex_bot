@@ -1,0 +1,87 @@
+{
+ "saved": {
+  "S1": {
+   "value": -0.5663011386900911,
+   "pass": false,
+   "rule": "gross Sharpe > 0.3"
+  },
+  "S2": {
+   "value": -6.5153705973594205,
+   "pass": false,
+   "rule": "net Sharpe > 0.2"
+  },
+  "S3": {
+   "value": 1,
+   "pass": false,
+   "rule": "gross Sharpe > 0 in >= 2/3 sub-periods"
+  },
+  "S4": {
+   "value": -0.5663011386900911,
+   "pass": false,
+   "rule": "gross Sharpe > 95th pct of null (500 runs)",
+   "null_p95": 0.6087445135625966,
+   "null_median": 0.10175103472120933,
+   "pctile_of_strategy": 2.4
+  }
+ },
+ "orig": {
+  "gates": {
+   "S1": {
+    "value": -0.5663011386900911,
+    "pass": false
+   },
+   "S2": {
+    "value": -6.5153705973594205,
+    "pass": false
+   },
+   "S3": {
+    "value": 1,
+    "pass": false
+   },
+   "S4": {
+    "value": -0.5663011386900911,
+    "pass": false
+   }
+  },
+  "gross_sharpe": -0.5663011386900911,
+  "net_sharpe": -6.5153705973594205,
+  "killed": true,
+  "pnl": {
+   "gross": -0.29254758682836957,
+   "cost": 3.077491652824327,
+   "fin": -0.08761989479649705,
+   "net": -3.457659134449193
+  },
+  "gold_trades": 6857
+ },
+ "fixed": {
+  "gates": {
+   "S1": {
+    "value": -0.5663011386900911,
+    "pass": false
+   },
+   "S2": {
+    "value": -2.6341692371573924,
+    "pass": false
+   },
+   "S3": {
+    "value": 1,
+    "pass": false
+   },
+   "S4": {
+    "value": -0.5663011386900911,
+    "pass": false
+   }
+  },
+  "gross_sharpe": -0.5663011386900911,
+  "net_sharpe": -2.6341692371573924,
+  "killed": true,
+  "pnl": {
+   "gross": -0.29254758682836957,
+   "cost": 0.9797477693504737,
+   "fin": -0.08761989479649705,
+   "net": -1.3599152509753405
+  },
+  "gold_trades": 6857
+ }
+}

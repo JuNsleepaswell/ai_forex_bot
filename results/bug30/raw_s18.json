@@ -1,0 +1,247 @@
+{
+ "saved_cnn": {
+  "S1": 0,
+  "S2": -2.6287341433729794,
+  "S4": 0.29677741807817587
+ },
+ "orig": {
+  "cnn": {
+   "S1": {
+    "n_pass": 0,
+    "pass": false,
+    "per_instrument": {
+     "EURUSD": {
+      "edge": 0.03578112286411356,
+      "cost": 0.6,
+      "pass": false
+     },
+     "GBPUSD": {
+      "edge": 0.14319399785637962,
+      "cost": 0.687,
+      "pass": false
+     },
+     "USDJPY": {
+      "edge": 0.5097774443610805,
+      "cost": 0.9289999999999999,
+      "pass": false
+     },
+     "AUDUSD": {
+      "edge": 0.599943181818181,
+      "cost": 0.6719999999999999,
+      "pass": false
+     },
+     "USDCAD": {
+      "edge": 0.25621634277687294,
+      "cost": 1.066,
+      "pass": false
+     },
+     "NZDUSD": {
+      "edge": -0.5622918707149774,
+      "cost": 0.6849999999999999,
+      "pass": false
+     },
+     "XAUUSD": {
+      "edge": -2.505370513813597,
+      "cost": 51.928,
+      "pass": false
+     }
+    }
+   },
+   "S2": {
+    "value": -2.6287341433729794,
+    "pass": false
+   },
+   "S3": {
+    "value": 0,
+    "pass": false
+   },
+   "S4": {
+    "value": 0.29677741807817587,
+    "pass": false,
+    "p95": 1.017348198239205
+   },
+   "killed": true,
+   "gross_sharpe": 0.29677741807817587,
+   "net_sharpe": -2.6287341433729794
+  },
+  "xgb": {
+   "S1": {
+    "n_pass": 0,
+    "pass": false,
+    "per_instrument": {
+     "EURUSD": {
+      "edge": 0.13007194244604903,
+      "cost": 0.6,
+      "pass": false
+     },
+     "GBPUSD": {
+      "edge": -0.06933155829596527,
+      "cost": 0.687,
+      "pass": false
+     },
+     "USDJPY": {
+      "edge": 0.533461015069802,
+      "cost": 0.9289999999999999,
+      "pass": false
+     },
+     "AUDUSD": {
+      "edge": 0.22522935779816478,
+      "cost": 0.6719999999999999,
+      "pass": false
+     },
+     "USDCAD": {
+      "edge": 0.7504854368932051,
+      "cost": 1.066,
+      "pass": false
+     },
+     "NZDUSD": {
+      "edge": 0.29478327313142494,
+      "cost": 0.6849999999999999,
+      "pass": false
+     },
+     "XAUUSD": {
+      "edge": 1.5553373615307142,
+      "cost": 51.928,
+      "pass": false
+     }
+    }
+   },
+   "S2": {
+    "value": -6.236600960095017,
+    "pass": false
+   },
+   "S3": {
+    "value": 0,
+    "pass": false
+   },
+   "S4": {
+    "value": 0.8527017417368441,
+    "pass": false,
+    "p95": 1.017348198239205
+   },
+   "killed": true,
+   "gross_sharpe": 0.8527017417368441,
+   "net_sharpe": -6.236600960095017
+  }
+ },
+ "fixed": {
+  "cnn": {
+   "S1": {
+    "n_pass": 0,
+    "pass": false,
+    "per_instrument": {
+     "EURUSD": {
+      "edge": 0.03578112286411356,
+      "cost": 0.6,
+      "pass": false
+     },
+     "GBPUSD": {
+      "edge": 0.14319399785637962,
+      "cost": 0.687,
+      "pass": false
+     },
+     "USDJPY": {
+      "edge": 0.5097774443610805,
+      "cost": 0.9289999999999999,
+      "pass": false
+     },
+     "AUDUSD": {
+      "edge": 0.599943181818181,
+      "cost": 0.6719999999999999,
+      "pass": false
+     },
+     "USDCAD": {
+      "edge": 0.25621634277687294,
+      "cost": 1.066,
+      "pass": false
+     },
+     "NZDUSD": {
+      "edge": -0.5622918707149774,
+      "cost": 0.6849999999999999,
+      "pass": false
+     },
+     "XAUUSD": {
+      "edge": -2.505370513813597,
+      "cost": 2.428,
+      "pass": false
+     }
+    }
+   },
+   "S2": {
+    "value": -0.8740521323175107,
+    "pass": false
+   },
+   "S3": {
+    "value": 0,
+    "pass": false
+   },
+   "S4": {
+    "value": 0.29677741807817587,
+    "pass": false,
+    "p95": 1.017348198239205
+   },
+   "killed": true,
+   "gross_sharpe": 0.29677741807817587,
+   "net_sharpe": -0.8740521323175107
+  },
+  "xgb": {
+   "S1": {
+    "n_pass": 0,
+    "pass": false,
+    "per_instrument": {
+     "EURUSD": {
+      "edge": 0.13007194244604903,
+      "cost": 0.6,
+      "pass": false
+     },
+     "GBPUSD": {
+      "edge": -0.06933155829596527,
+      "cost": 0.687,
+      "pass": false
+     },
+     "USDJPY": {
+      "edge": 0.533461015069802,
+      "cost": 0.9289999999999999,
+      "pass": false
+     },
+     "AUDUSD": {
+      "edge": 0.22522935779816478,
+      "cost": 0.6719999999999999,
+      "pass": false
+     },
+     "USDCAD": {
+      "edge": 0.7504854368932051,
+      "cost": 1.066,
+      "pass": false
+     },
+     "NZDUSD": {
+      "edge": 0.29478327313142494,
+      "cost": 0.6849999999999999,
+      "pass": false
+     },
+     "XAUUSD": {
+      "edge": 1.5553373615307142,
+      "cost": 2.428,
+      "pass": false
+     }
+    }
+   },
+   "S2": {
+    "value": -1.611458199247311,
+    "pass": false
+   },
+   "S3": {
+    "value": 0,
+    "pass": false
+   },
+   "S4": {
+    "value": 0.8527017417368441,
+    "pass": false,
+    "p95": 1.017348198239205
+   },
+   "killed": true,
+   "gross_sharpe": 0.8527017417368441,
+   "net_sharpe": -1.611458199247311
+  }
+ }
+}

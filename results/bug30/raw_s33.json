@@ -1,0 +1,2084 @@
+{
+ "orig": {
+  "HOLDOUT": {
+   "stats": {
+    "C1": {
+     "trades": 319,
+     "win_rate": 0.36363636363636365,
+     "avg_win_pips": 193.05866624521266,
+     "avg_loss_pips": -129.4563245783032,
+     "avg_win_R": 1.5466421776821362,
+     "avg_loss_R": -1.003858894190249,
+     "mean_net_R": -0.0764039589639273,
+     "mean_net_R_2x": -0.14652999276981984,
+     "mean_gross_R": -0.011692511905421237,
+     "swap_pips_per_trade": -6.377503714579568,
+     "cost_pct_of_SL": 1.068245171547396,
+     "mean_SL_pips": 128.72740707568292,
+     "exit_stop": 0.5893416927899686,
+     "exit_target": 0.2601880877742947,
+     "exit_time": 0.15047021943573669,
+     "max_dd_1pct": 0.31326777883273105,
+     "longest_losing_streak": 11,
+     "carry_missing_share": 0.0
+    },
+    "C2": {
+     "trades": 367,
+     "win_rate": 0.3569482288828338,
+     "avg_win_pips": 209.91726916324748,
+     "avg_loss_pips": -129.35653465587117,
+     "avg_win_R": 1.545171131757737,
+     "avg_loss_R": -0.9986343815397689,
+     "mean_net_R": -0.09062750894583625,
+     "mean_net_R_2x": -0.15795564802016868,
+     "mean_gross_R": -0.030439273476953552,
+     "swap_pips_per_trade": -6.196345387622023,
+     "cost_pct_of_SL": 1.0558724911101816,
+     "mean_SL_pips": 133.34521214480338,
+     "exit_stop": 0.5940054495912807,
+     "exit_target": 0.22888283378746593,
+     "exit_time": 0.1771117166212534,
+     "max_dd_1pct": 0.45039060446980883,
+     "longest_losing_streak": 14,
+     "carry_missing_share": 0.0
+    },
+    "C3": {
+     "trades": 764,
+     "win_rate": 0.38481675392670156,
+     "avg_win_pips": 207.3795656307993,
+     "avg_loss_pips": -130.02041998850567,
+     "avg_win_R": 1.5723410352447176,
+     "avg_loss_R": -0.9919273814443613,
+     "mean_net_R": -0.005153933137307466,
+     "mean_net_R_2x": -0.07507779296835405,
+     "mean_gross_R": 0.05907797202587794,
+     "swap_pips_per_trade": -6.75971243792049,
+     "cost_pct_of_SL": 1.0571906306645993,
+     "mean_SL_pips": 134.2553711667913,
+     "exit_stop": 0.5602094240837696,
+     "exit_target": 0.25654450261780104,
+     "exit_time": 0.18324607329842932,
+     "max_dd_1pct": 0.42359211528574225,
+     "longest_losing_streak": 17,
+     "carry_missing_share": 0.0
+    },
+    "C4": {
+     "trades": 22,
+     "win_rate": 0.6363636363636364,
+     "avg_win_pips": 262.61135358585426,
+     "avg_loss_pips": -167.95080577162395,
+     "avg_win_R": 1.5164612172782008,
+     "avg_loss_R": -0.9714229907040368,
+     "mean_net_R": 0.6117760507392055,
+     "mean_net_R_2x": 0.6030046489257445,
+     "mean_gross_R": 0.5420359447155617,
+     "swap_pips_per_trade": 14.024440520797013,
+     "cost_pct_of_SL": 0.8771401813460931,
+     "mean_SL_pips": 180.08425324675318,
+     "exit_stop": 0.36363636363636365,
+     "exit_target": 0.36363636363636365,
+     "exit_time": 0.2727272727272727,
+     "max_dd_1pct": 0.019845353315985692,
+     "longest_losing_streak": 2,
+     "carry_missing_share": 0.0
+    },
+    "C5": {
+     "trades": 238,
+     "win_rate": 0.3403361344537815,
+     "avg_win_pips": 182.3269040172008,
+     "avg_loss_pips": -125.66130768197407,
+     "avg_win_R": 1.4741955961767501,
+     "avg_loss_R": -1.0081087968194635,
+     "mean_net_R": -0.1632909151694916,
+     "mean_net_R_2x": -0.25064172975057436,
+     "mean_gross_R": -0.07859473380668401,
+     "swap_pips_per_trade": -8.385163150502285,
+     "cost_pct_of_SL": 1.0821028796890915,
+     "mean_SL_pips": 127.58922569027605,
+     "exit_stop": 0.6008403361344538,
+     "exit_target": 0.21008403361344538,
+     "exit_time": 0.18907563025210083,
+     "max_dd_1pct": 0.36302980174398813,
+     "longest_losing_streak": 13,
+     "carry_missing_share": 0.0
+    }
+   },
+   "gates": {
+    "C1": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.0764; recentred p = 0.8089",
+      "threshold": "Holm threshold 0.0125 (rank 2)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.0764",
+      "threshold": "> null p95 +0.0804"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first -0.0585 (168 trades), second -0.0963 (151)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.1465",
+      "threshold": "> 0"
+     }
+    },
+    "C2": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.0906; recentred p = 0.8509",
+      "threshold": "Holm threshold 0.0167 (rank 3)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.0906",
+      "threshold": "> null p95 +0.0790"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first +0.0395 (182 trades), second -0.2187 (185)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.1580",
+      "threshold": "> 0"
+     }
+    },
+    "C3": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.0052; recentred p = 0.5198",
+      "threshold": "Holm threshold 0.0100 (rank 1)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.0052",
+      "threshold": "> null p95 +0.0323"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first +0.0695 (389 trades), second -0.0826 (375)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.0751",
+      "threshold": "> 0"
+     }
+    },
+    "C4": {
+     "G1": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 22 trades",
+      "threshold": ">= 100"
+     },
+     "G2": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 22 trades",
+      "threshold": ">= 100"
+     },
+     "G3": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 22 trades",
+      "threshold": ">= 100"
+     },
+     "G4": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 22 trades",
+      "threshold": ">= 100"
+     }
+    },
+    "C5": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.1633; recentred p = 0.9591",
+      "threshold": "Holm threshold 0.0250 (rank 4)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.1633",
+      "threshold": "> null p95 +0.0628"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first -0.1697 (117 trades), second -0.1571 (121)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.2506",
+      "threshold": "> 0"
+     }
+    }
+   },
+   "verdict": {
+    "C1": "KILLED",
+    "C2": "KILLED",
+    "C3": "KILLED",
+    "C4": "KILLED",
+    "C5": "KILLED"
+   },
+   "rejections": {
+    "C1": {
+     "EURUSD|short|position_open": 13,
+     "EURUSD|long|position_open": 13,
+     "GBPUSD|long|position_open": 14,
+     "GBPUSD|short|position_open": 3,
+     "USDJPY|short|position_open": 23,
+     "USDJPY|long|position_open": 12,
+     "USDJPY|short|hold_does_not_fit_window": 1,
+     "AUDUSD|long|position_open": 16,
+     "AUDUSD|short|position_open": 18,
+     "USDCAD|long|position_open": 20,
+     "USDCAD|short|position_open": 15,
+     "USDCAD|long|hold_does_not_fit_window": 2
+    },
+    "C2": {
+     "EURUSD|short|position_open": 87,
+     "EURUSD|long|position_open": 76,
+     "EURUSD|short|hold_does_not_fit_window": 8,
+     "GBPUSD|short|position_open": 82,
+     "GBPUSD|long|position_open": 96,
+     "GBPUSD|short|hold_does_not_fit_window": 8,
+     "USDJPY|long|position_open": 145,
+     "USDJPY|short|position_open": 43,
+     "USDJPY|long|hold_does_not_fit_window": 5,
+     "AUDUSD|short|position_open": 81,
+     "AUDUSD|long|position_open": 112,
+     "AUDUSD|short|hold_does_not_fit_window": 9,
+     "USDCAD|short|position_open": 82,
+     "USDCAD|long|position_open": 84,
+     "USDCAD|long|hold_does_not_fit_window": 6
+    },
+    "C3": {
+     "EURUSD|long|position_open": 106,
+     "EURUSD|short|position_open": 103,
+     "EURUSD|short|hold_does_not_fit_window": 4,
+     "GBPUSD|long|position_open": 118,
+     "GBPUSD|short|position_open": 96,
+     "GBPUSD|short|hold_does_not_fit_window": 4,
+     "USDJPY|long|position_open": 130,
+     "USDJPY|short|position_open": 71,
+     "USDJPY|short|hold_does_not_fit_window": 1,
+     "USDJPY|long|hold_does_not_fit_window": 3,
+     "AUDUSD|long|position_open": 112,
+     "AUDUSD|short|position_open": 91,
+     "AUDUSD|short|hold_does_not_fit_window": 4,
+     "USDCAD|long|position_open": 106,
+     "USDCAD|short|position_open": 98,
+     "USDCAD|long|hold_does_not_fit_window": 4
+    },
+    "C4": {
+     "EURUSD|short|position_open": 4,
+     "EURUSD|short|swap_not_credit": 35,
+     "EURUSD|long|swap_not_credit": 39,
+     "GBPUSD|long|swap_not_credit": 58,
+     "GBPUSD|short|swap_not_credit": 24,
+     "USDJPY|long|swap_not_credit": 30,
+     "USDJPY|short|swap_not_credit": 46,
+     "USDJPY|long|position_open": 3,
+     "USDJPY|short|hold_does_not_fit_window": 1,
+     "AUDUSD|short|swap_not_credit": 57,
+     "AUDUSD|long|swap_not_credit": 51,
+     "USDCAD|short|swap_not_credit": 38,
+     "USDCAD|long|swap_not_credit": 59,
+     "USDCAD|long|hold_does_not_fit_window": 2
+    },
+    "C5": {
+     "EURUSD|long|position_open": 36,
+     "EURUSD|short|position_open": 31,
+     "GBPUSD|long|position_open": 29,
+     "GBPUSD|short|position_open": 39,
+     "USDJPY|long|position_open": 14,
+     "USDJPY|short|position_open": 29,
+     "AUDUSD|long|position_open": 35,
+     "AUDUSD|short|position_open": 51,
+     "USDCAD|short|position_open": 41,
+     "USDCAD|long|position_open": 38
+    }
+   }
+  },
+  "DEV": {
+   "stats": {
+    "C1": {
+     "trades": 437,
+     "win_rate": 0.36613272311212813,
+     "avg_win_pips": 201.54932441166568,
+     "avg_loss_pips": -139.19942454782517,
+     "avg_win_R": 1.4443102080093717,
+     "avg_loss_R": -0.9932576971307485,
+     "mean_net_R": -0.10078432225107066,
+     "mean_net_R_2x": -0.1667678678333465,
+     "mean_gross_R": -0.03964460882619056,
+     "swap_pips_per_trade": -7.205369781355755,
+     "cost_pct_of_SL": 0.9715634478489196,
+     "mean_SL_pips": 142.4251225890814,
+     "exit_stop": 0.5766590389016019,
+     "exit_target": 0.21739130434782608,
+     "exit_time": 0.20594965675057209,
+     "max_dd_1pct": 0.4668282015622933,
+     "longest_losing_streak": 21,
+     "carry_missing_share": 0.0
+    },
+    "C2": {
+     "trades": 509,
+     "win_rate": 0.37328094302554027,
+     "avg_win_pips": 218.32009333648887,
+     "avg_loss_pips": -143.76358469743053,
+     "avg_win_R": 1.5958769306263827,
+     "avg_loss_R": -0.9924518160171214,
+     "mean_net_R": -0.02627802060991959,
+     "mean_net_R_2x": -0.09172506324928079,
+     "mean_gross_R": 0.03600601722838027,
+     "swap_pips_per_trade": -7.208992806015228,
+     "cost_pct_of_SL": 0.962703207332061,
+     "mean_SL_pips": 143.45352932921693,
+     "exit_stop": 0.5736738703339882,
+     "exit_target": 0.2770137524557957,
+     "exit_time": 0.14931237721021612,
+     "max_dd_1pct": 0.2923882661170606,
+     "longest_losing_streak": 11,
+     "carry_missing_share": 0.0
+    },
+    "C3": {
+     "trades": 1074,
+     "win_rate": 0.3612662942271881,
+     "avg_win_pips": 209.67719742625974,
+     "avg_loss_pips": -143.5964716876952,
+     "avg_win_R": 1.5126941511450862,
+     "avg_loss_R": -0.9902335099149872,
+     "mean_net_R": -0.08601010908509105,
+     "mean_net_R_2x": -0.15046541787823772,
+     "mean_gross_R": -0.02480073620991798,
+     "swap_pips_per_trade": -7.235279596513819,
+     "cost_pct_of_SL": 0.9552209002063378,
+     "mean_SL_pips": 145.18137470071824,
+     "exit_stop": 0.5828677839851024,
+     "exit_target": 0.2383612662942272,
+     "exit_time": 0.1787709497206704,
+     "max_dd_1pct": 0.6507253098242674,
+     "longest_losing_streak": 14,
+     "carry_missing_share": 0.0
+    },
+    "C4": {
+     "trades": 44,
+     "win_rate": 0.36363636363636365,
+     "avg_win_pips": 185.25154909630635,
+     "avg_loss_pips": -111.01330163480593,
+     "avg_win_R": 1.4278381329054484,
+     "avg_loss_R": -0.8890647404404305,
+     "mean_net_R": -0.046554604678292776,
+     "mean_net_R_2x": -0.0561170224317902,
+     "mean_gross_R": -0.08510024721529454,
+     "swap_pips_per_trade": 6.366088773910335,
+     "cost_pct_of_SL": 0.9562417753497409,
+     "mean_SL_pips": 125.08173701298706,
+     "exit_stop": 0.5681818181818182,
+     "exit_target": 0.13636363636363635,
+     "exit_time": 0.29545454545454547,
+     "max_dd_1pct": 0.0956545091565264,
+     "longest_losing_streak": 7,
+     "carry_missing_share": 0.0
+    },
+    "C5": {
+     "trades": 314,
+     "win_rate": 0.3535031847133758,
+     "avg_win_pips": 214.11804631740824,
+     "avg_loss_pips": -139.55061787042814,
+     "avg_win_R": 1.5539566239477802,
+     "avg_loss_R": -1.0072091439084074,
+     "mean_net_R": -0.10182888839236669,
+     "mean_net_R_2x": -0.1726162046625238,
+     "mean_gross_R": -0.03399382199357613,
+     "swap_pips_per_trade": -7.3993881079399735,
+     "cost_pct_of_SL": 0.9867695006363959,
+     "mean_SL_pips": 140.50560737033666,
+     "exit_stop": 0.5923566878980892,
+     "exit_target": 0.23885350318471338,
+     "exit_time": 0.16878980891719744,
+     "max_dd_1pct": 0.4818327328325156,
+     "longest_losing_streak": 15,
+     "carry_missing_share": 0.0
+    }
+   },
+   "gates": {
+    "C1": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.1008; recentred p = 0.9230",
+      "threshold": "Holm threshold 0.0167 (rank 3)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.1008",
+      "threshold": "> null p95 +0.0092"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first -0.0345 (201 trades), second -0.1573 (236)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.1668",
+      "threshold": "> 0"
+     }
+    },
+    "C2": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.0263; recentred p = 0.6349",
+      "threshold": "Holm threshold 0.0100 (rank 1)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.0263",
+      "threshold": "> null p95 +0.0006"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first +0.0044 (260 trades), second -0.0583 (249)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.0917",
+      "threshold": "> 0"
+     }
+    },
+    "C3": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.0860; recentred p = 0.9741",
+      "threshold": "Holm threshold 0.0250 (rank 4)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.0860",
+      "threshold": "> null p95 -0.0272"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first -0.0893 (529 trades), second -0.0829 (545)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.1505",
+      "threshold": "> 0"
+     }
+    },
+    "C4": {
+     "G1": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 44 trades",
+      "threshold": ">= 100"
+     },
+     "G2": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 44 trades",
+      "threshold": ">= 100"
+     },
+     "G3": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 44 trades",
+      "threshold": ">= 100"
+     },
+     "G4": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 44 trades",
+      "threshold": ">= 100"
+     }
+    },
+    "C5": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.1018; recentred p = 0.9034",
+      "threshold": "Holm threshold 0.0125 (rank 2)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.1018",
+      "threshold": "> null p95 +0.0251"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first -0.1605 (153 trades), second -0.0461 (161)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.1726",
+      "threshold": "> 0"
+     }
+    }
+   },
+   "verdict": {
+    "C1": "KILLED",
+    "C2": "KILLED",
+    "C3": "KILLED",
+    "C4": "KILLED",
+    "C5": "KILLED"
+   },
+   "rejections": {
+    "C1": {
+     "EURUSD|long|position_open": 20,
+     "EURUSD|short|position_open": 29,
+     "EURUSD|short|hold_does_not_fit_window": 2,
+     "GBPUSD|long|position_open": 22,
+     "GBPUSD|short|position_open": 27,
+     "GBPUSD|long|hold_does_not_fit_window": 1,
+     "USDJPY|short|position_open": 25,
+     "USDJPY|long|position_open": 21,
+     "USDJPY|short|hold_does_not_fit_window": 1,
+     "AUDUSD|long|position_open": 29,
+     "AUDUSD|short|position_open": 20,
+     "USDCAD|short|position_open": 19,
+     "USDCAD|long|position_open": 38,
+     "USDCAD|short|hold_does_not_fit_window": 1
+    },
+    "C2": {
+     "EURUSD|short|position_open": 144,
+     "EURUSD|long|position_open": 106,
+     "EURUSD|long|hold_does_not_fit_window": 2,
+     "GBPUSD|short|position_open": 132,
+     "GBPUSD|long|position_open": 101,
+     "GBPUSD|long|hold_does_not_fit_window": 5,
+     "USDJPY|long|position_open": 134,
+     "USDJPY|short|position_open": 101,
+     "USDJPY|long|hold_does_not_fit_window": 2,
+     "AUDUSD|long|position_open": 114,
+     "AUDUSD|short|position_open": 170,
+     "AUDUSD|long|hold_does_not_fit_window": 5,
+     "USDCAD|short|position_open": 120,
+     "USDCAD|long|position_open": 141
+    },
+    "C3": {
+     "EURUSD|short|position_open": 159,
+     "EURUSD|long|position_open": 136,
+     "EURUSD|short|hold_does_not_fit_window": 1,
+     "EURUSD|long|hold_does_not_fit_window": 3,
+     "GBPUSD|short|position_open": 153,
+     "GBPUSD|long|position_open": 134,
+     "GBPUSD|long|hold_does_not_fit_window": 4,
+     "USDJPY|long|position_open": 146,
+     "USDJPY|short|position_open": 140,
+     "USDJPY|long|hold_does_not_fit_window": 4,
+     "AUDUSD|long|position_open": 120,
+     "AUDUSD|short|position_open": 171,
+     "AUDUSD|short|hold_does_not_fit_window": 1,
+     "AUDUSD|long|hold_does_not_fit_window": 3,
+     "USDCAD|short|position_open": 122,
+     "USDCAD|long|position_open": 169,
+     "USDCAD|short|hold_does_not_fit_window": 4
+    },
+    "C4": {
+     "EURUSD|long|swap_not_credit": 62,
+     "EURUSD|short|swap_not_credit": 44,
+     "EURUSD|short|position_open": 14,
+     "EURUSD|short|hold_does_not_fit_window": 2,
+     "GBPUSD|long|swap_not_credit": 62,
+     "GBPUSD|short|swap_not_credit": 77,
+     "GBPUSD|long|hold_does_not_fit_window": 1,
+     "USDJPY|short|swap_not_credit": 69,
+     "USDJPY|long|swap_not_credit": 54,
+     "USDJPY|long|position_open": 2,
+     "USDJPY|short|hold_does_not_fit_window": 1,
+     "AUDUSD|long|position_open": 20,
+     "AUDUSD|short|swap_not_credit": 68,
+     "AUDUSD|long|swap_not_credit": 23,
+     "USDCAD|short|swap_not_credit": 54,
+     "USDCAD|long|swap_not_credit": 94,
+     "USDCAD|short|hold_does_not_fit_window": 1
+    },
+    "C5": {
+     "EURUSD|short|position_open": 36,
+     "EURUSD|long|position_open": 33,
+     "EURUSD|short|hold_does_not_fit_window": 3,
+     "GBPUSD|short|position_open": 33,
+     "GBPUSD|long|position_open": 60,
+     "USDJPY|long|position_open": 37,
+     "USDJPY|short|position_open": 45,
+     "AUDUSD|long|position_open": 45,
+     "AUDUSD|short|position_open": 47,
+     "AUDUSD|short|hold_does_not_fit_window": 2,
+     "USDCAD|long|position_open": 46,
+     "USDCAD|short|position_open": 50,
+     "USDCAD|long|hold_does_not_fit_window": 5
+    }
+   }
+  },
+  "gold": {
+   "HOLDOUT_budget": {
+    "stats": {
+     "C1": {
+      "trades": 11,
+      "win_rate": 0.5454545454545454,
+      "avg_win_pips": 1467.7275085088056,
+      "avg_loss_pips": -1504.0234014755358,
+      "avg_win_R": 0.8171708827299414,
+      "avg_loss_R": -0.8560622897623625,
+      "mean_net_R": 0.0566103497788941,
+      "mean_net_R_2x": 0.007016967626361534,
+      "mean_gross_R": 0.10620373193142668,
+      "swap_pips_per_trade": -38.61795706849314,
+      "cost_pct_of_SL": 2.9424858108376917,
+      "mean_SL_pips": 1955.6688311688301,
+      "exit_stop": 0.36363636363636365,
+      "exit_target": 0.09090909090909091,
+      "exit_time": 0.5454545454545454,
+      "max_dd_1pct": 0.03170514443025085,
+      "longest_losing_streak": 3,
+      "carry_missing_share": 0.0
+     },
+     "C2": {
+      "trades": 16,
+      "win_rate": 0.375,
+      "avg_win_pips": 2767.9839930870835,
+      "avg_loss_pips": -1630.0538926577287,
+      "avg_win_R": 1.9511451419003822,
+      "avg_loss_R": -1.0454713408134377,
+      "mean_net_R": 0.0782598402042447,
+      "mean_net_R_2x": 0.03151968040848868,
+      "mean_gross_R": 0.12500000000000044,
+      "swap_pips_per_trade": -14.964810503424655,
+      "cost_pct_of_SL": 3.645270440432593,
+      "mean_SL_pips": 1509.062276785714,
+      "exit_stop": 0.625,
+      "exit_target": 0.375,
+      "exit_time": 0.0,
+      "max_dd_1pct": 0.042776544825576024,
+      "longest_losing_streak": 4,
+      "carry_missing_share": 0.0
+     },
+     "C3": {
+      "trades": 25,
+      "win_rate": 0.44,
+      "avg_win_pips": 2063.377552412025,
+      "avg_loss_pips": -1719.9403705499014,
+      "avg_win_R": 1.3416872241736864,
+      "avg_loss_R": -0.9839992287744098,
+      "mean_net_R": 0.03930281052275257,
+      "mean_net_R_2x": -0.01022740339574213,
+      "mean_gross_R": 0.08883302444124729,
+      "swap_pips_per_trade": -28.952913018082196,
+      "cost_pct_of_SL": 3.2440369218304297,
+      "mean_SL_pips": 1792.1931428571427,
+      "exit_stop": 0.52,
+      "exit_target": 0.24,
+      "exit_time": 0.24,
+      "max_dd_1pct": 0.0716374293329598,
+      "longest_losing_streak": 7,
+      "carry_missing_share": 0.0
+     },
+     "C4": {
+      "trades": 0
+     },
+     "C5": {
+      "trades": 2,
+      "win_rate": 0.5,
+      "avg_win_pips": 3420.4392199217214,
+      "avg_loss_pips": -1134.116884759294,
+      "avg_win_R": 1.9416780333872248,
+      "avg_loss_R": -1.0641062915354866,
+      "mean_net_R": 0.43878587092586907,
+      "mean_net_R_2x": 0.3775717418517389,
+      "mean_gross_R": 0.499999999999999,
+      "swap_pips_per_trade": -33.20368956164384,
+      "cost_pct_of_SL": 3.9401357576396094,
+      "mean_SL_pips": 1413.6910714285707,
+      "exit_stop": 0.5,
+      "exit_target": 0.5,
+      "exit_time": 0.0,
+      "max_dd_1pct": 0.010641062915354826,
+      "longest_losing_streak": 1,
+      "carry_missing_share": 0.0
+     }
+    },
+    "rejections": {
+     "C1": {
+      "XAUUSD|long|cost_budget": 69,
+      "XAUUSD|short|cost_budget": 10,
+      "XAUUSD|long|position_open": 6,
+      "XAUUSD|short|position_open": 3,
+      "XAUUSD|short|hold_does_not_fit_window": 1
+     },
+     "C2": {
+      "XAUUSD|long|cost_budget": 196,
+      "XAUUSD|short|cost_budget": 51,
+      "XAUUSD|long|position_open": 13,
+      "XAUUSD|short|position_open": 5,
+      "XAUUSD|short|hold_does_not_fit_window": 4
+     },
+     "C3": {
+      "XAUUSD|long|cost_budget": 202,
+      "XAUUSD|short|cost_budget": 95,
+      "XAUUSD|long|position_open": 22,
+      "XAUUSD|short|position_open": 15,
+      "XAUUSD|short|hold_does_not_fit_window": 4
+     },
+     "C4": {
+      "XAUUSD|long|cost_budget": 69,
+      "XAUUSD|short|cost_budget": 10,
+      "XAUUSD|long|swap_not_credit": 13,
+      "XAUUSD|short|swap_not_credit": 7,
+      "XAUUSD|short|hold_does_not_fit_window": 1
+     },
+     "C5": {
+      "XAUUSD|short|cost_budget": 56,
+      "XAUUSD|long|cost_budget": 20,
+      "XAUUSD|short|position_open": 2,
+      "XAUUSD|long|position_open": 1
+     }
+    }
+   },
+   "DEV_budget": {
+    "stats": {
+     "C1": {
+      "trades": 0
+     },
+     "C2": {
+      "trades": 0
+     },
+     "C3": {
+      "trades": 0
+     },
+     "C4": {
+      "trades": 0
+     },
+     "C5": {
+      "trades": 0
+     }
+    },
+    "rejections": {
+     "C1": {
+      "XAUUSD|long|cost_budget": 78,
+      "XAUUSD|short|cost_budget": 54,
+      "XAUUSD|long|hold_does_not_fit_window": 2
+     },
+     "C2": {
+      "XAUUSD|long|cost_budget": 207,
+      "XAUUSD|short|cost_budget": 159,
+      "XAUUSD|long|hold_does_not_fit_window": 1
+     },
+     "C3": {
+      "XAUUSD|short|cost_budget": 228,
+      "XAUUSD|long|cost_budget": 277,
+      "XAUUSD|short|hold_does_not_fit_window": 3,
+      "XAUUSD|long|hold_does_not_fit_window": 1
+     },
+     "C4": {
+      "XAUUSD|long|cost_budget": 78,
+      "XAUUSD|short|cost_budget": 54,
+      "XAUUSD|long|hold_does_not_fit_window": 2
+     },
+     "C5": {
+      "XAUUSD|short|cost_budget": 71,
+      "XAUUSD|long|cost_budget": 50
+     }
+    }
+   },
+   "HOLDOUT_nobudget": {
+    "stats": {
+     "C1": {
+      "trades": 56,
+      "win_rate": 0.44642857142857145,
+      "avg_win_pips": 870.9679993069275,
+      "avg_loss_pips": -622.0252042837567,
+      "avg_win_R": 1.2826622042243288,
+      "avg_loss_R": -0.9682673521641166,
+      "mean_net_R": 0.03661191408072495,
+      "mean_net_R_2x": -0.10048403416175741,
+      "mean_gross_R": 0.17370786232320717,
+      "swap_pips_per_trade": -20.889077680772996,
+      "cost_pct_of_SL": 10.389677714628235,
+      "mean_SL_pips": 771.0572066326529,
+      "exit_stop": 0.44642857142857145,
+      "exit_target": 0.25,
+      "exit_time": 0.30357142857142855,
+      "max_dd_1pct": 0.09851494354464307,
+      "longest_losing_streak": 5,
+      "carry_missing_share": 0.0
+     },
+     "C2": {
+      "trades": 85,
+      "win_rate": 0.4823529411764706,
+      "avg_win_pips": 1015.0558122870505,
+      "avg_loss_pips": -739.7547361188398,
+      "avg_win_R": 1.6224687653385352,
+      "avg_loss_R": -1.1153892321602417,
+      "mean_net_R": 0.20522462545681555,
+      "mean_net_R_2x": 0.06482625330067197,
+      "mean_gross_R": 0.34562299761295895,
+      "swap_pips_per_trade": -12.462446383561641,
+      "cost_pct_of_SL": 11.63979747205645,
+      "mean_SL_pips": 643.4611764705882,
+      "exit_stop": 0.5058823529411764,
+      "exit_target": 0.4,
+      "exit_time": 0.09411764705882353,
+      "max_dd_1pct": 0.06974935114353709,
+      "longest_losing_streak": 4,
+      "carry_missing_share": 0.0
+     },
+     "C3": {
+      "trades": 148,
+      "win_rate": 0.46621621621621623,
+      "avg_win_pips": 933.0257986459629,
+      "avg_loss_pips": -691.6577776772522,
+      "avg_win_R": 1.4776736605571614,
+      "avg_loss_R": -1.06962686674884,
+      "mean_net_R": 0.1179659466573363,
+      "mean_net_R_2x": -0.023757452558841582,
+      "mean_gross_R": 0.25968934587351405,
+      "swap_pips_per_trade": -15.888786013050721,
+      "cost_pct_of_SL": 11.332867028730082,
+      "mean_SL_pips": 683.1617519305019,
+      "exit_stop": 0.4864864864864865,
+      "exit_target": 0.32432432432432434,
+      "exit_time": 0.1891891891891892,
+      "max_dd_1pct": 0.1477059756367587,
+      "longest_losing_streak": 7,
+      "carry_missing_share": 0.0
+     },
+     "C4": {
+      "trades": 0
+     },
+     "C5": {
+      "trades": 41,
+      "win_rate": 0.3170731707317073,
+      "avg_win_pips": 884.5973963475838,
+      "avg_loss_pips": -435.99169852935427,
+      "avg_win_R": 1.556014494226588,
+      "avg_loss_R": -1.1094217637496653,
+      "mean_net_R": -0.26428343804987764,
+      "mean_net_R_2x": -0.4317807389564046,
+      "mean_gross_R": -0.09678613714335074,
+      "swap_pips_per_trade": -11.843027331440027,
+      "cost_pct_of_SL": 14.194992267830253,
+      "mean_SL_pips": 450.79547038327524,
+      "exit_stop": 0.6341463414634146,
+      "exit_target": 0.21951219512195122,
+      "exit_time": 0.14634146341463414,
+      "max_dd_1pct": 0.1332633353685735,
+      "longest_losing_streak": 11,
+      "carry_missing_share": 0.0
+     }
+    },
+    "rejections": {
+     "C1": {
+      "XAUUSD|long|position_open": 36,
+      "XAUUSD|short|position_open": 7,
+      "XAUUSD|short|hold_does_not_fit_window": 1
+     },
+     "C2": {
+      "XAUUSD|long|position_open": 155,
+      "XAUUSD|short|position_open": 41,
+      "XAUUSD|short|hold_does_not_fit_window": 4
+     },
+     "C3": {
+      "XAUUSD|long|position_open": 140,
+      "XAUUSD|short|position_open": 71,
+      "XAUUSD|short|hold_does_not_fit_window": 4
+     },
+     "C4": {
+      "XAUUSD|long|swap_not_credit": 82,
+      "XAUUSD|short|swap_not_credit": 17,
+      "XAUUSD|short|hold_does_not_fit_window": 1
+     },
+     "C5": {
+      "XAUUSD|short|position_open": 31,
+      "XAUUSD|long|position_open": 9
+     }
+    }
+   },
+   "DEV_nobudget": {
+    "stats": {
+     "C1": {
+      "trades": 77,
+      "win_rate": 0.33766233766233766,
+      "avg_win_pips": 426.92321032372416,
+      "avg_loss_pips": -321.61143750235976,
+      "avg_win_R": 1.4509586745743148,
+      "avg_loss_R": -1.1325621596895543,
+      "mean_net_R": -0.2602044753926635,
+      "mean_net_R_2x": -0.49860821482627027,
+      "mean_gross_R": -0.021800735959056825,
+      "swap_pips_per_trade": -9.193352336594911,
+      "cost_pct_of_SL": 20.391200980896286,
+      "mean_SL_pips": 293.7082096474952,
+      "exit_stop": 0.5714285714285714,
+      "exit_target": 0.2597402597402597,
+      "exit_time": 0.16883116883116883,
+      "max_dd_1pct": 0.2288132386754903,
+      "longest_losing_streak": 8,
+      "carry_missing_share": 0.0
+     },
+     "C2": {
+      "trades": 104,
+      "win_rate": 0.36538461538461536,
+      "avg_win_pips": 410.54290275872876,
+      "avg_loss_pips": -326.47586937540757,
+      "avg_win_R": 1.6428321371813457,
+      "avg_loss_R": -1.1336947552994134,
+      "mean_net_R": -0.11919454458529014,
+      "mean_net_R_2x": -0.3660298640411866,
+      "mean_gross_R": 0.12764077487060618,
+      "swap_pips_per_trade": -8.262885326396205,
+      "cost_pct_of_SL": 21.236900664877854,
+      "mean_SL_pips": 275.86071428571427,
+      "exit_stop": 0.5576923076923077,
+      "exit_target": 0.33653846153846156,
+      "exit_time": 0.10576923076923077,
+      "max_dd_1pct": 0.1939186360290881,
+      "longest_losing_streak": 7,
+      "carry_missing_share": 0.0
+     },
+     "C3": {
+      "trades": 216,
+      "win_rate": 0.32407407407407407,
+      "avg_win_pips": 407.3965037692758,
+      "avg_loss_pips": -327.4620599407151,
+      "avg_win_R": 1.4921903870731736,
+      "avg_loss_R": -1.1606744395009174,
+      "mean_net_R": -0.30094972718523993,
+      "mean_net_R_2x": -0.54315435777579,
+      "mean_gross_R": -0.058745096594690016,
+      "swap_pips_per_trade": -8.46188982305936,
+      "cost_pct_of_SL": 21.032587528999173,
+      "mean_SL_pips": 285.3726686507936,
+      "exit_stop": 0.6111111111111112,
+      "exit_target": 0.25925925925925924,
+      "exit_time": 0.12962962962962962,
+      "max_dd_1pct": 0.5162807553173712,
+      "longest_losing_streak": 14,
+      "carry_missing_share": 0.0
+     },
+     "C4": {
+      "trades": 0
+     },
+     "C5": {
+      "trades": 54,
+      "win_rate": 0.3333333333333333,
+      "avg_win_pips": 331.898593704936,
+      "avg_loss_pips": -289.5844223162642,
+      "avg_win_R": 1.2317158392607244,
+      "avg_loss_R": -1.2267169104040812,
+      "mean_net_R": -0.4072393271824794,
+      "mean_net_R_2x": -0.6692915255727122,
+      "mean_gross_R": -0.1451871287922464,
+      "swap_pips_per_trade": -8.311885229832571,
+      "cost_pct_of_SL": 22.757070380884016,
+      "mean_SL_pips": 249.94444444444446,
+      "exit_stop": 0.6481481481481481,
+      "exit_target": 0.18518518518518517,
+      "exit_time": 0.16666666666666666,
+      "max_dd_1pct": 0.24157369223397562,
+      "longest_losing_streak": 6,
+      "carry_missing_share": 0.0
+     }
+    },
+    "rejections": {
+     "C1": {
+      "XAUUSD|long|position_open": 32,
+      "XAUUSD|short|position_open": 23,
+      "XAUUSD|long|hold_does_not_fit_window": 2
+     },
+     "C2": {
+      "XAUUSD|long|position_open": 150,
+      "XAUUSD|short|position_open": 112,
+      "XAUUSD|long|hold_does_not_fit_window": 1
+     },
+     "C3": {
+      "XAUUSD|long|position_open": 155,
+      "XAUUSD|short|position_open": 134,
+      "XAUUSD|short|hold_does_not_fit_window": 3,
+      "XAUUSD|long|hold_does_not_fit_window": 1
+     },
+     "C4": {
+      "XAUUSD|long|swap_not_credit": 78,
+      "XAUUSD|short|swap_not_credit": 54,
+      "XAUUSD|long|hold_does_not_fit_window": 2
+     },
+     "C5": {
+      "XAUUSD|short|position_open": 39,
+      "XAUUSD|long|position_open": 28
+     }
+    }
+   }
+  }
+ },
+ "fixed": {
+  "HOLDOUT": {
+   "stats": {
+    "C1": {
+     "trades": 319,
+     "win_rate": 0.36363636363636365,
+     "avg_win_pips": 193.66021796935058,
+     "avg_loss_pips": -128.86469896253965,
+     "avg_win_R": 1.551915050194671,
+     "avg_loss_R": -0.9987957795687766,
+     "mean_net_R": -0.07126456874570475,
+     "mean_net_R_2x": -0.1362512123333748,
+     "mean_gross_R": -0.011692511905421237,
+     "swap_pips_per_trade": -6.377503714579568,
+     "cost_pct_of_SL": 0.5543061497251442,
+     "mean_SL_pips": 128.72740707568292,
+     "exit_stop": 0.5893416927899686,
+     "exit_target": 0.2601880877742947,
+     "exit_time": 0.15047021943573669,
+     "max_dd_1pct": 0.30843384356032566,
+     "longest_losing_streak": 11,
+     "carry_missing_share": 0.0
+    },
+    "C2": {
+     "trades": 367,
+     "win_rate": 0.35967302452316074,
+     "avg_win_pips": 208.9196061606617,
+     "avg_loss_pips": -129.30167630471286,
+     "avg_win_R": 1.5383343814365473,
+     "avg_loss_R": -0.9976965591605282,
+     "mean_net_R": -0.08555464047166184,
+     "mean_net_R_2x": -0.14780991107181976,
+     "mean_gross_R": -0.030439273476953552,
+     "swap_pips_per_trade": -6.196345387622023,
+     "cost_pct_of_SL": 0.5485856436927363,
+     "mean_SL_pips": 133.34521214480338,
+     "exit_stop": 0.5940054495912807,
+     "exit_target": 0.22888283378746593,
+     "exit_time": 0.1771117166212534,
+     "max_dd_1pct": 0.44128103785869355,
+     "longest_losing_streak": 14,
+     "carry_missing_share": 0.0
+    },
+    "C3": {
+     "trades": 764,
+     "win_rate": 0.38481675392670156,
+     "avg_win_pips": 207.98234114100336,
+     "avg_loss_pips": -129.4212242438248,
+     "avg_win_R": 1.5773237875624757,
+     "avg_loss_R": -0.986813960451517,
+     "mean_net_R": -9.079563984972538e-05,
+     "mean_net_R_2x": -0.06495151797343857,
+     "mean_gross_R": 0.05907797202587794,
+     "swap_pips_per_trade": -6.75971243792049,
+     "cost_pct_of_SL": 0.5508768809188247,
+     "mean_SL_pips": 134.2553711667913,
+     "exit_stop": 0.5602094240837696,
+     "exit_target": 0.25654450261780104,
+     "exit_time": 0.18324607329842932,
+     "max_dd_1pct": 0.4107859347317232,
+     "longest_losing_streak": 17,
+     "carry_missing_share": 0.0
+    },
+    "C4": {
+     "trades": 22,
+     "win_rate": 0.6363636363636364,
+     "avg_win_pips": 263.3439250144257,
+     "avg_loss_pips": -167.19180577162393,
+     "avg_win_R": 1.5208104880311482,
+     "avg_loss_R": -0.9666567791008698,
+     "mean_net_R": 0.616276936346778,
+     "mean_net_R_2x": 0.6120064201408895,
+     "mean_gross_R": 0.5420359447155617,
+     "swap_pips_per_trade": 14.024440520797013,
+     "cost_pct_of_SL": 0.42705162058884405,
+     "mean_SL_pips": 180.08425324675318,
+     "exit_stop": 0.36363636363636365,
+     "exit_target": 0.36363636363636365,
+     "exit_time": 0.2727272727272727,
+     "max_dd_1pct": 0.01978792782468175,
+     "longest_losing_streak": 2,
+     "carry_missing_share": 0.0
+    },
+    "C5": {
+     "trades": 238,
+     "win_rate": 0.3403361344537815,
+     "avg_win_pips": 182.9029040172008,
+     "avg_loss_pips": -125.06631405140084,
+     "avg_win_R": 1.4791467373636211,
+     "avg_loss_R": -1.0027898156523058,
+     "mean_net_R": -0.15809712323932235,
+     "mean_net_R_2x": -0.24025414589023578,
+     "mean_gross_R": -0.07859473380668401,
+     "swap_pips_per_trade": -8.385163150502285,
+     "cost_pct_of_SL": 0.5627236866721635,
+     "mean_SL_pips": 127.58922569027605,
+     "exit_stop": 0.6008403361344538,
+     "exit_target": 0.21008403361344538,
+     "exit_time": 0.18907563025210083,
+     "max_dd_1pct": 0.3555457315673104,
+     "longest_losing_streak": 13,
+     "carry_missing_share": 0.0
+    }
+   },
+   "gates": {
+    "C1": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.0713; recentred p = 0.7926",
+      "threshold": "Holm threshold 0.0125 (rank 2)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.0713",
+      "threshold": "> null p95 +0.0856"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first -0.0536 (168 trades), second -0.0909 (151)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.1363",
+      "threshold": "> 0"
+     }
+    },
+    "C2": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.0856; recentred p = 0.8372",
+      "threshold": "Holm threshold 0.0167 (rank 3)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.0856",
+      "threshold": "> null p95 +0.0843"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first +0.0444 (182 trades), second -0.2134 (185)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.1478",
+      "threshold": "> 0"
+     }
+    },
+    "C3": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.0001; recentred p = 0.4870",
+      "threshold": "Holm threshold 0.0100 (rank 1)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.0001",
+      "threshold": "> null p95 +0.0374"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first +0.0743 (389 trades), second -0.0773 (375)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.0650",
+      "threshold": "> 0"
+     }
+    },
+    "C4": {
+     "G1": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 22 trades",
+      "threshold": ">= 100"
+     },
+     "G2": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 22 trades",
+      "threshold": ">= 100"
+     },
+     "G3": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 22 trades",
+      "threshold": ">= 100"
+     },
+     "G4": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 22 trades",
+      "threshold": ">= 100"
+     }
+    },
+    "C5": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.1581; recentred p = 0.9534",
+      "threshold": "Holm threshold 0.0250 (rank 4)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.1581",
+      "threshold": "> null p95 +0.0680"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first -0.1646 (117 trades), second -0.1518 (121)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.2403",
+      "threshold": "> 0"
+     }
+    }
+   },
+   "verdict": {
+    "C1": "KILLED",
+    "C2": "KILLED",
+    "C3": "KILLED",
+    "C4": "KILLED",
+    "C5": "KILLED"
+   },
+   "rejections": {
+    "C1": {
+     "EURUSD|short|position_open": 13,
+     "EURUSD|long|position_open": 13,
+     "GBPUSD|long|position_open": 14,
+     "GBPUSD|short|position_open": 3,
+     "USDJPY|short|position_open": 23,
+     "USDJPY|long|position_open": 12,
+     "USDJPY|short|hold_does_not_fit_window": 1,
+     "AUDUSD|long|position_open": 16,
+     "AUDUSD|short|position_open": 18,
+     "USDCAD|long|position_open": 20,
+     "USDCAD|short|position_open": 15,
+     "USDCAD|long|hold_does_not_fit_window": 2
+    },
+    "C2": {
+     "EURUSD|short|position_open": 87,
+     "EURUSD|long|position_open": 76,
+     "EURUSD|short|hold_does_not_fit_window": 8,
+     "GBPUSD|short|position_open": 82,
+     "GBPUSD|long|position_open": 96,
+     "GBPUSD|short|hold_does_not_fit_window": 8,
+     "USDJPY|long|position_open": 145,
+     "USDJPY|short|position_open": 43,
+     "USDJPY|long|hold_does_not_fit_window": 5,
+     "AUDUSD|short|position_open": 81,
+     "AUDUSD|long|position_open": 112,
+     "AUDUSD|short|hold_does_not_fit_window": 9,
+     "USDCAD|short|position_open": 82,
+     "USDCAD|long|position_open": 84,
+     "USDCAD|long|hold_does_not_fit_window": 6
+    },
+    "C3": {
+     "EURUSD|long|position_open": 106,
+     "EURUSD|short|position_open": 103,
+     "EURUSD|short|hold_does_not_fit_window": 4,
+     "GBPUSD|long|position_open": 118,
+     "GBPUSD|short|position_open": 96,
+     "GBPUSD|short|hold_does_not_fit_window": 4,
+     "USDJPY|long|position_open": 130,
+     "USDJPY|short|position_open": 71,
+     "USDJPY|short|hold_does_not_fit_window": 1,
+     "USDJPY|long|hold_does_not_fit_window": 3,
+     "AUDUSD|long|position_open": 112,
+     "AUDUSD|short|position_open": 91,
+     "AUDUSD|short|hold_does_not_fit_window": 4,
+     "USDCAD|long|position_open": 106,
+     "USDCAD|short|position_open": 98,
+     "USDCAD|long|hold_does_not_fit_window": 4
+    },
+    "C4": {
+     "EURUSD|short|position_open": 4,
+     "EURUSD|short|swap_not_credit": 35,
+     "EURUSD|long|swap_not_credit": 39,
+     "GBPUSD|long|swap_not_credit": 58,
+     "GBPUSD|short|swap_not_credit": 24,
+     "USDJPY|long|swap_not_credit": 30,
+     "USDJPY|short|swap_not_credit": 46,
+     "USDJPY|long|position_open": 3,
+     "USDJPY|short|hold_does_not_fit_window": 1,
+     "AUDUSD|short|swap_not_credit": 57,
+     "AUDUSD|long|swap_not_credit": 51,
+     "USDCAD|short|swap_not_credit": 38,
+     "USDCAD|long|swap_not_credit": 59,
+     "USDCAD|long|hold_does_not_fit_window": 2
+    },
+    "C5": {
+     "EURUSD|long|position_open": 36,
+     "EURUSD|short|position_open": 31,
+     "GBPUSD|long|position_open": 29,
+     "GBPUSD|short|position_open": 39,
+     "USDJPY|long|position_open": 14,
+     "USDJPY|short|position_open": 29,
+     "AUDUSD|long|position_open": 35,
+     "AUDUSD|short|position_open": 51,
+     "USDCAD|short|position_open": 41,
+     "USDCAD|long|position_open": 38
+    }
+   }
+  },
+  "DEV": {
+   "stats": {
+    "C1": {
+     "trades": 437,
+     "win_rate": 0.36613272311212813,
+     "avg_win_pips": 202.14426191166567,
+     "avg_loss_pips": -138.60183610017177,
+     "avg_win_R": 1.449018205267229,
+     "avg_loss_R": -0.9883284439668271,
+     "mean_net_R": -0.0959360781145412,
+     "mean_net_R_2x": -0.1570713795602876,
+     "mean_gross_R": -0.03964460882619056,
+     "swap_pips_per_trade": -7.205369781355755,
+     "cost_pct_of_SL": 0.4867390341959748,
+     "mean_SL_pips": 142.4251225890814,
+     "exit_stop": 0.5766590389016019,
+     "exit_target": 0.21739130434782608,
+     "exit_time": 0.20594965675057209,
+     "max_dd_1pct": 0.45606740720975003,
+     "longest_losing_streak": 21,
+     "carry_missing_share": 0.0
+    },
+    "C2": {
+     "trades": 509,
+     "win_rate": 0.37328094302554027,
+     "avg_win_pips": 218.9197038628046,
+     "avg_loss_pips": -143.16626808301046,
+     "avg_win_R": 1.600745667809529,
+     "avg_loss_R": -0.9876576543615261,
+     "mean_net_R": -0.02145602133107327,
+     "mean_net_R_2x": -0.08208106469158817,
+     "mean_gross_R": 0.03600601722838027,
+     "swap_pips_per_trade": -7.208992806015228,
+     "cost_pct_of_SL": 0.48050327944743015,
+     "mean_SL_pips": 143.45352932921693,
+     "exit_stop": 0.5736738703339882,
+     "exit_target": 0.2770137524557957,
+     "exit_time": 0.14931237721021612,
+     "max_dd_1pct": 0.28506260417923124,
+     "longest_losing_streak": 11,
+     "carry_missing_share": 0.0
+    },
+    "C3": {
+     "trades": 1074,
+     "win_rate": 0.3612662942271881,
+     "avg_win_pips": 210.2734912406928,
+     "avg_loss_pips": -142.99592066728704,
+     "avg_win_R": 1.5175283586297756,
+     "avg_loss_R": -0.985483087254757,
+     "mean_net_R": -0.08122941779181594,
+     "mean_net_R_2x": -0.14090403529168755,
+     "mean_gross_R": -0.02480073620991798,
+     "swap_pips_per_trade": -7.235279596513819,
+     "cost_pct_of_SL": 0.4771517708788294,
+     "mean_SL_pips": 145.18137470071824,
+     "exit_stop": 0.5828677839851024,
+     "exit_target": 0.2383612662942272,
+     "exit_time": 0.1787709497206704,
+     "max_dd_1pct": 0.6324519623661179,
+     "longest_losing_streak": 14,
+     "carry_missing_share": 0.0
+    },
+    "C4": {
+     "trades": 44,
+     "win_rate": 0.36363636363636365,
+     "avg_win_pips": 185.78854909630638,
+     "avg_loss_pips": -110.49215877766308,
+     "avg_win_R": 1.43262532623157,
+     "avg_loss_R": -0.8843716242686727,
+     "mean_net_R": -0.04182727863222097,
+     "mean_net_R_2x": -0.046662370339646486,
+     "mean_gross_R": -0.08510024721529454,
+     "swap_pips_per_trade": 6.366088773910335,
+     "cost_pct_of_SL": 0.4835091707425562,
+     "mean_SL_pips": 125.08173701298706,
+     "exit_stop": 0.5681818181818182,
+     "exit_target": 0.13636363636363635,
+     "exit_time": 0.29545454545454547,
+     "max_dd_1pct": 0.09491862531830131,
+     "longest_losing_streak": 7,
+     "carry_missing_share": 0.0
+    },
+    "C5": {
+     "trades": 314,
+     "win_rate": 0.3535031847133758,
+     "avg_win_pips": 214.71516343452544,
+     "avg_loss_pips": -138.95839126944293,
+     "avg_win_R": 1.559008089113234,
+     "avg_loss_R": -1.0023111285684974,
+     "mean_net_R": -0.09687662805043316,
+     "mean_net_R_2x": -0.16271168397865685,
+     "mean_gross_R": -0.03399382199357613,
+     "swap_pips_per_trade": -7.3993881079399735,
+     "cost_pct_of_SL": 0.4915434664430478,
+     "mean_SL_pips": 140.50560737033666,
+     "exit_stop": 0.5923566878980892,
+     "exit_target": 0.23885350318471338,
+     "exit_time": 0.16878980891719744,
+     "max_dd_1pct": 0.4756626678476391,
+     "longest_losing_streak": 15,
+     "carry_missing_share": 0.0
+    }
+   },
+   "gates": {
+    "C1": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.0959; recentred p = 0.9119",
+      "threshold": "Holm threshold 0.0167 (rank 3)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.0959",
+      "threshold": "> null p95 +0.0141"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first -0.0295 (201 trades), second -0.1525 (236)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.1571",
+      "threshold": "> 0"
+     }
+    },
+    "C2": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.0215; recentred p = 0.6090",
+      "threshold": "Holm threshold 0.0100 (rank 1)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.0215",
+      "threshold": "> null p95 +0.0053"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first +0.0093 (260 trades), second -0.0536 (249)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.0821",
+      "threshold": "> 0"
+     }
+    },
+    "C3": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.0812; recentred p = 0.9670",
+      "threshold": "Holm threshold 0.0250 (rank 4)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.0812",
+      "threshold": "> null p95 -0.0224"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first -0.0845 (529 trades), second -0.0781 (545)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.1409",
+      "threshold": "> 0"
+     }
+    },
+    "C4": {
+     "G1": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 44 trades",
+      "threshold": ">= 100"
+     },
+     "G2": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 44 trades",
+      "threshold": ">= 100"
+     },
+     "G3": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 44 trades",
+      "threshold": ">= 100"
+     },
+     "G4": {
+      "pass": false,
+      "value": "NOT EVALUABLE: 44 trades",
+      "threshold": ">= 100"
+     }
+    },
+    "C5": {
+     "G1": {
+      "pass": false,
+      "value": "mean net R -0.0969; recentred p = 0.8919",
+      "threshold": "Holm threshold 0.0125 (rank 2)"
+     },
+     "G2": {
+      "pass": false,
+      "value": "mean net R -0.0969",
+      "threshold": "> null p95 +0.0301"
+     },
+     "G3": {
+      "pass": false,
+      "value": "first -0.1554 (153 trades), second -0.0412 (161)",
+      "threshold": "both > 0"
+     },
+     "G4": {
+      "pass": false,
+      "value": "mean net R at 2x cost -0.1627",
+      "threshold": "> 0"
+     }
+    }
+   },
+   "verdict": {
+    "C1": "KILLED",
+    "C2": "KILLED",
+    "C3": "KILLED",
+    "C4": "KILLED",
+    "C5": "KILLED"
+   },
+   "rejections": {
+    "C1": {
+     "EURUSD|long|position_open": 20,
+     "EURUSD|short|position_open": 29,
+     "EURUSD|short|hold_does_not_fit_window": 2,
+     "GBPUSD|long|position_open": 22,
+     "GBPUSD|short|position_open": 27,
+     "GBPUSD|long|hold_does_not_fit_window": 1,
+     "USDJPY|short|position_open": 25,
+     "USDJPY|long|position_open": 21,
+     "USDJPY|short|hold_does_not_fit_window": 1,
+     "AUDUSD|long|position_open": 29,
+     "AUDUSD|short|position_open": 20,
+     "USDCAD|short|position_open": 19,
+     "USDCAD|long|position_open": 38,
+     "USDCAD|short|hold_does_not_fit_window": 1
+    },
+    "C2": {
+     "EURUSD|short|position_open": 144,
+     "EURUSD|long|position_open": 106,
+     "EURUSD|long|hold_does_not_fit_window": 2,
+     "GBPUSD|short|position_open": 132,
+     "GBPUSD|long|position_open": 101,
+     "GBPUSD|long|hold_does_not_fit_window": 5,
+     "USDJPY|long|position_open": 134,
+     "USDJPY|short|position_open": 101,
+     "USDJPY|long|hold_does_not_fit_window": 2,
+     "AUDUSD|long|position_open": 114,
+     "AUDUSD|short|position_open": 170,
+     "AUDUSD|long|hold_does_not_fit_window": 5,
+     "USDCAD|short|position_open": 120,
+     "USDCAD|long|position_open": 141
+    },
+    "C3": {
+     "EURUSD|short|position_open": 159,
+     "EURUSD|long|position_open": 136,
+     "EURUSD|short|hold_does_not_fit_window": 1,
+     "EURUSD|long|hold_does_not_fit_window": 3,
+     "GBPUSD|short|position_open": 153,
+     "GBPUSD|long|position_open": 134,
+     "GBPUSD|long|hold_does_not_fit_window": 4,
+     "USDJPY|long|position_open": 146,
+     "USDJPY|short|position_open": 140,
+     "USDJPY|long|hold_does_not_fit_window": 4,
+     "AUDUSD|long|position_open": 120,
+     "AUDUSD|short|position_open": 171,
+     "AUDUSD|short|hold_does_not_fit_window": 1,
+     "AUDUSD|long|hold_does_not_fit_window": 3,
+     "USDCAD|short|position_open": 122,
+     "USDCAD|long|position_open": 169,
+     "USDCAD|short|hold_does_not_fit_window": 4
+    },
+    "C4": {
+     "EURUSD|long|swap_not_credit": 62,
+     "EURUSD|short|swap_not_credit": 44,
+     "EURUSD|short|position_open": 14,
+     "EURUSD|short|hold_does_not_fit_window": 2,
+     "GBPUSD|long|swap_not_credit": 62,
+     "GBPUSD|short|swap_not_credit": 77,
+     "GBPUSD|long|hold_does_not_fit_window": 1,
+     "USDJPY|short|swap_not_credit": 69,
+     "USDJPY|long|swap_not_credit": 54,
+     "USDJPY|long|position_open": 2,
+     "USDJPY|short|hold_does_not_fit_window": 1,
+     "AUDUSD|long|position_open": 20,
+     "AUDUSD|short|swap_not_credit": 68,
+     "AUDUSD|long|swap_not_credit": 23,
+     "USDCAD|short|swap_not_credit": 54,
+     "USDCAD|long|swap_not_credit": 94,
+     "USDCAD|short|hold_does_not_fit_window": 1
+    },
+    "C5": {
+     "EURUSD|short|position_open": 36,
+     "EURUSD|long|position_open": 33,
+     "EURUSD|short|hold_does_not_fit_window": 3,
+     "GBPUSD|short|position_open": 33,
+     "GBPUSD|long|position_open": 60,
+     "USDJPY|long|position_open": 37,
+     "USDJPY|short|position_open": 45,
+     "AUDUSD|long|position_open": 45,
+     "AUDUSD|short|position_open": 47,
+     "AUDUSD|short|hold_does_not_fit_window": 2,
+     "USDCAD|long|position_open": 46,
+     "USDCAD|short|position_open": 50,
+     "USDCAD|long|hold_does_not_fit_window": 5
+    }
+   }
+  },
+  "gold": {
+   "HOLDOUT_budget": {
+    "stats": {
+     "C1": {
+      "trades": 56,
+      "win_rate": 0.44642857142857145,
+      "avg_win_pips": 920.9679993069275,
+      "avg_loss_pips": -572.0252042837568,
+      "avg_win_R": 1.3778197753168504,
+      "avg_loss_R": -0.8656726508099085,
+      "mean_net_R": 0.1358864679966804,
+      "mean_net_R_2x": 0.09806507367015346,
+      "mean_gross_R": 0.17370786232320717,
+      "swap_pips_per_trade": -20.889077680772996,
+      "cost_pct_of_SL": 0.4622223230326887,
+      "mean_SL_pips": 771.0572066326529,
+      "exit_stop": 0.44642857142857145,
+      "exit_target": 0.25,
+      "exit_time": 0.30357142857142855,
+      "max_dd_1pct": 0.06397124133721532,
+      "longest_losing_streak": 5,
+      "carry_missing_share": 0.0
+     },
+     "C2": {
+      "trades": 85,
+      "win_rate": 0.4823529411764706,
+      "avg_win_pips": 1065.0558122870505,
+      "avg_loss_pips": -689.7547361188398,
+      "avg_win_R": 1.7358900809405082,
+      "avg_loss_R": -1.0062212489812474,
+      "mean_net_R": 0.3164442160398347,
+      "mean_net_R_2x": 0.2872654344667102,
+      "mean_gross_R": 0.34562299761295895,
+      "swap_pips_per_trade": -12.462446383561641,
+      "cost_pct_of_SL": 0.5178384137545372,
+      "mean_SL_pips": 643.4611764705882,
+      "exit_stop": 0.5058823529411764,
+      "exit_target": 0.4,
+      "exit_time": 0.09411764705882353,
+      "max_dd_1pct": 0.04744571751496074,
+      "longest_losing_streak": 4,
+      "carry_missing_share": 0.0
+     },
+     "C3": {
+      "trades": 148,
+      "win_rate": 0.47297297297297297,
+      "avg_win_pips": 969.3554946336037,
+      "avg_loss_pips": -650.2188327472276,
+      "avg_win_R": 1.5618724256831056,
+      "avg_loss_R": -0.972380231759231,
+      "mean_net_R": 0.22625278189592826,
+      "mean_net_R_2x": 0.19281621791834241,
+      "mean_gross_R": 0.25968934587351405,
+      "swap_pips_per_trade": -15.888786013050721,
+      "cost_pct_of_SL": 0.5041835048708843,
+      "mean_SL_pips": 683.1617519305019,
+      "exit_stop": 0.4864864864864865,
+      "exit_target": 0.32432432432432434,
+      "exit_time": 0.1891891891891892,
+      "max_dd_1pct": 0.07929159349848935,
+      "longest_losing_streak": 7,
+      "carry_missing_share": 0.0
+     },
+     "C4": {
+      "trades": 0
+     },
+     "C5": {
+      "trades": 41,
+      "win_rate": 0.3170731707317073,
+      "avg_win_pips": 934.5973963475838,
+      "avg_loss_pips": -385.9916985293542,
+      "avg_win_R": 1.6688478267944795,
+      "avg_loss_R": -0.9632006151809147,
+      "mean_net_R": -0.1286486701643264,
+      "mean_net_R_2x": -0.16051120318530213,
+      "mean_gross_R": -0.09678613714335074,
+      "swap_pips_per_trade": -11.843027331440027,
+      "cost_pct_of_SL": 0.6315154792751267,
+      "mean_SL_pips": 450.79547038327524,
+      "exit_stop": 0.6341463414634146,
+      "exit_target": 0.21951219512195122,
+      "exit_time": 0.14634146341463414,
+      "max_dd_1pct": 0.11389863796085797,
+      "longest_losing_streak": 11,
+      "carry_missing_share": 0.0
+     }
+    },
+    "rejections": {
+     "C1": {
+      "XAUUSD|long|position_open": 36,
+      "XAUUSD|short|position_open": 7,
+      "XAUUSD|short|hold_does_not_fit_window": 1
+     },
+     "C2": {
+      "XAUUSD|long|position_open": 155,
+      "XAUUSD|short|position_open": 41,
+      "XAUUSD|short|hold_does_not_fit_window": 4
+     },
+     "C3": {
+      "XAUUSD|long|position_open": 140,
+      "XAUUSD|short|position_open": 71,
+      "XAUUSD|short|hold_does_not_fit_window": 4
+     },
+     "C4": {
+      "XAUUSD|long|swap_not_credit": 82,
+      "XAUUSD|short|swap_not_credit": 17,
+      "XAUUSD|short|hold_does_not_fit_window": 1
+     },
+     "C5": {
+      "XAUUSD|short|position_open": 31,
+      "XAUUSD|long|position_open": 9
+     }
+    }
+   },
+   "DEV_budget": {
+    "stats": {
+     "C1": {
+      "trades": 77,
+      "win_rate": 0.35064935064935066,
+      "avg_win_pips": 460.6520903797202,
+      "avg_loss_pips": -277.79572568911937,
+      "avg_win_R": 1.5868859360329148,
+      "avg_loss_R": -0.9575793158454189,
+      "mean_net_R": -0.06536422752444489,
+      "mean_net_R_2x": -0.10892771908983295,
+      "mean_gross_R": -0.021800735959056825,
+      "swap_pips_per_trade": -9.193352336594911,
+      "cost_pct_of_SL": 0.9071761940744258,
+      "mean_SL_pips": 293.7082096474952,
+      "exit_stop": 0.5714285714285714,
+      "exit_target": 0.2597402597402597,
+      "exit_time": 0.16883116883116883,
+      "max_dd_1pct": 0.12391999181467928,
+      "longest_losing_streak": 8,
+      "carry_missing_share": 0.0
+     },
+     "C2": {
+      "trades": 104,
+      "win_rate": 0.375,
+      "avg_win_pips": 449.56855773962553,
+      "avg_loss_pips": -281.2300127044708,
+      "avg_win_R": 1.8192526226026406,
+      "avg_loss_R": -0.957589237423995,
+      "mean_net_R": 0.08372646008599344,
+      "mean_net_R_2x": 0.03981214530138066,
+      "mean_gross_R": 0.12764077487060618,
+      "swap_pips_per_trade": -8.262885326396205,
+      "cost_pct_of_SL": 0.9448001977494966,
+      "mean_SL_pips": 275.86071428571427,
+      "exit_stop": 0.5576923076923077,
+      "exit_target": 0.33653846153846156,
+      "exit_time": 0.10576923076923077,
+      "max_dd_1pct": 0.09289085832453758,
+      "longest_losing_streak": 7,
+      "carry_missing_share": 0.0
+     },
+     "C3": {
+      "trades": 216,
+      "win_rate": 0.33796296296296297,
+      "avg_win_pips": 439.6457174255958,
+      "avg_loss_pips": -283.8170829340111,
+      "avg_win_R": 1.6354661939618336,
+      "avg_loss_R": -0.9859085247801745,
+      "mean_net_R": -0.09998095779792177,
+      "mean_net_R_2x": -0.14121681900115352,
+      "mean_gross_R": -0.058745096594690016,
+      "swap_pips_per_trade": -8.46188982305936,
+      "cost_pct_of_SL": 0.9357105902673536,
+      "mean_SL_pips": 285.3726686507936,
+      "exit_stop": 0.6111111111111112,
+      "exit_target": 0.25925925925925924,
+      "exit_time": 0.12962962962962962,
+      "max_dd_1pct": 0.34654248207844707,
+      "longest_losing_streak": 14,
+      "carry_missing_share": 0.0
+     },
+     "C4": {
+      "trades": 0
+     },
+     "C5": {
+      "trades": 54,
+      "win_rate": 0.35185185185185186,
+      "avg_win_pips": 363.7569177795861,
+      "avg_loss_pips": -247.4927415573943,
+      "avg_win_R": 1.3660961336164252,
+      "avg_loss_R": -1.0344184181783669,
+      "mean_net_R": -0.18979292773205123,
+      "mean_net_R_2x": -0.2343987266718559,
+      "mean_gross_R": -0.1451871287922464,
+      "swap_pips_per_trade": -8.311885229832571,
+      "cost_pct_of_SL": 1.0124304358411935,
+      "mean_SL_pips": 249.94444444444446,
+      "exit_stop": 0.6481481481481481,
+      "exit_target": 0.18518518518518517,
+      "exit_time": 0.16666666666666666,
+      "max_dd_1pct": 0.15381993430294139,
+      "longest_losing_streak": 6,
+      "carry_missing_share": 0.0
+     }
+    },
+    "rejections": {
+     "C1": {
+      "XAUUSD|long|position_open": 32,
+      "XAUUSD|short|position_open": 23,
+      "XAUUSD|long|hold_does_not_fit_window": 2
+     },
+     "C2": {
+      "XAUUSD|long|position_open": 150,
+      "XAUUSD|short|position_open": 112,
+      "XAUUSD|long|hold_does_not_fit_window": 1
+     },
+     "C3": {
+      "XAUUSD|long|position_open": 155,
+      "XAUUSD|short|position_open": 134,
+      "XAUUSD|short|hold_does_not_fit_window": 3,
+      "XAUUSD|long|hold_does_not_fit_window": 1
+     },
+     "C4": {
+      "XAUUSD|long|swap_not_credit": 78,
+      "XAUUSD|short|swap_not_credit": 54,
+      "XAUUSD|long|hold_does_not_fit_window": 2
+     },
+     "C5": {
+      "XAUUSD|short|position_open": 39,
+      "XAUUSD|long|position_open": 28
+     }
+    }
+   },
+   "HOLDOUT_nobudget": {
+    "stats": {
+     "C1": {
+      "trades": 56,
+      "win_rate": 0.44642857142857145,
+      "avg_win_pips": 920.9679993069275,
+      "avg_loss_pips": -572.0252042837568,
+      "avg_win_R": 1.3778197753168504,
+      "avg_loss_R": -0.8656726508099085,
+      "mean_net_R": 0.1358864679966804,
+      "mean_net_R_2x": 0.09806507367015346,
+      "mean_gross_R": 0.17370786232320717,
+      "swap_pips_per_trade": -20.889077680772996,
+      "cost_pct_of_SL": 0.4622223230326887,
+      "mean_SL_pips": 771.0572066326529,
+      "exit_stop": 0.44642857142857145,
+      "exit_target": 0.25,
+      "exit_time": 0.30357142857142855,
+      "max_dd_1pct": 0.06397124133721532,
+      "longest_losing_streak": 5,
+      "carry_missing_share": 0.0
+     },
+     "C2": {
+      "trades": 85,
+      "win_rate": 0.4823529411764706,
+      "avg_win_pips": 1065.0558122870505,
+      "avg_loss_pips": -689.7547361188398,
+      "avg_win_R": 1.7358900809405082,
+      "avg_loss_R": -1.0062212489812474,
+      "mean_net_R": 0.3164442160398347,
+      "mean_net_R_2x": 0.2872654344667102,
+      "mean_gross_R": 0.34562299761295895,
+      "swap_pips_per_trade": -12.462446383561641,
+      "cost_pct_of_SL": 0.5178384137545372,
+      "mean_SL_pips": 643.4611764705882,
+      "exit_stop": 0.5058823529411764,
+      "exit_target": 0.4,
+      "exit_time": 0.09411764705882353,
+      "max_dd_1pct": 0.04744571751496074,
+      "longest_losing_streak": 4,
+      "carry_missing_share": 0.0
+     },
+     "C3": {
+      "trades": 148,
+      "win_rate": 0.47297297297297297,
+      "avg_win_pips": 969.3554946336037,
+      "avg_loss_pips": -650.2188327472276,
+      "avg_win_R": 1.5618724256831056,
+      "avg_loss_R": -0.972380231759231,
+      "mean_net_R": 0.22625278189592826,
+      "mean_net_R_2x": 0.19281621791834241,
+      "mean_gross_R": 0.25968934587351405,
+      "swap_pips_per_trade": -15.888786013050721,
+      "cost_pct_of_SL": 0.5041835048708843,
+      "mean_SL_pips": 683.1617519305019,
+      "exit_stop": 0.4864864864864865,
+      "exit_target": 0.32432432432432434,
+      "exit_time": 0.1891891891891892,
+      "max_dd_1pct": 0.07929159349848935,
+      "longest_losing_streak": 7,
+      "carry_missing_share": 0.0
+     },
+     "C4": {
+      "trades": 0
+     },
+     "C5": {
+      "trades": 41,
+      "win_rate": 0.3170731707317073,
+      "avg_win_pips": 934.5973963475838,
+      "avg_loss_pips": -385.9916985293542,
+      "avg_win_R": 1.6688478267944795,
+      "avg_loss_R": -0.9632006151809147,
+      "mean_net_R": -0.1286486701643264,
+      "mean_net_R_2x": -0.16051120318530213,
+      "mean_gross_R": -0.09678613714335074,
+      "swap_pips_per_trade": -11.843027331440027,
+      "cost_pct_of_SL": 0.6315154792751267,
+      "mean_SL_pips": 450.79547038327524,
+      "exit_stop": 0.6341463414634146,
+      "exit_target": 0.21951219512195122,
+      "exit_time": 0.14634146341463414,
+      "max_dd_1pct": 0.11389863796085797,
+      "longest_losing_streak": 11,
+      "carry_missing_share": 0.0
+     }
+    },
+    "rejections": {
+     "C1": {
+      "XAUUSD|long|position_open": 36,
+      "XAUUSD|short|position_open": 7,
+      "XAUUSD|short|hold_does_not_fit_window": 1
+     },
+     "C2": {
+      "XAUUSD|long|position_open": 155,
+      "XAUUSD|short|position_open": 41,
+      "XAUUSD|short|hold_does_not_fit_window": 4
+     },
+     "C3": {
+      "XAUUSD|long|position_open": 140,
+      "XAUUSD|short|position_open": 71,
+      "XAUUSD|short|hold_does_not_fit_window": 4
+     },
+     "C4": {
+      "XAUUSD|long|swap_not_credit": 82,
+      "XAUUSD|short|swap_not_credit": 17,
+      "XAUUSD|short|hold_does_not_fit_window": 1
+     },
+     "C5": {
+      "XAUUSD|short|position_open": 31,
+      "XAUUSD|long|position_open": 9
+     }
+    }
+   },
+   "DEV_nobudget": {
+    "stats": {
+     "C1": {
+      "trades": 77,
+      "win_rate": 0.35064935064935066,
+      "avg_win_pips": 460.6520903797202,
+      "avg_loss_pips": -277.79572568911937,
+      "avg_win_R": 1.5868859360329148,
+      "avg_loss_R": -0.9575793158454189,
+      "mean_net_R": -0.06536422752444489,
+      "mean_net_R_2x": -0.10892771908983295,
+      "mean_gross_R": -0.021800735959056825,
+      "swap_pips_per_trade": -9.193352336594911,
+      "cost_pct_of_SL": 0.9071761940744258,
+      "mean_SL_pips": 293.7082096474952,
+      "exit_stop": 0.5714285714285714,
+      "exit_target": 0.2597402597402597,
+      "exit_time": 0.16883116883116883,
+      "max_dd_1pct": 0.12391999181467928,
+      "longest_losing_streak": 8,
+      "carry_missing_share": 0.0
+     },
+     "C2": {
+      "trades": 104,
+      "win_rate": 0.375,
+      "avg_win_pips": 449.56855773962553,
+      "avg_loss_pips": -281.2300127044708,
+      "avg_win_R": 1.8192526226026406,
+      "avg_loss_R": -0.957589237423995,
+      "mean_net_R": 0.08372646008599344,
+      "mean_net_R_2x": 0.03981214530138066,
+      "mean_gross_R": 0.12764077487060618,
+      "swap_pips_per_trade": -8.262885326396205,
+      "cost_pct_of_SL": 0.9448001977494966,
+      "mean_SL_pips": 275.86071428571427,
+      "exit_stop": 0.5576923076923077,
+      "exit_target": 0.33653846153846156,
+      "exit_time": 0.10576923076923077,
+      "max_dd_1pct": 0.09289085832453758,
+      "longest_losing_streak": 7,
+      "carry_missing_share": 0.0
+     },
+     "C3": {
+      "trades": 216,
+      "win_rate": 0.33796296296296297,
+      "avg_win_pips": 439.6457174255958,
+      "avg_loss_pips": -283.8170829340111,
+      "avg_win_R": 1.6354661939618336,
+      "avg_loss_R": -0.9859085247801745,
+      "mean_net_R": -0.09998095779792177,
+      "mean_net_R_2x": -0.14121681900115352,
+      "mean_gross_R": -0.058745096594690016,
+      "swap_pips_per_trade": -8.46188982305936,
+      "cost_pct_of_SL": 0.9357105902673536,
+      "mean_SL_pips": 285.3726686507936,
+      "exit_stop": 0.6111111111111112,
+      "exit_target": 0.25925925925925924,
+      "exit_time": 0.12962962962962962,
+      "max_dd_1pct": 0.34654248207844707,
+      "longest_losing_streak": 14,
+      "carry_missing_share": 0.0
+     },
+     "C4": {
+      "trades": 0
+     },
+     "C5": {
+      "trades": 54,
+      "win_rate": 0.35185185185185186,
+      "avg_win_pips": 363.7569177795861,
+      "avg_loss_pips": -247.4927415573943,
+      "avg_win_R": 1.3660961336164252,
+      "avg_loss_R": -1.0344184181783669,
+      "mean_net_R": -0.18979292773205123,
+      "mean_net_R_2x": -0.2343987266718559,
+      "mean_gross_R": -0.1451871287922464,
+      "swap_pips_per_trade": -8.311885229832571,
+      "cost_pct_of_SL": 1.0124304358411935,
+      "mean_SL_pips": 249.94444444444446,
+      "exit_stop": 0.6481481481481481,
+      "exit_target": 0.18518518518518517,
+      "exit_time": 0.16666666666666666,
+      "max_dd_1pct": 0.15381993430294139,
+      "longest_losing_streak": 6,
+      "carry_missing_share": 0.0
+     }
+    },
+    "rejections": {
+     "C1": {
+      "XAUUSD|long|position_open": 32,
+      "XAUUSD|short|position_open": 23,
+      "XAUUSD|long|hold_does_not_fit_window": 2
+     },
+     "C2": {
+      "XAUUSD|long|position_open": 150,
+      "XAUUSD|short|position_open": 112,
+      "XAUUSD|long|hold_does_not_fit_window": 1
+     },
+     "C3": {
+      "XAUUSD|long|position_open": 155,
+      "XAUUSD|short|position_open": 134,
+      "XAUUSD|short|hold_does_not_fit_window": 3,
+      "XAUUSD|long|hold_does_not_fit_window": 1
+     },
+     "C4": {
+      "XAUUSD|long|swap_not_credit": 78,
+      "XAUUSD|short|swap_not_credit": 54,
+      "XAUUSD|long|hold_does_not_fit_window": 2
+     },
+     "C5": {
+      "XAUUSD|short|position_open": 39,
+      "XAUUSD|long|position_open": 28
+     }
+    }
+   }
+  }
+ }
+}

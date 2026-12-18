@@ -1,0 +1,43 @@
+symbol,spread_med_pts,comm_pts_old,comm_pts_new,rt_old,rt_new,spread_p99,atr_active,status,ratio_active_old,ratio_active_new,ratio_p99_old,ratio_p99_new
+ETHUSD,51.0,3100.0,3100.0,3151.0,3151.0,51.0,2337.14,"crypto: contract 1, tick value consistent (0.01 = 1 x 0.01): unchanged",1.3482,1.3482,1.3482,1.3482
+XAGUSD,100.0,10.0,1.0,110.0,101.0,100.0,210.0,"tick value INCONSISTENT (reported 0.5 vs contract-based 5, ratio 0.1000): commission recomputed from contract size",0.5238,0.481,0.5238,0.481
+XAUUSD,19.28,500.0,5.0,519.28,24.28,50.0,1132.64,"tick value INCONSISTENT (reported 0.01 vs contract-based 1, ratio 0.0100): commission recomputed from contract size",0.4585,0.0214,0.4856,0.0486
+XAUUSDmicro,13.96,500.0,50.0,513.96,63.96,44.0,1561.75,"tick value INCONSISTENT (reported 0.01 vs contract-based 0.1, ratio 0.1000): commission recomputed from contract size",0.3291,0.041,0.3483,0.0602
+AUDNZD,11.35,8.41,8.41,19.76,19.76,125.0,103.57,tick value consistent with contract size (ratio 1.001): unchanged,0.1908,0.1908,1.2881,1.2881
+CADCHF,8.0,4.03,4.03,12.03,12.03,38.0,67.79,profit currency not checkable (no D1 file): left as published,0.1775,0.1775,0.62,0.62
+NZDCHF,8.0,4.03,4.03,12.03,12.03,49.37,72.64,profit currency not checkable (no D1 file): left as published,0.1656,0.1656,0.7351,0.7351
+AUDCAD,10.33,6.94,6.94,17.27,17.27,43.0,110.86,tick value consistent with contract size (ratio 0.999): unchanged,0.1558,0.1558,0.4505,0.4505
+USOIL,49.24,0.0,0.0,49.24,49.24,100.0,326.86,no commission (indices/oil): unaffected,0.1506,0.1506,0.3059,0.3059
+EURCHF,7.26,4.03,4.03,11.29,11.29,81.0,76.0,profit currency not checkable (no D1 file): left as published,0.1486,0.1486,1.1188,1.1188
+NZDCAD,8.54,6.95,6.95,15.49,15.49,73.0,104.43,tick value consistent with contract size (ratio 0.999): unchanged,0.1483,0.1483,0.7656,0.7656
+UKOIL,49.24,0.0,0.0,49.24,49.24,100.0,334.0,no commission (indices/oil): unaffected,0.1474,0.1474,0.2994,0.2994
+EURGBP,5.33,3.68,3.68,9.01,9.01,43.0,61.5,tick value consistent with contract size (ratio 1.000): unchanged,0.1465,0.1465,0.759,0.759
+AUDCHF,8.0,4.03,4.03,12.03,12.03,55.0,83.5,profit currency not checkable (no D1 file): left as published,0.1441,0.1441,0.7069,0.7069
+GBPCHF,10.26,4.03,4.03,14.29,14.29,62.0,117.11,profit currency not checkable (no D1 file): left as published,0.122,0.122,0.5638,0.5638
+EURCAD,9.0,6.94,6.94,15.94,15.94,37.0,134.57,tick value consistent with contract size (ratio 0.999): unchanged,0.1185,0.1185,0.3265,0.3265
+NZDJPY,9.39,7.97,7.97,17.36,17.36,43.0,155.5,tick value consistent with contract size (ratio 1.000): unchanged,0.1116,0.1116,0.3278,0.3278
+STX50,150.0,0.0,0.0,150.0,150.0,600.0,1360.71,no commission (indices/oil): unaffected,0.1102,0.1102,0.4409,0.4409
+GBPCAD,10.87,6.94,6.94,17.81,17.81,42.0,169.0,tick value consistent with contract size (ratio 0.999): unchanged,0.1054,0.1054,0.2896,0.2896
+CADJPY,8.54,7.97,7.97,16.51,16.51,38.0,159.36,tick value consistent with contract size (ratio 1.000): unchanged,0.1036,0.1036,0.2885,0.2885
+USDCAD,3.72,6.94,6.94,10.66,10.66,30.0,103.29,tick value consistent with contract size (ratio 0.999): unchanged,0.1032,0.1032,0.3576,0.3576
+BTCUSD,2002.59,3100.0,3100.0,5102.59,5102.59,3738.0,51187.93,"crypto: contract 1, tick value consistent (0.01 = 1 x 0.01): unchanged",0.0997,0.0997,0.1336,0.1336
+EURNZD,14.26,8.41,8.41,22.67,22.67,117.0,236.04,tick value consistent with contract size (ratio 1.001): unchanged,0.096,0.096,0.5313,0.5313
+GBPNZD,17.67,8.41,8.41,26.08,26.08,235.0,272.0,tick value consistent with contract size (ratio 1.001): unchanged,0.0959,0.0959,0.8949,0.8949
+AUDJPY,9.17,7.97,7.97,17.14,17.14,40.0,179.89,tick value consistent with contract size (ratio 1.000): unchanged,0.0953,0.0953,0.2667,0.2667
+GBPJPY,16.35,7.97,7.97,24.32,24.32,46.0,285.04,tick value consistent with contract size (ratio 1.000): unchanged,0.0853,0.0853,0.1893,0.1893
+EURAUD,10.17,6.97,6.97,17.14,17.14,41.0,206.29,tick value consistent with contract size (ratio 1.002): unchanged,0.0831,0.0831,0.2325,0.2325
+GBPAUD,12.59,6.96,6.96,19.55,19.55,73.0,241.21,tick value consistent with contract size (ratio 1.002): unchanged,0.081,0.081,0.3315,0.3315
+CHFJPY,10.22,7.97,7.97,18.19,18.19,103.0,243.21,tick value consistent with contract size (ratio 1.000): unchanged,0.0748,0.0748,0.4563,0.4563
+NZDUSD,1.85,5.0,5.0,6.85,6.85,33.0,92.14,tick value consistent with contract size (ratio 1.000): unchanged,0.0743,0.0743,0.4124,0.4124
+SPX500,80.0,0.0,0.0,80.0,80.0,130.0,1109.79,no commission (indices/oil): unaffected,0.0721,0.0721,0.1171,0.1171
+EURJPY,8.33,7.96,7.96,16.29,16.29,40.0,228.36,tick value consistent with contract size (ratio 1.000): unchanged,0.0713,0.0713,0.21,0.21
+AUDUSD,1.72,5.0,5.0,6.72,6.72,30.0,100.5,tick value consistent with contract size (ratio 1.000): unchanged,0.0669,0.0669,0.3483,0.3483
+USDCHF,2.33,4.02,4.02,6.35,6.35,33.0,99.07,profit currency not checkable (no D1 file): left as published,0.0641,0.0641,0.3737,0.3737
+JP225,1000.0,0.0,0.0,1000.0,1000.0,1000.0,16996.43,no commission (indices/oil): unaffected,0.0588,0.0588,0.0588,0.0588
+GER40,308.7,0.0,0.0,308.7,308.7,850.0,5366.21,no commission (indices/oil): unaffected,0.0575,0.0575,0.1584,0.1584
+EURUSD,1.0,5.0,5.0,6.0,6.0,7.0,115.5,tick value consistent with contract size (ratio 1.000): unchanged,0.0519,0.0519,0.1039,0.1039
+GBPUSD,1.87,5.0,5.0,6.87,6.87,11.0,146.14,tick value consistent with contract size (ratio 1.000): unchanged,0.047,0.047,0.1095,0.1095
+USDJPY,1.33,7.96,7.96,9.29,9.29,14.0,224.07,tick value consistent with contract size (ratio 1.000): unchanged,0.0415,0.0415,0.098,0.098
+FTSE100,70.0,0.0,0.0,70.0,70.0,600.0,1713.79,no commission (indices/oil): unaffected,0.0408,0.0408,0.3501,0.3501
+NDX100,160.0,0.0,0.0,160.0,160.0,300.0,5838.79,no commission (indices/oil): unaffected,0.0274,0.0274,0.0514,0.0514
+DJI30,100.0,0.0,0.0,100.0,100.0,580.0,7297.5,no commission (indices/oil): unaffected,0.0137,0.0137,0.0795,0.0795
