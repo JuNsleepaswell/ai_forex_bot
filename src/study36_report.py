@@ -71,7 +71,7 @@ def render(o):
     S, B = o["sets"]["stmt_report_only"], o["sets"]["abs_me_ge_1bp_report_only"]
     L += ["", "### STMT (statement window only) as the surprise: %d events used (report-only, no verdict)" % S["events_used"], ""] + gate_table(S)
     L += ["", "### Subset |ME| >= 0.01 percentage points (1 bp): %d events used (report-only, no verdict)" % B["events_used"], ""] + gate_table(B)
-    L += ["", "The report-only sections contain many cells (pairs, halves, subsets), so a single cell is not evidence.", "Carry rates were fetched through the Study 14/17 loader at run time (FRED), as in Studies 27, 33 and 35.", "", "## Amendments", ""] + (["- %s: %s" % a for a in C.AMENDMENTS] or ["- none"])
+    L += ["", "The report-only sections contain many cells (pairs, halves, subsets), so a single cell is not evidence.", "Carry rates were fetched through the Study 14/17 loader at run time (FRED), as in Studies 27, 33 and 35.", "", "## Amendments", ""] + (["- %s: %s" % a for a in C.AMENDMENTS] or ["- none"]) + ["", "## Notes", ""] + ["- %s: %s" % a for a in C.NOTES]
     return "\n".join(L) + "\n"
 
 

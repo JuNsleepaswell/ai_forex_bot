@@ -79,6 +79,9 @@ GATES_COUNTED_IN_TALLY = 10
 # IMPLEMENTATION (added after the gates commit; the constants block above is frozen by tests/test_study36_fomc_drift.py)
 # =============================================================================================
 AMENDMENTS = []   # dated post-result decisions go here, outside the constants block
+NOTES = [   # dated post-result notes (not amendments: nothing in the frozen rules changed)
+    ("2026-12-18", "Positive net and G5 reflect USD drift around FOMC dates in 2010-2026, not the surprise sign; no follow-up rule derived from the placebo."),
+]
 
 import numpy as np  # noqa: E402
 

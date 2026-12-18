@@ -123,3 +123,7 @@ Carry rates were fetched through the Study 14/17 loader at run time (FRED), as i
 ## Amendments
 
 - none
+
+## Notes
+
+- 2026-12-18: Positive net and G5 reflect USD drift around FOMC dates in 2010-2026, not the surprise sign; no follow-up rule derived from the placebo.
