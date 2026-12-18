@@ -99,3 +99,37 @@ GATES_COUNTED_IN_TALLY = 8
 AMENDMENTS = [   # dated; outside the constants block
     ("2026-12-18", "Owner-approved change BEFORE any label was generated: G3 and G4 use the mean net RETURN per trade in basis points of notional (net of costs and swap), not pooled pips; pips per pair stay report-only. The constants block, the registry rows and the freeze-test pin were updated; nothing else changed."),
 ]
+
+import numpy as np  # noqa: E402
+
+
+def direction(bank: str, label: str) -> int:
+    """+1 buy / -1 sell the bank's pair: SIGN[bank] x (+1 hawkish, -1 dovish)."""
+    return SIGN[bank] * {"hawkish": 1, "dovish": -1}[label.lower()]
+
+
+def locate(dates, decision_date, h: int):
+    """Indices (entry, exit) in the pair's D1 date array: entry = the first bar whose date is strictly AFTER the decision date (a weekend or holiday falls through to the next bar), exit = the
+    h-th bar after the entry bar.  None if the data end before the exit bar."""
+    d = np.asarray(dates, dtype="datetime64[D]")
+    ie = int(np.searchsorted(d, np.datetime64(decision_date, "D"), side="right"))
+    ix = ie + int(h)
+    return None if ix >= len(d) else (ie, ix)
+
+
+def trade(bank: str, label: str, decision_date, h: int, dates, opens, spread: float, commission: float, carry_pa: float, markup_pa: float):
+    """One (event, horizon) trade in PRICE units and basis points of notional.  net = direction x (exit - entry) - spread - commission + fin; fin = (direction x carry_pa - markup_pa) / 100 x days_held / 365
+    x entry (model B), days_held = calendar days (exit date - entry date) + 1; net_bp = 10,000 x net / entry.  correct = gross > 0 (None if gross == 0)."""
+    loc = locate(dates, decision_date, h)
+    if loc is None:
+        return None
+    ie, ix = loc
+    d = direction(bank, label)
+    en, ex = float(opens[ie]), float(opens[ix])
+    days = int((np.datetime64(dates[ix], "D") - np.datetime64(dates[ie], "D")).astype(int)) + 1
+    gross = d * (ex - en)
+    fin = (d * carry_pa - markup_pa) / 100.0 * days / 365.0 * en
+    net = gross - spread - commission + fin
+    return {"bank": bank, "decision_date": str(decision_date), "horizon": int(h), "direction": d, "entry_date": str(np.datetime64(dates[ie], "D")), "exit_date": str(np.datetime64(dates[ix], "D")),
+            "entry": en, "exit": ex, "days_held": days, "gross": gross, "spread": spread, "commission": commission, "fin": fin, "net": net, "net_bp": 1e4 * net / en,
+            "correct": None if gross == 0 else bool(gross > 0)}
