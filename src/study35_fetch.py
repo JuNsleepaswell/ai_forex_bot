@@ -47,3 +47,21 @@ def fetch(url: str) -> str:
     _last[host] = time.time()
     open(path, "w", encoding="utf-8").write(t)
     return t
+
+
+def fetch_bytes(url: str) -> bytes:
+    """Binary variant (PDF) with the same politeness rules; cached as <sha1(url)>.bin."""
+    os.makedirs(RAW, exist_ok=True)
+    path = os.path.join(RAW, hashlib.sha1(url.encode()).hexdigest() + ".bin")
+    if os.path.exists(path):
+        return open(path, "rb").read()
+    if not _allowed(url):
+        raise PermissionError("robots.txt disallows " + url)
+    host = urlparse(url).netloc
+    wait = MIN_DELAY - (time.time() - _last.get(host, 0))
+    if wait > 0:
+        time.sleep(wait)
+    b = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en"}), timeout=60).read()
+    _last[host] = time.time()
+    open(path, "wb").write(b)
+    return b

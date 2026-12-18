@@ -41,8 +41,17 @@ def ecb_events(links: dict) -> list:
     return out
 
 
+BOJ_PDF_2026 = ["260428", "260616", "260731", "260918", "261030"]      # statements published only as PDF (mpr_2026/k<date>a.pdf)
+
+
+def pdf_text(b: bytes) -> str:
+    import io
+    from pypdf import PdfReader
+    return " ".join((pg.extract_text() or "") for pg in PdfReader(io.BytesIO(b)).pages)
+
+
 def boj_events(links: dict) -> list:
-    out = []
+    out = [("BoJ", f"20{d[:2]}-{d[2:4]}-{d[4:]}", f"https://www.boj.or.jp/en/mopo/mpmdeci/mpr_2026/k{d}a.pdf") for d in BOJ_PDF_2026]
     for y, rows in links.items():
         for url, d6 in rows:
             d = f"20{d6[:2]}-{d6[2:4]}-{d6[4:]}"
@@ -79,12 +88,15 @@ def main() -> None:
     rows = []
     for bank, d, u in sorted(ev, key=lambda x: (x[0], x[1])):
         try:
-            t = clean(F.fetch(u))
-            rows.append((bank, d, u, len(t), hashlib.sha256(t.encode()).hexdigest()))
+            if u.endswith(".pdf"):
+                b = F.fetch_bytes(u); t = re.sub(r"\s+", " ", pdf_text(b)).strip(); src, meth = hashlib.sha256(b).hexdigest(), "pdf-pypdf"
+            else:
+                raw = F.fetch(u); t = clean(raw); src, meth = hashlib.sha256(raw.encode()).hexdigest(), "html-strip"
+            rows.append((bank, d, u, len(t), hashlib.sha256(t.encode()).hexdigest(), meth, src))
         except Exception as e:
-            rows.append((bank, d, u, -1, "ERR " + str(e)[:60]))
+            rows.append((bank, d, u, -1, "ERR " + str(e)[:60], "", ""))
     with open(os.path.join(OUT, "events_index.csv"), "w", newline="", encoding="utf-8") as fh:
-        w = csv.writer(fh); w.writerow(["bank", "date", "url", "chars", "sha256"]); w.writerows(rows)
+        w = csv.writer(fh); w.writerow(["bank", "date", "url", "chars", "text_sha256", "extraction", "source_sha256"]); w.writerows(rows)
     print(len(rows), "events indexed;", sum(1 for r in rows if r[3] < 0), "errors")
 
 
