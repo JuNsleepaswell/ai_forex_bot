@@ -99,6 +99,7 @@ GATES_COUNTED_IN_TALLY = 5
 AMENDMENTS = []   # dated post-result decisions go here, outside the constants block
 NOTES = [   # dated post-result notes (nothing in the frozen rules changed)
     ("2026-12-20", "Per-half slopes were not produced by the single run (its breakdown computes slopes per pair only); they were computed afterwards from results/study37/trades.csv with the same slope function (src/study37_halfslopes.py) and written to results/study37/per_half_slopes.json. Report-only: no gate or verdict depends on them."),
+    ("2026-12-20", "Per-pair hits (AUDUSD, GBPUSD) and the post-hoc second-half slope are not evidence; no follow-up derived from them."),
 ]
 
 import numpy as np  # noqa: E402
