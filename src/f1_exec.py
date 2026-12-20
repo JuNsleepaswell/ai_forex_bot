@@ -134,7 +134,7 @@ class Engine:
         net = float(sum(d.profit + d.commission + d.swap + getattr(d, "fee", 0.0) for d in deals))
         outs = [d for d in deals if d.entry == m.DEAL_ENTRY_OUT]
         ins = [d for d in deals if d.entry == m.DEAL_ENTRY_IN]
-        rec = {"key": key, "strategy": strategy, "symbol": symbol, "ticket": ticket, "reason": reason, "late": late, "net_usd": net,
+        rec = {"key": key, "strategy": strategy, "symbol": symbol, "ticket": ticket, "reason": reason, "late": late, "flag": "LATE_EXIT" if late else "", "net_usd": net,
                "profit": float(sum(d.profit for d in deals)), "commission": float(sum(d.commission for d in deals)), "swap": float(sum(d.swap for d in deals)),
                "entry_price": float(ins[0].price) if ins else None, "exit_price": float(outs[-1].price) if outs else None, "volume": float(p.volume),
                "side": 1 if p.type == m.POSITION_TYPE_BUY else -1}

@@ -223,6 +223,94 @@ class TestDailyS1:
         assert m.sent == [] and kinds.count("SHADOW_SIGNAL") == 5 and kinds.count("STOP") == 1 and "SIGNAL" not in kinds
 
 
+class TestTriggerTiming:
+    """The two triggers per day: the one 5 minutes before the new bar waits and acts; the one an hour early only exits."""
+
+    def _hidden(self, end_prev, end_new):
+        full = all_bars(end_new)
+        before = {p: b[b.index <= pd.Timestamp(end_prev)] for p, b in full.items()}
+        return full, before
+
+    def test_five_minutes_early_waits_for_the_bar_then_acts(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        full, before = self._hidden("2027-01-01", MON)              # Friday bars only; Monday's bar appears at midnight
+        m = FakeMT5(before)
+        c = Clock("2027-01-03 23:55:00")                             # server Sunday 23:55 (= 05:55 MYT in UK winter)
+        waits, sent_at = [], []
+
+        def wait(s):
+            waits.append(s)
+            c.wait(s)
+            if c.t >= pd.Timestamp(MON):
+                m.bars = full
+        m.on_send = lambda req: sent_at.append(c.t)
+        res = J.daily(m, sig, priv, True, c.now, wait, out=lambda *_: None)
+        assert waits[0] == pytest.approx(320.0)                      # 5 min 20 s: waited for 00:00:20
+        assert len(m.sent) == 5 and all(t >= pd.Timestamp(MON) + pd.Timedelta(seconds=20) for t in sent_at)
+        assert [r["kind"] for r in sig.records()].count("SIGNAL") == 5 and res["state"] == "ok"
+
+    def test_an_hour_early_exits_and_touches_nothing(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        full, before = self._hidden("2027-01-01", MON)
+        m = FakeMT5(before)
+        c = Clock("2027-01-03 22:55:00")                             # server Sunday 22:55 (= 04:55 MYT in UK winter)
+        waits = []
+        res = J.daily(m, sig, priv, True, c.now, lambda s: (waits.append(s), c.wait(s)), out=lambda *_: None)
+        assert res["state"] == "NOT_YET" and waits == [] and m.sent == [] and m.checked == []
+        assert [r["kind"] for r in sig.records()] == ["START"]
+
+    def test_an_hour_early_midweek_does_not_log_missed(self, tmp_path):
+        """22:55 on a weekday: today's bar exists but was handled in the morning; the early trigger must not re-judge it as MISSED."""
+        sig, priv = logs(tmp_path)
+        m = FakeMT5(all_bars("2027-01-06"))
+        c = Clock("2027-01-06 22:55:00")
+        res = J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        assert res["state"] == "NOT_YET" and [r["kind"] for r in sig.records()] == ["START"]
+
+    def test_friday_20th_bar_exit_happens_monday_flagged_late(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        full = all_bars("2027-02-01", n=140)                         # Monday 2027-02-01 is the 21st bar after the Mon 2027-01-04 entry bar
+        friday = pd.Timestamp("2027-01-29")                          # the 20th bar
+        before = {p: b[b.index <= friday] for p, b in full.items()}
+        entry_bar = pd.Timestamp("2027-01-04")
+        assert int((before["EURUSD"].index >= entry_bar).sum()) == 20
+        m = FakeMT5(before)
+        sig.append("SIGNAL", {"key": "S1-EURUSD-old", "entry_bar": str(entry_bar)})
+        m.positions.append(type("P", (), {"ticket": 77, "symbol": "EURUSD", "magic": R.MAGIC["S1"], "volume": 0.01, "type": 0})())
+        priv.append("FILL", {"key": "S1-EURUSD-old", "position_id": 77, "price": 1.1, "sd": 0.01})
+        m.deals.append(type("D", (), {"ticket": 1, "position_id": 77, "entry": 0, "symbol": "EURUSD", "magic": R.MAGIC["S1"], "volume": 0.01, "price": 1.1,
+                                      "profit": 0.0, "commission": -0.04, "swap": 0.0, "fee": 0.0})())
+        c = Clock("2027-01-31 23:55:00")                             # Sunday 23:55 server: the market is shut, so no close may be attempted yet
+        close_times = []
+        m.on_send = lambda req: close_times.append((req["symbol"], c.t)) if "position" in req else None
+
+        def wait(s):
+            c.wait(s)
+            if c.t >= pd.Timestamp("2027-02-01"):
+                m.bars = full
+        J.daily(m, sig, priv, True, c.now, wait, out=lambda *_: None)
+        closed = [r["payload"] for r in priv.records() if r["kind"] == "CLOSED"]
+        assert len(closed) == 1 and closed[0]["reason"] == "time_exit" and closed[0]["late"] is True and closed[0]["flag"] == "LATE_EXIT"
+        assert close_times and all(t >= pd.Timestamp("2027-02-01") for _, t in close_times)     # executed at Monday's open, not on Sunday
+        assert not any(r["kind"] in ("CLOSE_REJECTED", "CLOSE_SKIPPED") for r in priv.records())
+
+    def test_friday_2355_run_closes_on_time_not_flagged(self, tmp_path):
+        """The normal case: the Saturday-morning (MYT) trigger is Friday 23:55 server and closes the 20th bar's position on time."""
+        sig, priv = logs(tmp_path)
+        full = all_bars("2027-01-29", n=140)
+        entry_bar = pd.Timestamp("2027-01-04")
+        m = FakeMT5(full)
+        sig.append("SIGNAL", {"key": "S1-EURUSD-old", "entry_bar": str(entry_bar)})
+        m.positions.append(type("P", (), {"ticket": 77, "symbol": "EURUSD", "magic": R.MAGIC["S1"], "volume": 0.01, "type": 0})())
+        priv.append("FILL", {"key": "S1-EURUSD-old", "position_id": 77, "price": 1.1, "sd": 0.01})
+        m.deals.append(type("D", (), {"ticket": 1, "position_id": 77, "entry": 0, "symbol": "EURUSD", "magic": R.MAGIC["S1"], "volume": 0.01, "price": 1.1,
+                                      "profit": 0.0, "commission": -0.04, "swap": 0.0, "fee": 0.0})())
+        c = Clock("2027-01-29 23:55:00")
+        res = J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        closed = [r["payload"] for r in priv.records() if r["kind"] == "CLOSED"]
+        assert len(closed) == 1 and closed[0]["late"] is False and closed[0]["flag"] == "" and res["state"] == "NOT_YET"      # no Saturday bar: nothing else to do
+
+
 class TestDailyS3:
     def test_entry_after_fomc_and_exit_on_fifth_bar(self, tmp_path):
         sig, priv = logs(tmp_path)

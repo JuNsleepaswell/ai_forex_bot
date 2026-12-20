@@ -146,7 +146,8 @@ def daily(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
         if not eb:
             continue
         due = SG.s1_time_exit_due(load_d1(mt5, p.symbol), eb)
-        if (due == 1 and in_a) or due == 2:
+        # a 20th bar that ended on Friday cannot be closed on the Sunday run (market shut): it waits for Monday's first bar and is closed there, flagged LATE_EXIT
+        if (due == 1 and in_a and now.weekday() != 6) or due == 2:
             r = eng.close_position("S1", p.symbol, p.ticket, key, "time_exit", late=(due == 2))
             res["phase_a"].append((p.symbol, r["state"]))
     for p in open_positions(mt5, "S2"):
@@ -154,6 +155,10 @@ def daily(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
             key = fill_for(priv, p.ticket).get("key", "")
             r = eng.close_position("S2", p.symbol, p.ticket, key, "stale_exit", late=True)
             res["phase_a"].append((p.symbol, r["state"]))
+    # ---- an hour-early trigger (server 22:00-23:49) does nothing: the bar it belongs to is not open yet; the 23:50+ trigger waits and acts
+    if now.hour >= 22 and not in_a:
+        res["state"] = "NOT_YET"
+        return res
     # ---- wait for the new bar if we are in phase A, then poll up to 5 minutes for the new bar to exist (it appears with the first tick)
     if in_a:
         target = now.normalize() + pd.Timedelta(days=1, seconds=20)
@@ -174,6 +179,13 @@ def daily(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
         res["state"] = "NOT_YET"
         return res
     late = minutes_late(now, bar_open) > R.MISSED_MIN_DAILY
+    # S1 exits that only became due with this bar (20th bar was the previous trading day's Friday): executed now, never skipped
+    for p in open_positions(mt5, "S1"):
+        key = fill_for(priv, p.ticket).get("key", "")
+        eb = signal_for(sig, key).get("entry_bar")
+        if eb and SG.s1_time_exit_due(load_d1(mt5, p.symbol), eb) == 2:
+            r = eng.close_position("S1", p.symbol, p.ticket, key, "time_exit", late=True)
+            res["phase_a"].append((p.symbol, r["state"]))
     # S3 exits (overdue are closed regardless of lateness)
     for p in open_positions(mt5, "S3"):
         key = fill_for(priv, p.ticket).get("key", "")
