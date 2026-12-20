@@ -96,3 +96,132 @@ GATES_COUNTED_IN_TALLY = 5
 # =============================================================================================
 # IMPLEMENTATION (added after the gates commit; the constants block above is frozen by tests/test_study37_month_end_fix.py)
 # =============================================================================================
+AMENDMENTS = []   # dated post-result decisions go here, outside the constants block
+NOTES = []        # dated post-result notes (nothing in the frozen rules changed)
+
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+DROP_REASONS = ("no_window_bar", "no_d1_close", "zero_signal")
+
+
+# ----------------------------------------------------------------------------------------------------------------- clock
+def london_naive(idx) -> pd.DatetimeIndex:
+    """Server wall clock -> London wall clock: always server minus 2 hours (Study 27 'always_eu': server UTC+3 in EU summer, UTC+2 otherwise; London UTC+1 / UTC+0)."""
+    return pd.DatetimeIndex(idx) + pd.Timedelta(hours=LONDON_MINUS_SERVER_H)
+
+
+def window_opens(open_series: pd.Series, hour_a: int = WINDOW_START_H, hour_b: int = WINDOW_END_H) -> dict:
+    """{London date: (open of the bar starting hour_a:00 London, open of the bar starting hour_b:00 London)} for the days that have BOTH bars.  `open_series` is indexed by SERVER bar-open time."""
+    s = pd.Series(np.asarray(open_series, dtype=float), index=london_naive(open_series.index))
+    s = s[~s.index.duplicated()]
+    a = s[(s.index.hour == hour_a) & (s.index.minute == 0)]
+    b = s[(s.index.hour == hour_b) & (s.index.minute == 0)]
+    a.index, b.index = a.index.normalize(), b.index.normalize()
+    return {d: (float(a[d]), float(b[d])) for d in a.index.intersection(b.index)}
+
+
+# ----------------------------------------------------------------------------------------------------------------- events
+def event_days(spy_index, start: str = SAMPLE_START_MONTH, end: str = SAMPLE_END_MONTH) -> list:
+    """One event per month: t = the last SPY date of the month, tm1 = the SPY date before t, p = the last SPY date of the PREVIOUS month."""
+    idx = pd.DatetimeIndex(spy_index).sort_values()
+    per = idx.to_period("M")
+    out = []
+    for mth in pd.period_range(start, end, freq="M"):
+        days, prev = idx[per == mth], idx[per == mth - 1]
+        if len(days) == 0 or len(prev) == 0:
+            continue
+        t = days[-1]
+        out.append({"month": str(mth), "t": t, "tm1": idx[idx.get_loc(t) - 1], "p": prev[-1]})
+    return out
+
+
+def control_events(events: list, spy_index) -> list:
+    """Report-only control days: the same weekday one week before t (t - 7 calendar days), kept only if it is an SPY day; its signal runs from the same p to ITS previous SPY day."""
+    idx = pd.DatetimeIndex(spy_index).sort_values()
+    out = []
+    for e in events:
+        tc = e["t"] - pd.Timedelta(days=7)
+        if tc in idx and tc > e["p"]:
+            i = idx.get_loc(tc)
+            if idx[i - 1] > e["p"] or idx[i - 1] == e["p"]:
+                out.append({"month": e["month"], "t": tc, "tm1": idx[i - 1], "p": e["p"]})
+    return out
+
+
+# ----------------------------------------------------------------------------------------------------------------- signal
+def etf_return(series: pd.Series, p, tm1) -> float:
+    return float(series[tm1] / series[p] - 1.0)
+
+
+def fx_close_on(close: pd.Series, d, max_gap_days: int = 3):
+    """D1 close of the latest bar dated <= d (server date); None if there is none or it is more than max_gap_days older."""
+    sel = close[close.index <= pd.Timestamp(d)]
+    if len(sel) == 0 or (pd.Timestamp(d) - sel.index[-1]).days > max_gap_days:
+        return None
+    return float(sel.iloc[-1])
+
+
+def fx_return(pair: str, close: pd.Series, p, tm1):
+    """Return of the FOREIGN currency against the USD between D1 closes at p and tm1: EURUSD/GBPUSD/AUDUSD C1/C0-1; USDJPY/USDCAD C0/C1-1.  None if a close is unavailable."""
+    c0, c1 = fx_close_on(close, p), fx_close_on(close, tm1)
+    if c0 is None or c1 is None:
+        return None
+    return c1 / c0 - 1.0 if PAIR_SIGN[pair] > 0 else c0 / c1 - 1.0
+
+
+def local_return(r_usd_etf: float, r_fx: float) -> float:
+    """Foreign equity return in LOCAL currency from the USD-denominated ETF return and the foreign currency's return against the USD: (1 + r_usd) / (1 + r_fx) - 1."""
+    return (1.0 + r_usd_etf) / (1.0 + r_fx) - 1.0
+
+
+def signal_x(r_foreign: float, r_us: float) -> float:
+    """Percentage points, the paper's sign: foreign minus US."""
+    return 100.0 * (r_foreign - r_us)
+
+
+# ----------------------------------------------------------------------------------------------------------------- trade
+def trade(pair: str, x: float, o15: float, o16: float, spread: float, commission: float):
+    """One (pair, month) observation.  L = +1 (long the FOREIGN currency vs USD) if x < 0, -1 if x > 0, None if x == 0.  d = L x PAIR_SIGN.  gross = d (o16 - o15); net = gross - spread - commission;
+    net_bp = 1e4 net / o15.  net_alt_bp = the opposite direction; placebo_bp = always-long-USD (short the foreign currency).  y_bp = 1e4 s ln(o16/o15) (+ = the foreign currency strengthens)."""
+    if x == 0:
+        return None
+    s = PAIR_SIGN[pair]
+    L = 1 if x < 0 else -1
+    move = o16 - o15
+    gross = L * s * move
+    cost = spread + commission
+    return {"pair": pair, "x": float(x), "L": L, "direction": L * s, "gross": gross, "net": gross - cost, "net_bp": 1e4 * (gross - cost) / o15, "net_alt_bp": 1e4 * (-gross - cost) / o15,
+            "placebo_bp": 1e4 * (-s * move - cost) / o15, "spread": spread, "commission": commission, "y_bp": 1e4 * s * float(np.log(o16 / o15)),
+            "correct": None if gross == 0 else bool(gross > 0)}
+
+
+def build_observations(events, eq, d1close, fx_opens, cost_fn, mode: str = "local", proxy: dict = None):
+    """Observations (pair, month).  eq {ticker: adjClose Series}, d1close {pair: D1 close Series (server date)}, fx_opens {pair: window_opens dict}, cost_fn(pair, entry) -> (total, spread, commission).
+    mode 'local' = the primary signal (ETF return converted to local currency); 'raw' = USD ETF return as it is; 'common' = FOREIGN = EFA for every pair (USD returns, report-only).
+    Returns (observations, dropped counts)."""
+    proxy = dict(FOREIGN_PROXY if proxy is None else proxy)
+    obs, dropped = [], {k: 0 for k in DROP_REASONS}
+    for ev in events:
+        for pair in PAIRS:
+            win = fx_opens[pair].get(pd.Timestamp(ev["t"]))
+            if win is None:
+                dropped["no_window_bar"] += 1
+                continue
+            tick = COMMON_FOREIGN_REPORT_ONLY if mode == "common" else proxy[pair]
+            r_for = etf_return(eq[tick], ev["p"], ev["tm1"])
+            if mode == "local":
+                rfx = fx_return(pair, d1close[pair], ev["p"], ev["tm1"])
+                if rfx is None:
+                    dropped["no_d1_close"] += 1
+                    continue
+                r_for = local_return(r_for, rfx)
+            x = signal_x(r_for, etf_return(eq[US_PROXY], ev["p"], ev["tm1"]))
+            _, spread, comm = cost_fn(pair, win[0])
+            t = trade(pair, x, win[0], win[1], spread, comm)
+            if t is None:
+                dropped["zero_signal"] += 1
+                continue
+            t.update({"month": ev["month"], "date": str(pd.Timestamp(ev["t"]).date())})
+            obs.append(t)
+    return obs, dropped

@@ -9,7 +9,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "src"))
 import study37_month_end_fix as m  # noqa: E402
 
-GATES_COMMIT = "PENDING"
+GATES_COMMIT = "edd4c8d"
 KEY = "# PRE-COMMITTED CONSTANTS AND GATES"
 IMPL_MARK = "# IMPLEMENTATION (added after"
 
