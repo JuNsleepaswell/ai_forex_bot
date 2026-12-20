@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""
+f1_rules.py -- FORWARD TEST F1: three frozen candidate strategies run FORWARD on new data with real broker execution on the FusionMarkets-Demo account.
+
+PURPOSE: see whether any of S1 (weekly momentum, Study 33 C3), S2 (month-end flow sign rule, Study 37) or S3 (post-FOMC long USD, a hypothesis taken from the Study 36 placebo) is profitable after REAL costs on
+unseen data.  Nothing is tuned.  The rules below are frozen on 2026-12-20 and never change during the test; any later decision goes ONLY in dated AMENDMENTS outside the block.
+
+PRIOR (stated before any forward data): the backtest expectations are zero or negative -- S1 mean net R -0.0052 (764 holdout trades, KILLED), S2 mean net -0.21 bp (535 observations, KILLED), S3 NOT tested
+as a trading rule (Study 36 was NOT CONFIRMED; S3 is a post-hoc idea from its placebo).  With about 110 / 60 / 16 trades in 12 months the test can only detect large effects; it is mainly an execution and
+cost audit.  "Mean net > 0" is a point-estimate rule, reported WITH its bootstrap p and MDE; only a Holm-adjusted p < 0.05 would be called significant.
+
+STATUS AT FIRST COMMIT: constants only.  No MT5 terminal was queried, no order sent, no price read.  tests/test_f1_rules.py fails if the constants block changes after the gates commit.
+"""
+import hashlib
+import os
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# =============================================================================================
+# PRE-COMMITTED CONSTANTS AND GATES  (dated 2026-12-20; committed BEFORE any order or any forward price)
+# =============================================================================================
+STUDY = "Forward test F1"
+FROZEN_DATE = "2026-12-20"
+
+# ---- ACCOUNT AND GUARD ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+# DEMO ONLY for the whole 12 months (min lot makes 1% risk impossible at RM166 per strategy).  REAL-MONEY PHASE NOT PART OF F1; reassess after 12 months.
+# The guard refuses ANY account whose trade mode is not DEMO (MT5 ACCOUNT_TRADE_MODE_DEMO = 0), refuses a server other than SERVER, has no bypass flag and no environment override, and never reads, prints
+# or logs the login number.  The explicit confirm flag of live_guard (--i-understand-this-trades) is kept as a confirmation, not a bypass.
+SERVER = "FusionMarkets-Demo"
+ACCOUNT_KIND_REQUIRED = "DEMO"
+# Terminal calls allowed for F1 (the standing "no live terminal queries" rule is lifted for F1 ONLY, 2026-12-20): read D1 bars, symbol info, ticks, positions, orders and deal history of the F1 magic numbers,
+# order_check, and -- only after the user approves the final frozen block -- demo orders.  Nothing else.
+DRY_RUN_WEEKS = 2              # first phase: order_check only, NO orders; the 12 months start only after the user decides
+
+# ---- VIRTUAL ALLOCATION AND UNITS ------------------------------------------------------------------------------------------------------------------------------------------------------
+ALLOC_TOTAL_MYR = 500
+ALLOC_PER_STRATEGY_MYR = 166
+RISK_FRAC = 0.01               # 1% of a strategy's allocation per trade, ACCOUNTING ONLY (the demo trades LOTS)
+LOTS = 0.01                    # fixed minimum lot for every trade of every strategy
+# UNITS.  S1: R = net P&L in price / sd (sd = SL_ATR_MULT x ATR14 of the signal bar) with real broker stops; % of allocation = R x RISK_FRAC.  S2 and S3: net basis points of NOTIONAL, 1e4 x (profit +
+# commission + swap, from the broker deals, in USD) / notional in USD (lots x 100,000 x price for EURUSD GBPUSD AUDUSD; lots x 100,000 for USDJPY USDCAD), pooled over pairs as in Studies 36/37.  HYPOTHETICAL
+# R for S2/S3 is REPORT-ONLY: S2 1R = S2_R_BP bp of notional; S3 1R = SL_ATR_MULT x ATR14(D1) of the signal bar (no stop is ever sent for S2/S3).
+S2_R_BP = 10.0
+VIRTUAL_NOTIONAL_FRAC = 1.0    # S2/S3 virtual notional = allocation x this (leverage 1), used only to express bp drawdown as % of allocation
+
+# ---- S1 WEEKLY MOMENTUM (Study 33 C3, frozen exactly) -----------------------------------------------------------------------------------------------------------------------------
+S1_PAIRS = ("EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD")
+ATR_BARS = 14                  # simple mean of the true range over the last 14 COMPLETED D1 bars, TR = max(H-L, |H-C[-1]|, |L-C[-1]|)
+MOMENTUM_WEEKS = 12
+SL_ATR_MULT = 1.5
+TP_R_MULT = 2.0
+MAX_HOLD_BARS = 20
+COST_BUDGET_FRAC = 0.05
+# SIGNAL.  On the last COMPLETED D1 bar of each week (the bar after which the next bar belongs to a different ISO week), direction = sign(close[t] / close[w-12] - 1), w-12 = the week-end bar 12 entries earlier in
+# the list of week-end bars; a zero return = no signal.  ENTRY = a MARKET order at the open of the next D1 bar (the first minute of the new bar), only if the pair has no open position or pending order of the
+# S1 magic number (one position per pair).  SL = entry quote -/+ sd and TP = entry quote +/- TP_R_MULT x sd, both sent with the order (broker side), sd = SL_ATR_MULT x ATR14[t].  TIME EXIT: the position is
+# closed at market in the last minutes of the MAX_HOLD_BARS-th D1 bar counting the entry bar as the 1st (the study closes at that bar's close).  COST BUDGET (Study 33, same constants): reject the signal if
+# (RT_COST_POINTS x POINT_SIZE + commission price) > COST_BUDGET_FRAC x sd; a rejection is logged, no order is sent.
+RT_COST_POINTS = {"EURUSD": 6.00, "GBPUSD": 6.87, "USDJPY": 9.29, "AUDUSD": 6.72, "USDCAD": 10.66}
+POINT_SIZE = {"EURUSD": 1e-5, "GBPUSD": 1e-5, "USDJPY": 1e-3, "AUDUSD": 1e-5, "USDCAD": 1e-5}
+COMMISSION_USD_PER_LOT_RT = 4.00
+LOT_UNITS = 100_000.0
+QUOTE_NOT_USD = ("USDJPY", "USDCAD")
+BACKTEST_S1 = "results/study33/gates.json (C3 holdout mean net R -0.0052, 764 trades, KILLED)"
+
+# ---- S2 MONTH-END FLOW (Study 37 sign rule, ALL 5 pairs) -------------------------------------------------------------------------------------------------------------------------
+S2_PAIRS = ("EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD")
+S2_PAIR_SIGN = {"EURUSD": +1, "GBPUSD": +1, "AUDUSD": +1, "USDJPY": -1, "USDCAD": -1}   # +1: long the pair = long the foreign currency; -1: long the pair = short the foreign currency
+S2_FOREIGN_PROXY = {"EURUSD": "EZU", "GBPUSD": "EWU", "USDJPY": "EWJ", "AUDUSD": "EWA", "USDCAD": "EWC"}
+S2_US_PROXY = "SPY"
+# EVENT DAY t = the last SPY trading day of the month = the last weekday of the month that is not in NYSE_CLOSED_MONTH_END (hand-listed NYSE full closures that fall on a month's last weekday in 2026-12 .. 2028-01;
+# ASSUMPTION: the NYSE is OPEN on Friday 2027-12-31 although 2028-01-01 is a Saturday).  Checked AFTER the fact against the SPY bars: a mismatch is logged as DISCREPANCY and reported, the rule is not changed.
+NYSE_CLOSED_MONTH_END = ("2027-05-31",)
+# SIGNAL (Study 37, the Tiingo adjusted closes of SPY and the foreign ETF): p = the last SPY date of the PREVIOUS month, tm1 = the SPY date before t; r_US = SPY[tm1]/SPY[p]-1, r_ETF = ETF[tm1]/ETF[p]-1,
+# r_FX = return of the FOREIGN currency against the USD between the broker D1 closes dated p and tm1 (latest bar dated <= the day, at most 3 days older; none = no trade), r_local = (1+r_ETF)/(1+r_FX)-1,
+# x = 100 x (r_local - r_US).  x < 0 -> LONG the foreign currency vs USD; x > 0 -> SHORT it; x == 0 -> no trade.  Direction of the PAIR = (+1 long / -1 short) x S2_PAIR_SIGN.
+# TRADE: market order at 15:00:00 London (server 17:00:00), closed at market at 16:00:00 London, no stop, no target.  London time = server time minus 2 hours (Study 27 'always_eu').
+S2_ENTRY_LONDON = "15:00"
+S2_EXIT_LONDON = "16:00"
+LONDON_MINUS_SERVER_H = -2
+S2_SIGNAL_START_LONDON = "14:45"   # the job starts here, computes and LOGS the signals, then waits for 15:00:00
+BACKTEST_S2 = "results/study37/gates.json (mean net -0.21 bp per pair-trade, 535 observations, KILLED; pooled slope -0.611 bp per pp)"
+
+# ---- S3 POST-FOMC USD (new data only) -----------------------------------------------------------------------------------------------------------------------------------------------
+# After each SCHEDULED FOMC decision (the second day of the meeting, official Fed calendar), LONG USD: SHORT EURUSD and LONG USDJPY.  ENTRY = a market order at the open of the first D1 bar whose date is strictly
+# AFTER the decision date (Study 36 rule); EXIT = a market order at the open of the 5th D1 bar after the entry bar.  No stop.  Unscheduled meetings are NOT traded.  Hypothesis taken from the Study 36 placebo
+# (always-long-USD around FOMC dates); Study 36 itself was NOT CONFIRMED, so this is tested ONLY on data after 2026-12-20.
+S3_PAIR_DIRECTION = {"EURUSD": -1, "USDJPY": +1}
+S3_HOLD_BARS = 5
+# Source: Federal Reserve Board, FOMC Meeting calendars and information (federalreserve.gov/monetarypolicy/fomccalendars.htm), page 'Last Update: December 09, 2026', fetched 2026-12-20; the page states
+# each meeting date is tentative until confirmed at the meeting before it (a change is recorded as a dated amendment).  Decision date = the second day of the meeting; 2028-01-26 from the same page's note.
+FOMC_DECISION_DATES = ("2027-01-27", "2027-03-17", "2027-04-28", "2027-06-09", "2027-07-28", "2027-09-15", "2027-10-27", "2027-11-17", "2028-01-26")
+BACKTEST_S3 = "results/study36/gates.json (5d horizon; not a tested rule of this form)"
+
+# ---- EXECUTION -----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+MAGIC = {"S1": 370101, "S2": 370102, "S3": 370103}
+DEVIATION_POINTS = 50
+# NO RETRY: a market order is sent ONCE.  A definite rejection is logged (REJECTED) and the trade is skipped.  A timeout, no result or an unknown retcode goes through order_state.reconcile_order and, if the
+# outcome is still unknown, the job STOPS and reports (never resends).  A partial fill is kept as filled and never topped up.
+# MISSED JOBS: S1/S3 entries (the daily job) more than MISSED_MIN_DAILY minutes after the new bar's open, and the S2 entry more than MISSED_MIN_S2 minutes after 15:00:00 London, are logged MISSED and NOT
+# traded (a skipped trade is an execution outcome and is reported).  EXITS are never skipped: a late exit is executed at once and flagged LATE_EXIT.
+MISSED_MIN_DAILY = 60
+MISSED_MIN_S2 = 2
+# DAILY JOB = one process per server midnight: phase A (from server 23:50) closes S1 positions on their MAX_HOLD_BARS-th bar; then it waits for the new bar and phase B (server 00:00:20 onward) exits S3
+# positions on their 5th bar after the entry bar, then logs and enters S1 signals (Mondays only: the new bar is the first of an ISO week) and S3 entries.  Idempotent: a signal key already in the log is skipped.
+
+# ---- PRE-COMMITMENT LOG ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+# forward_f1/signals.jsonl: append-only JSON lines {seq, ts_utc, kind, payload, rules_sha, git_head, prev, hash}; hash = sha256 of the canonical JSON of the line without 'hash'; prev = the previous line's hash
+# (genesis 'GENESIS').  A signal line is written and flushed (fsync) BEFORE its order is sent; the order path refuses to send without it.  No account data is ever written to this file (it is committed).
+# forward_f1/private/fills.jsonl (gitignored, same chain): fills, spreads, commission, swap, retcodes.  Only its last hash is committed.  rules_sha = sha256 of this constants block.
+LOG_HASH = "sha256"
+LOG_GENESIS = "GENESIS"
+
+# ---- EXIT RULES (per strategy, whichever comes first) ---------------------------------------------------------------------------------------------------------------------------
+# (a) DRAWDOWN: peak-to-trough of the cumulative net result of CLOSED trades reaches DD_STOP_FRAC of the allocation: S1 = 30R (R x RISK_FRAC); S2/S3 = 3000 bp of virtual notional (VIRTUAL_NOTIONAL_FRAC = 1;
+#     effectively unreachable, disclosed).  (b) NET NEGATIVE AT 50: checked ONCE, when the 50th closed trade of the strategy closes: cumulative net < 0 stops it.  (c) TIME: MAX_TEST_MONTHS months after the
+# recorded START entry of the log.  After any stop the strategy sends NO more orders but its signals keep being logged flagged SHADOW (scored at the final evaluation with the studies' simulators, report-only).
+DD_STOP_FRAC = 0.30
+NET_NEG_AFTER_TRADES = 50
+MAX_TEST_MONTHS = 12
+
+# ---- FINAL EVALUATION (12 months, or at a stop; per strategy; registry rows F1-S1, F1-S2, F1-S3) ---------------------------------------------------------------------------------
+# Statistic: S1 mean net R per closed trade; S2/S3 mean net bp per closed trade.  GATE: mean net > 0.  Reported honestly with: a one-sided recentred bootstrap p (10,000 draws, seed BOOT_SEED, blocks = calendar
+# month of entry for S1 and S2, FOMC event for S3), Holm across the 3 strategies, the bootstrap MDE (80% power, 5% one-sided: (1.645 + 0.842) x bootstrap SE), costs paid, drawdown, the backtest expectation
+# beside it, and the shadow trades separately.  LABELS: POSITIVE_SIGNIFICANT = mean > 0 and Holm p < ALPHA; POSITIVE_NOT_DISTINGUISHABLE = mean > 0, Holm p >= ALPHA; NEGATIVE = mean <= 0; NO_TRADES = none.
+# The 50-trade and drawdown stops are optional stopping: a stopped strategy's p is valid only for the as-stopped sample and is labelled so.
+ALPHA = 0.05
+BOOT_DRAWS = 10_000
+BOOT_SEED = 20261220
+MDE_Z = 1.645 + 0.842
+GATES = ("F1-S1", "F1-S2", "F1-S3")
+GATES_COUNTED_IN_TALLY = 3
+MONTHLY_REPORT = "forward_f1/reports/YYYY-MM.md, generated from the two logs only (no hand-entered numbers)"
+# =============================================================================================
+# IMPLEMENTATION (added after the gates commit)
+# =============================================================================================
+_KEY = "# PRE-COMMITTED CONSTANTS AND GATES"
+_END = "# IMPLEMENTATION (added after"
+
+
+def constants_block_text(path: str | None = None) -> str:
+    """The frozen block exactly as in the file (line endings normalised, stripped)."""
+    s = open(path or os.path.abspath(__file__), encoding="utf-8").read().replace("\r\n", "\n")
+    return s[s.index(_KEY):s.rindex("# ====", 0, s.index(_END))].strip()
+
+
+def rules_sha(path: str | None = None) -> str:
+    return hashlib.sha256(constants_block_text(path).encode("utf-8")).hexdigest()
+
+
+AMENDMENTS = []     # dated post-freeze decisions go here ONLY (nothing in the frozen rules changes)
+NOTES = []
