@@ -339,16 +339,37 @@ def diag(mt5, out=print) -> dict:
     return res
 
 # ------------------------------------------------------------------------------------------------------------------------------ CLI
-def connect(mt5_mod=None):
+CONNECT_TIMEOUT_S = 60.0          # operational, not a strategy rule: mt5.initialize() can hang inside the terminal call
+
+
+class ConnectStalled(RuntimeError):
+    pass
+
+
+def connect(mt5_mod=None, timeout_s: float = CONNECT_TIMEOUT_S):
+    """mt5.initialize() in a daemon thread with a hard timeout.  No login or password: it attaches to the running, logged-in terminal."""
+    import threading
     mt5 = mt5_mod
     if mt5 is None:
         import MetaTrader5 as mt5  # noqa: N813
-    if not mt5.initialize():                       # attaches to the running, logged-in terminal; no login or password in code
+    box = {}
+
+    def run():
+        try:
+            box["ok"] = mt5.initialize()
+        except Exception as e:  # noqa: BLE001
+            box["err"] = repr(e)
+    th = threading.Thread(target=run, daemon=True)
+    th.start()
+    th.join(timeout_s)
+    if th.is_alive():
+        raise ConnectStalled(f"mt5.initialize() did not return within {timeout_s:.0f} s")
+    if not box.get("ok"):
         raise RuntimeError("mt5.initialize() failed")
     return mt5
 
 
-def main(argv=None):
+def main(argv=None, mt5_mod=None, timeout_s=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     LG.require_flag("f1_jobs.py", argv)
     cmd = argv[0] if argv else ""
@@ -368,7 +389,13 @@ def main(argv=None):
         open(os.path.join(DIR, "reports", f"{month}.md"), "w", encoding="utf-8").write(txt)
         print(txt)
         return 0
-    mt5 = connect()
+    try:
+        mt5 = connect(mt5_mod, CONNECT_TIMEOUT_S if timeout_s is None else timeout_s)
+    except ConnectStalled as e:                   # logged in the log this job would have used (diag uses the dry-run log), then a CLEAN exit; the report counts it as a missed run
+        stall_log = LOG.ChainLog(DRY_SIG_PATH) if cmd == "diag" else sig
+        stall_log.append("STALLED", {"key": f"STALLED-{cmd}-{pd.Timestamp.utcnow().strftime('%Y%m%dT%H%M%S')}", "job": cmd, "time_utc": pd.Timestamp.utcnow().tz_localize(None).isoformat(), "detail": str(e)})
+        print(f"STALLED: {cmd}: {e}", file=sys.stderr)
+        return 0
     try:
         EX.require_demo(mt5, "f1_jobs.py")
         if cmd == "start":                          # run ONLY after the user approves the final frozen block
@@ -395,4 +422,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    rc = main()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(rc)          # a stalled MT5 thread must not keep the process alive

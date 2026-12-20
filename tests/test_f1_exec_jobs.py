@@ -434,3 +434,62 @@ class TestDiag:
         assert m.sent == [] and len(m.checked) == 5 and set(res["pairs"]) == set(R.S1_PAIRS)
         assert all(v["all_midnight"] and v["sunday_bars"] == 0 for v in res["pairs"].values())
         assert str(m.LOGIN) not in "".join(out)
+
+
+class TestConnectTimeout:
+    """mt5.initialize() can hang inside the terminal call: every job times out, logs STALLED and exits cleanly; the report counts it as a missed run."""
+    FLAG = "--i-understand-this-trades"
+
+    class Hang:
+        def __init__(self, secs=3.0):
+            self.secs = secs
+
+        def initialize(self):
+            import time as _t
+            _t.sleep(self.secs)
+            return True
+
+    def _paths(self, tmp_path, monkeypatch):
+        for name, rel in (("SIG_PATH", "sig.jsonl"), ("DRY_SIG_PATH", "dsig.jsonl"), ("PRIV_PATH", "priv.jsonl"), ("DRY_PRIV_PATH", "dpriv.jsonl")):
+            monkeypatch.setattr(J, name, str(tmp_path / rel))
+
+    def test_connect_raises_after_timeout_and_returns_fast(self):
+        import time as _t
+        t0 = _t.time()
+        with pytest.raises(J.ConnectStalled):
+            J.connect(self.Hang(3.0), timeout_s=0.3)
+        assert _t.time() - t0 < 2.0
+
+    def test_connect_ok_and_failure_paths(self):
+        class Ok:
+            def initialize(self):
+                return True
+
+        class Bad:
+            def initialize(self):
+                return False
+        assert J.connect(Ok(), timeout_s=1.0) is not None
+        with pytest.raises(RuntimeError):
+            J.connect(Bad(), timeout_s=1.0)
+
+    @pytest.mark.parametrize("cmd", ["daily", "s2", "diag"])
+    def test_every_job_logs_stalled_and_exits_cleanly(self, cmd, tmp_path, monkeypatch):
+        self._paths(tmp_path, monkeypatch)
+        rc = J.main([cmd, self.FLAG], mt5_mod=self.Hang(3.0), timeout_s=0.3)
+        assert rc == 0
+        recs = L.ChainLog(str(tmp_path / "dsig.jsonl")).records()          # dry-run log (diag and dry daily/s2)
+        st = [r for r in recs if r["kind"] == "STALLED"]
+        assert len(st) == 1 and st[0]["payload"]["job"] == cmd and st[0]["payload"]["time_utc"] and st[0]["ts_utc"]
+        assert not (tmp_path / "sig.jsonl").exists() and L.ChainLog(str(tmp_path / "dsig.jsonl")).verify()[0]
+
+    def test_start_job_stall_goes_to_the_live_log_and_starts_nothing(self, tmp_path, monkeypatch):
+        self._paths(tmp_path, monkeypatch)
+        assert J.main(["start", self.FLAG], mt5_mod=self.Hang(3.0), timeout_s=0.3) == 0
+        kinds = [r["kind"] for r in L.ChainLog(str(tmp_path / "sig.jsonl")).records()]
+        assert kinds == ["STALLED"]
+
+    def test_report_counts_stalled_as_missed_run(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        sig.append("STALLED", {"key": "STALLED-daily-x", "job": "daily", "time_utc": "2027-01-05T20:55:00"})
+        txt = RP.monthly_report(priv.records(), sig.records(), "2027-01")
+        assert "Stalled runs" in txt and "(MT5 connect timeout; each counts as a missed run): 1" in txt and "daily at 2027-01-05T20:55:00" in txt
