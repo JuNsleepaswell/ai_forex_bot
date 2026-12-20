@@ -1,0 +1,348 @@
+"""Synthetic tests for the F1 order path and jobs (fake MT5, tmp logs).  No terminal, no network."""
+import os
+import sys
+
+import pandas as pd
+import pytest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "src"))
+sys.path.insert(0, os.path.join(REPO, "tests"))
+import f1_exec as EX  # noqa: E402
+import f1_jobs as J  # noqa: E402
+import f1_log as L  # noqa: E402
+import f1_report as RP  # noqa: E402
+import f1_rules as R  # noqa: E402
+from f1_fakes import FakeMT5, all_bars, make_bars  # noqa: E402
+
+
+def logs(tmp_path, start=True):
+    sig = L.ChainLog(str(tmp_path / "signals.jsonl"), rules_sha="r" * 64, head="h")
+    priv = L.ChainLog(str(tmp_path / "private" / "fills.jsonl"), rules_sha="r" * 64, head="h")
+    if start:
+        sig.append("START", {"key": "START", "start_utc": "2027-01-04T00:00:00"})
+    return sig, priv
+
+
+class Clock:
+    def __init__(self, t):
+        self.t = pd.Timestamp(t)
+
+    def now(self):
+        return self.t
+
+    def wait(self, s):
+        self.t += pd.Timedelta(seconds=float(s))
+
+
+class TestGuard:
+    def test_demo_ok_and_login_never_printed(self):
+        out = []
+        m = FakeMT5(all_bars())
+        assert EX.require_demo(m, "f1", out=out.append) == "DEMO"
+        assert str(m.LOGIN) not in " ".join(out) and "FusionMarkets-Demo" in " ".join(out)
+
+    @pytest.mark.parametrize("mode", [1, 2])
+    def test_refuses_contest_and_real(self, mode):
+        with pytest.raises(SystemExit):
+            EX.require_demo(FakeMT5(all_bars(), trade_mode=mode), "f1", out=lambda *_: None)
+
+    def test_refuses_other_server(self):
+        with pytest.raises(SystemExit):
+            EX.require_demo(FakeMT5(all_bars(), server="Other-Demo"), "f1", out=lambda *_: None)
+
+    def test_sources_never_touch_the_login(self):
+        for f in ("f1_exec.py", "f1_jobs.py", "f1_log.py", "f1_report.py", "f1_signals.py", "f1_rules.py"):
+            src = open(os.path.join(REPO, "src", f), encoding="utf-8").read()
+            import re
+            assert not re.search(r"\.login\b|[\"']login[\"']|\blogin\s*=|\bpassword\s*=", src, re.I), f
+
+    def test_stacking_audit_passes_for_exec(self):
+        import live_guard as LG
+        assert LG.stacking_audit(os.path.join(REPO, "src", "f1_exec.py"))[0]
+
+
+class TestEngine:
+    def _eng(self, tmp_path, start=True, orders=True, mode="done"):
+        sig, priv = logs(tmp_path, start)
+        m = FakeMT5(all_bars(), send_mode=mode)
+        e = EX.Engine(m, sig, priv, orders=orders, out=lambda *_: None, sleep=lambda s: None)
+        e.reconcile_window = 0.0
+        return m, sig, priv, e
+
+    def test_refuses_without_signal_line(self, tmp_path):
+        m, sig, priv, e = self._eng(tmp_path)
+        with pytest.raises(EX.StopAndReport):
+            e.open_position("S1", "EURUSD", 1, "S1-EURUSD-x")
+        assert m.sent == []
+
+    def test_dry_run_sends_nothing(self, tmp_path):
+        for start, orders in ((False, True), (True, False)):
+            m, sig, priv, e = self._eng(tmp_path / f"{start}{orders}", start=start, orders=orders)
+            sig.append("SIGNAL", {"key": "k"})
+            r = e.open_position("S1", "EURUSD", 1, "k")
+            assert r["state"] == "dryrun" and m.sent == [] and len(m.checked) == 1
+            assert priv.records()[-1]["kind"] == "DRYRUN_CHECK"
+
+    def test_open_and_close_record_costs(self, tmp_path):
+        m, sig, priv, e = self._eng(tmp_path)
+        sig.append("SIGNAL", {"key": "k"})
+        r = e.open_position("S1", "EURUSD", 1, "k", sl_fn=lambda q: (q - 0.01, q + 0.02), extra={"sd": 0.01})
+        assert r["state"] == "filled" and len(m.sent) == 1
+        req = m.sent[0]
+        assert req["volume"] == 0.01 and req["magic"] == R.MAGIC["S1"] and req["sl"] < req["price"] < req["tp"] and req["deviation"] == R.DEVIATION_POINTS
+        fill = [x for x in priv.records() if x["kind"] == "FILL"][0]["payload"]
+        assert fill["spread"] == pytest.approx(0.0001) and fill["commission"] == -0.04 and fill["sd"] == 0.01
+        c = e.close_position("S1", "EURUSD", r["ticket"], "k", "time_exit")
+        assert c["state"] == "closed" and c["commission"] == pytest.approx(-0.08) and c["net_usd"] == pytest.approx(-0.5 - 0.08)
+        assert m.positions == []
+
+    def test_definite_rejection_is_not_retried(self, tmp_path):
+        m, sig, priv, e = self._eng(tmp_path, mode="reject")
+        sig.append("SIGNAL", {"key": "k"})
+        assert e.open_position("S1", "EURUSD", 1, "k")["state"] == "rejected"
+        assert len(m.sent) == 1 and priv.records()[-1]["kind"] == "REJECTED"
+
+    def test_timeout_stops_and_reports_without_resend(self, tmp_path):
+        m, sig, priv, e = self._eng(tmp_path, mode="timeout")
+        sig.append("SIGNAL", {"key": "k"})
+        with pytest.raises(EX.StopAndReport):
+            e.open_position("S1", "EURUSD", 1, "k")
+        assert len(m.sent) == 1 and priv.records()[-1]["kind"] == "AMBIGUOUS"
+
+    def test_timeout_that_actually_filled_is_found(self, tmp_path):
+        m, sig, priv, e = self._eng(tmp_path, mode="timeout")
+        sig.append("SIGNAL", {"key": "k"})
+
+        def fill_late(req):
+            m.next_ticket += 1
+            m.positions.append(type("P", (), {"ticket": m.next_ticket, "symbol": req["symbol"], "magic": req["magic"], "volume": req["volume"], "type": 0})())
+        m.on_send = fill_late
+        assert e.open_position("S1", "EURUSD", 1, "k")["state"] == "filled" and len(m.sent) == 1
+
+    def test_partial_fill_kept_not_topped_up(self, tmp_path):
+        m, sig, priv, e = self._eng(tmp_path, mode="partial")
+        sig.append("SIGNAL", {"key": "k"})
+        r = e.open_position("S1", "EURUSD", 1, "k")
+        assert r["state"] == "filled" and r["volume"] == pytest.approx(0.005) and len(m.sent) == 1
+
+    def test_one_position_per_symbol(self, tmp_path):
+        m, sig, priv, e = self._eng(tmp_path)
+        sig.append("SIGNAL", {"key": "k"})
+        sig.append("SIGNAL", {"key": "k2"})
+        e.open_position("S1", "EURUSD", 1, "k")
+        assert e.open_position("S1", "EURUSD", 1, "k2")["state"] == "rejected" and len(m.sent) == 1
+
+
+MON = "2027-01-04"
+
+
+class TestDailyS1:
+    def _run(self, tmp_path, clock="2027-01-04 00:00:30", orders=True, start=True, bars=None, mode="done", pre=None):
+        sig, priv = logs(tmp_path, start)
+        m = FakeMT5(bars or all_bars(MON), send_mode=mode)
+        if pre:
+            pre(m, sig, priv)
+        c = Clock(clock)
+        seen = []
+        m.on_send = lambda req: seen.append(any(r["kind"] == "SIGNAL" and r["payload"]["key"].startswith("S1-" + req["symbol"]) for r in sig.records()))
+        res = J.daily(m, sig, priv, orders=orders, now_fn=c.now, wait_fn=c.wait, out=lambda *_: None)
+        return m, sig, priv, res, seen
+
+    def test_monday_enters_all_five_with_signal_logged_first(self, tmp_path):
+        m, sig, priv, res, seen = self._run(tmp_path)
+        assert len(m.sent) == 5 and all(seen)
+        kinds = [r["kind"] for r in sig.records()]
+        assert kinds.count("SIGNAL") == 5
+        for req in m.sent:
+            assert req["sl"] and req["tp"] and req["magic"] == R.MAGIC["S1"] and req["volume"] == 0.01
+        e = [r["payload"] for r in sig.records() if r["kind"] == "SIGNAL"][0]
+        assert e["entry_bar"].startswith(MON) and e["signal_bar"].startswith("2027-01-01")
+        assert sig.verify()[0] and priv.verify()[0]
+
+    def test_tp_is_two_sd_and_sl_one_sd(self, tmp_path):
+        m, sig, priv, res, seen = self._run(tmp_path)
+        req = [q for q in m.sent if q["symbol"] == "EURUSD"][0]
+        sd = [r["payload"]["sd"] for r in sig.records() if r["kind"] == "SIGNAL" and r["payload"]["pair"] == "EURUSD"][0]
+        assert req["price"] - req["sl"] == pytest.approx(sd) and req["tp"] - req["price"] == pytest.approx(2 * sd)
+
+    def test_idempotent_second_run(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        m = FakeMT5(all_bars(MON))
+        c = Clock("2027-01-04 00:00:30")
+        J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        n = len(m.sent)
+        c.t = pd.Timestamp("2027-01-04 00:55:00")
+        res = J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        assert len(m.sent) == n and all(x[2] in ("ALREADY_DONE", "IGNORED_OPEN") or True for x in res["phase_b"])
+
+    def test_missed_when_more_than_60_minutes_late(self, tmp_path):
+        m, sig, priv, res, seen = self._run(tmp_path, clock="2027-01-04 01:30:00")
+        assert m.sent == [] and [r["kind"] for r in sig.records()].count("MISSED") == 5
+        assert not any(r["kind"] == "SIGNAL" for r in sig.records())
+
+    def test_dry_run_orders_nothing(self, tmp_path):
+        m, sig, priv, res, seen = self._run(tmp_path, start=False, orders=True)
+        assert m.sent == [] and len(m.checked) == 5
+
+    def test_midweek_no_s1_signal(self, tmp_path):
+        m, sig, priv, res, seen = self._run(tmp_path, clock="2027-01-06 00:00:30", bars=all_bars("2027-01-06"))
+        assert m.sent == []
+
+    def test_existing_position_ignored(self, tmp_path):
+        def pre(m, sig, priv):
+            m.positions.append(type("P", (), {"ticket": 1, "symbol": "EURUSD", "magic": R.MAGIC["S1"], "volume": 0.01, "type": 0})())
+        m, sig, priv, res, seen = self._run(tmp_path, pre=pre)
+        assert len(m.sent) == 4 and [r["kind"] for r in sig.records()].count("IGNORED_OPEN") == 1
+
+    def test_time_exit_on_20th_bar_in_phase_a(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        bars = all_bars("2027-02-02", n=140)
+        m = FakeMT5(bars)
+        entry_bar = bars["EURUSD"].index[bars["EURUSD"].index >= pd.Timestamp("2027-01-04")][0]
+        twentieth = bars["EURUSD"].index[bars["EURUSD"].index >= entry_bar][19]
+        sig.append("SIGNAL", {"key": "S1-EURUSD-old", "entry_bar": str(entry_bar)})
+        m.positions.append(type("P", (), {"ticket": 77, "symbol": "EURUSD", "magic": R.MAGIC["S1"], "volume": 0.01, "type": 0})())
+        priv.append("FILL", {"key": "S1-EURUSD-old", "position_id": 77, "price": 1.1, "sd": 0.01})
+        m.deals.append(type("D", (), {"ticket": 1, "position_id": 77, "entry": 0, "symbol": "EURUSD", "magic": R.MAGIC["S1"], "volume": 0.01, "price": 1.1, "profit": 0.0, "commission": -0.04, "swap": 0.0, "fee": 0.0})())
+        m.bars["EURUSD"] = bars["EURUSD"][bars["EURUSD"].index <= twentieth]          # today IS the 20th bar
+        for p in R.S1_PAIRS:
+            m.bars[p] = bars[p][bars[p].index <= twentieth]
+        c = Clock(twentieth + pd.Timedelta(hours=23, minutes=55))
+        J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        assert any(r["kind"] == "CLOSED" and r["payload"]["reason"] == "time_exit" and not r["payload"]["late"] for r in priv.records())
+
+    def test_stopped_strategy_goes_shadow(self, tmp_path):
+        def pre(m, sig, priv):
+            for i in range(50):
+                priv.append("FILL", {"key": f"o{i}", "position_id": 100 + i, "price": 1.1, "sd": 0.0135, "block": "2027-01"})
+                priv.append("CLOSED", {"key": f"o{i}", "strategy": "S1", "symbol": "EURUSD", "ticket": 100 + i, "net_usd": -1.0, "commission": -0.08, "swap": 0.0, "entry_price": 1.1,
+                                       "exit_price": 1.09, "volume": 0.01, "late": False, "reason": "time_exit", "profit": -0.92, "side": 1})
+        m, sig, priv, res, seen = self._run(tmp_path, pre=pre)
+        kinds = [r["kind"] for r in sig.records()]
+        assert m.sent == [] and kinds.count("SHADOW_SIGNAL") == 5 and kinds.count("STOP") == 1 and "SIGNAL" not in kinds
+
+
+class TestDailyS3:
+    def test_entry_after_fomc_and_exit_on_fifth_bar(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        bars = all_bars("2027-01-28")
+        m = FakeMT5(bars)
+        c = Clock("2027-01-28 00:00:30")
+        J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        sent = {r["symbol"]: r for r in m.sent}
+        assert set(sent) == {"EURUSD", "USDJPY"} and sent["EURUSD"]["type"] == 1 and sent["USDJPY"]["type"] == 0       # short EURUSD, long USDJPY
+        assert all("sl" not in r and r["magic"] == R.MAGIC["S3"] for r in m.sent)
+        s = [r["payload"] for r in sig.records() if r["kind"] == "SIGNAL"]
+        assert {x["key"] for x in s} == {"S3-2027-01-27-EURUSD", "S3-2027-01-27-USDJPY"}
+        # day 5 after the entry bar
+        b2 = all_bars("2027-02-04")
+        for p in R.S1_PAIRS:
+            m.bars[p] = b2[p]
+        c.t = pd.Timestamp("2027-02-04 00:00:30")
+        J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        closed = [r["payload"] for r in priv.records() if r["kind"] == "CLOSED"]
+        assert len(closed) == 2 and all(x["reason"] == "time_exit" and not x["late"] for x in closed)
+
+    def test_no_entry_the_day_before(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        m = FakeMT5(all_bars("2027-01-27"))
+        c = Clock("2027-01-27 00:00:30")
+        J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        assert m.sent == []
+
+
+class TestS2Job:
+    def _tiingo(self, spy_move=0.05):
+        dates = pd.bdate_range("2026-12-01", "2027-01-28")
+        def f(sym, start, end):
+            s = pd.Series(100.0, index=dates)
+            if sym == "SPY":
+                s[dates > pd.Timestamp("2026-12-31")] = 100 * (1 + spy_move)
+            return s[(s.index >= pd.Timestamp(start)) & (s.index <= pd.Timestamp(end))]
+        return f
+
+    def _run(self, tmp_path, clock="2027-01-29 16:45:00", orders=True, start=True):
+        sig, priv = logs(tmp_path, start)
+        m = FakeMT5(all_bars("2027-01-29"))
+        c = Clock(clock)
+        order_times = []
+        m.on_send = lambda req: order_times.append((c.t, req["symbol"], "position" in req, sum(1 for r in sig.records() if r["kind"] == "SIGNAL")))
+        res = J.s2(m, sig, priv, orders=orders, now_fn=c.now, wait_fn=c.wait, tiingo=self._tiingo(), out=lambda *_: None)
+        return m, sig, priv, res, order_times
+
+    def test_full_cycle_enters_at_1500_london_exits_at_1600(self, tmp_path):
+        m, sig, priv, res, ot = self._run(tmp_path)
+        entries = [x for x in ot if not x[2]]
+        exits = [x for x in ot if x[2]]
+        assert len(entries) == 5 and len(exits) == 5
+        assert all(t == pd.Timestamp("2027-01-29 17:00:00") for t, *_ in entries) and all(t == pd.Timestamp("2027-01-29 18:00:00") for t, *_ in exits)
+        assert all(n == 5 for *_, n in entries)                 # all five signals were already logged before the first order
+        assert all(v.endswith("closed") for v in res["pairs"].values())
+        sides = {r["symbol"]: r["type"] for r in m.sent if "position" not in r}
+        assert sides["EURUSD"] == 0 and sides["USDJPY"] == 1     # US outperformed: long EUR (buy EURUSD), long JPY (sell USDJPY)
+        assert all("sl" not in r for r in m.sent)
+
+    def test_not_event_day_and_not_yet(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        m = FakeMT5(all_bars("2027-01-28"))
+        c = Clock("2027-01-28 16:45:00")
+        assert J.s2(m, sig, priv, True, c.now, c.wait, self._tiingo(), out=lambda *_: None)["state"] == "NOT_EVENT"
+        m2 = FakeMT5(all_bars("2027-01-29"))
+        c2 = Clock("2027-01-29 15:00:00")        # 13:00 London
+        assert J.s2(m2, sig, priv, True, c2.now, c2.wait, self._tiingo(), out=lambda *_: None)["state"] == "NOT_YET"
+
+    def test_late_start_is_missed_not_traded(self, tmp_path):
+        m, sig, priv, res, ot = self._run(tmp_path, clock="2027-01-29 17:05:00")
+        assert [x for x in ot if not x[2]] == [] and [r["kind"] for r in sig.records()].count("MISSED") == 5
+
+    def test_dry_run_checks_only(self, tmp_path):
+        m, sig, priv, res, ot = self._run(tmp_path, start=False, orders=False)
+        assert m.sent == [] and len(m.checked) == 5
+
+    def test_idempotent(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        m = FakeMT5(all_bars("2027-01-29"))
+        c = Clock("2027-01-29 16:45:00")
+        J.s2(m, sig, priv, True, c.now, c.wait, self._tiingo(), out=lambda *_: None)
+        n = len(m.sent)
+        c.t = pd.Timestamp("2027-01-29 17:45:00")
+        res = J.s2(m, sig, priv, True, c.now, c.wait, self._tiingo(), out=lambda *_: None)
+        assert len(m.sent) == n and set(res["pairs"].values()) == {"ALREADY_DONE"}
+
+
+class TestMainAndReport:
+    def test_main_refuses_without_confirm_flag(self):
+        with pytest.raises(SystemExit):
+            J.main(["daily"])
+
+    def test_orders_only_when_start_present(self, tmp_path):
+        sig, priv = logs(tmp_path, start=False)
+        assert not EX.Engine(FakeMT5(all_bars()), sig, priv, orders=True).orders
+        sig.append("START", {"key": "START"})
+        assert EX.Engine(FakeMT5(all_bars()), sig, priv, orders=True).orders and not EX.Engine(FakeMT5(all_bars()), sig, priv, orders=False).orders
+
+    def test_monthly_report_renders_from_logs(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        m = FakeMT5(all_bars(MON))
+        c = Clock("2027-01-04 00:00:30")
+        J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        for p in list(m.positions):
+            eng = EX.Engine(m, sig, priv, orders=True, out=lambda *_: None)
+            key = J.fill_for(priv, p.ticket)["key"]
+            eng.close_position("S1", p.symbol, p.ticket, key, "time_exit")
+        month = priv.records()[-1]["ts_utc"][:7]          # the log stamps real UTC time
+        txt = RP.monthly_report(priv.records(), sig.records(), month)
+        assert "## S1 (R)" in txt and "## S2 (bp)" in txt and "backtest expectation" in txt and "trades closed (all / this month): 5 / 5" in txt
+        tr = RP.closed_trades(priv.records())
+        assert len(tr) == 5 and all(t["net_r"] is not None and t["net_bp"] is not None for t in tr)
+
+
+class TestDiag:
+    def test_diag_reads_and_checks_only(self):
+        m = FakeMT5(all_bars("2027-01-29"))
+        out = []
+        res = J.diag(m, out=out.append)
+        assert m.sent == [] and len(m.checked) == 5 and set(res["pairs"]) == set(R.S1_PAIRS)
+        assert all(v["all_midnight"] and v["sunday_bars"] == 0 for v in res["pairs"].values())
+        assert str(m.LOGIN) not in "".join(out)

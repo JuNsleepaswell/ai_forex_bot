@@ -9,7 +9,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "src"))
 import f1_rules as r  # noqa: E402
 
-GATES_COMMIT = "PENDING"
+GATES_COMMIT = "b14de4b"
 KEY = "# PRE-COMMITTED CONSTANTS AND GATES"
 IMPL_MARK = "# IMPLEMENTATION (added after"
 
