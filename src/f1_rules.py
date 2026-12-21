@@ -209,6 +209,7 @@ def amendment2_sha(path: str | None = None) -> str:
 
 AMENDMENTS = ["2026-12-21 (pre-START) A1: S1/S3 entries at server 01:00:20 (first H1 bar after rollover) instead of the D1 open; see the AMENDMENT 1 block",
               "2026-12-21 (pre-START) A2: S3 exits at server 01:00:20 of the same exit day instead of the D1 open; see the AMENDMENT 2 block"]     # dated post-freeze decisions ONLY
-NOTES = ["2026-12-21 logging only (dry run): at each 23:55 S1 exit check a SPREAD_SAMPLE record holds spread_points of all 5 pairs, with or without a position",
+NOTES = ["2026-12-21 logging only (dry run): the entry job writes a SPREAD_SAMPLE (label ENTRY_01_00) with spread_points of all 5 pairs at 01:00:20 server on every run that waits for or reaches 01:00, even if no entry is due; not written when orders are live",
+         "2026-12-21 logging only (dry run): at each 23:55 S1 exit check a SPREAD_SAMPLE record holds spread_points of all 5 pairs, with or without a position",
          "2026-12-21 logging only (no rule): every daily/entry/s2 run writes a RUN record (job, trigger time, NOT_YET / ACTED / MISSED / STALLED / STOPPED); every pair evaluated writes SIGNAL or NO_SIGNAL with a reason",
          "2026-12-21 BUG (found in the dry run, fixed): the daily job polled only EURUSD for the new D1 bar and silently skipped any pair whose own bar did not exist yet (GBPUSD: first tick 00:05:00, job ran 00:02:05); no record was written"]

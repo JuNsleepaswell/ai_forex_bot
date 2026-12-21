@@ -240,6 +240,8 @@ def entry(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
         now = now_fn()
     late = (now - (today + pd.Timedelta(hours=R.A1_ENTRY_SERVER_HOUR))).total_seconds() / 60.0 > R.A1_ENTRY_MISSED_MIN
     day = str(today.date())
+    if not orders:                                 # LOGGING ONLY (dry run): spreads of all pairs at 01:00:20, even if no entry is due
+        spread_sample(mt5, priv, now, "ENTRY_01_00")
     close_due(mt5, sig, priv, eng, res, now, s3_late=late)           # S3 exits at 01:00:20 (Amendment 2) and any S1 exit still due (never skipped)
     for pair in R.S1_PAIRS:
         done, _ = SG.split_forming(load_d1(mt5, pair), now)

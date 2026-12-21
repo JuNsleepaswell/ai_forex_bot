@@ -651,6 +651,24 @@ class TestSpreadSamples:
         J.daily(FakeMT5(all_bars(MON)), sig2, priv2, True, c.now, c.wait, out=lambda *_: None)
         assert not [r for r in priv2.records() if r["kind"] == "SPREAD_SAMPLE"]
 
+    def test_entry_job_samples_every_pair_at_0100_even_when_no_entry_is_due(self, tmp_path):
+        sig, priv = logs(tmp_path, start=False)
+        c = Clock("2027-01-05 00:55:00")                     # a Tuesday: waits to 01:00:20, no S1 week-start entry
+        J.entry(FakeMT5(all_bars(MON)), sig, priv, False, c.now, c.wait, out=lambda *_: None)
+        smp = [r["payload"] for r in priv.records() if r["kind"] == "SPREAD_SAMPLE"]
+        assert {x["symbol"] for x in smp} == set(R.S1_PAIRS) and len(smp) == 5
+        assert all(x["label"] == "ENTRY_01_00" and x["spread_points"] > 0 and x["server_time"].startswith("2027-01-05 01:00:20") for x in smp)
+
+    def test_entry_sample_not_written_when_an_hour_early_or_orders_are_live(self, tmp_path):
+        sig, priv = logs(tmp_path, start=False)
+        c = Clock("2027-01-04 22:55:00")
+        J.entry(FakeMT5(all_bars(MON)), sig, priv, False, c.now, c.wait, out=lambda *_: None)
+        assert not [r for r in priv.records() if r["kind"] == "SPREAD_SAMPLE"]
+        sig2, priv2 = logs(tmp_path / "live", start=True)
+        c2 = Clock("2027-01-05 00:55:00")
+        J.entry(FakeMT5(all_bars(MON)), sig2, priv2, True, c2.now, c2.wait, out=lambda *_: None)
+        assert not [r for r in priv2.records() if r["kind"] == "SPREAD_SAMPLE"]
+
     def test_a_sample_alone_is_not_an_acted_run(self):
         assert J.run_result(["SPREAD_SAMPLE"] * 5) == "NOT_YET"
 
