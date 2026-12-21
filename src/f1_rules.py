@@ -180,6 +180,35 @@ def amendment1_sha(path: str | None = None) -> str:
     return hashlib.sha256(amendment1_text(path).encode("utf-8")).hexdigest()
 
 
-AMENDMENTS = ["2026-12-21 (pre-START) A1: S1/S3 entries at server 01:00:20 (first H1 bar after rollover) instead of the D1 open; see the AMENDMENT 1 block"]     # dated post-freeze decisions ONLY
-NOTES = ["2026-12-21 logging only (no rule): every daily/entry/s2 run writes a RUN record (job, trigger time, NOT_YET / ACTED / MISSED / STALLED / STOPPED); every pair evaluated writes SIGNAL or NO_SIGNAL with a reason",
+# =============================================================================================
+# AMENDMENT 2 CONSTANTS  (dated 2026-12-21; PRE-START; outside the frozen block, which is NOT edited; Amendment 1 is not edited either)
+# =============================================================================================
+# WHAT: S3 EXITS move from the D1 open (server 00:00:20) to server A2_S3_EXIT_SERVER_HOUR:00:A2_S3_EXIT_DELAY_S = 01:00:20 on the SAME exit day.  Counting is unchanged: the exit day is the 5th D1 bar after the
+# entry D1 bar (S3_HOLD_BARS); an S3 position that is overdue (the exit day passed) is closed at 01:00:20 of the next job day and flagged LATE_EXIT; an exit is never skipped.  S3 entries stay at 01:00:20 (Amendment 1).
+# S1 time exits stay at 23:55 of the 20th bar (before rollover).  S2 is untouched.
+# WHY (rollover execution cost seen in the dry run; NO order, outcome or P&L has been seen): the 2026-12-21 dry run found first-tick spreads of 108 points (USDCAD) and 181 points (GBPUSD, first tick 00:05:00) around
+# the server 00:00-00:05 rollover against 6 to 10 on the other pairs; Amendment 1 moved the entries out of that window and the S3 exit at 00:00:20 sits in the same window.  Not tuned: one fixed clock time chosen before any order.
+A2_DATE = "2026-12-21"
+A2_S3_EXIT_SERVER_HOUR = 1
+A2_S3_EXIT_DELAY_S = 20
+# =============================================================================================
+# END AMENDMENT 2
+# =============================================================================================
+_A2_KEY = "# AMENDMENT 2 CONSTANTS"
+_A2_END = "# END AMENDMENT 2"
+
+
+def amendment2_text(path: str | None = None) -> str:
+    s = open(path or os.path.abspath(__file__), encoding="utf-8").read().replace("\r\n", "\n")
+    return s[s.index(_A2_KEY):s.index(_A2_END)].strip()
+
+
+def amendment2_sha(path: str | None = None) -> str:
+    return hashlib.sha256(amendment2_text(path).encode("utf-8")).hexdigest()
+
+
+AMENDMENTS = ["2026-12-21 (pre-START) A1: S1/S3 entries at server 01:00:20 (first H1 bar after rollover) instead of the D1 open; see the AMENDMENT 1 block",
+              "2026-12-21 (pre-START) A2: S3 exits at server 01:00:20 of the same exit day instead of the D1 open; see the AMENDMENT 2 block"]     # dated post-freeze decisions ONLY
+NOTES = ["2026-12-21 logging only (dry run): at each 23:55 S1 exit check a SPREAD_SAMPLE record holds spread_points of all 5 pairs, with or without a position",
+         "2026-12-21 logging only (no rule): every daily/entry/s2 run writes a RUN record (job, trigger time, NOT_YET / ACTED / MISSED / STALLED / STOPPED); every pair evaluated writes SIGNAL or NO_SIGNAL with a reason",
          "2026-12-21 BUG (found in the dry run, fixed): the daily job polled only EURUSD for the new D1 bar and silently skipped any pair whose own bar did not exist yet (GBPUSD: first tick 00:05:00, job ran 00:02:05); no record was written"]
