@@ -36,6 +36,8 @@ def check_frozen():
         raise Frozen("the frozen constants block does not match the pinned hash: REFUSING TO RUN")
     if R.amendment1_sha() != f1_pin.PINNED_AMENDMENT_1_SHA:
         raise Frozen("Amendment 1 does not match its pinned hash: REFUSING TO RUN")
+    if R.amendment2_sha() != f1_pin.PINNED_AMENDMENT_2_SHA:
+        raise Frozen("Amendment 2 does not match its pinned hash: REFUSING TO RUN")
 
 
 # ------------------------------------------------------------------------------------------------------------------------------ data access
@@ -146,8 +148,9 @@ def wait_forming(mt5, pair, now_fn, wait_fn, max_s: int = 300):
     return done, form, now
 
 
-def close_due(mt5, sig, priv, eng, res, now, in_a: bool = False, s3_late: bool = False):
-    """Time exits that are due.  S1: the 20th bar in phase A (not on a Sunday run: market shut), or overdue; S3: 5th bar after the entry bar.  Never skipped; overdue ones are flagged LATE_EXIT."""
+def close_due(mt5, sig, priv, eng, res, now, in_a: bool = False, s3_late: bool = False, s3: bool = True):
+    """Time exits that are due.  S1: the 20th bar in phase A (not on a Sunday run: market shut), or overdue; S3 (only if s3=True, i.e. from the entry job at 01:00:20, Amendment 2): the 5th bar after the entry bar.
+    Never skipped; overdue ones are flagged LATE_EXIT."""
     for p in open_positions(mt5, "S1"):
         key = fill_for(priv, p.ticket).get("key", "")
         eb = signal_for(sig, key).get("entry_bar")
@@ -157,7 +160,7 @@ def close_due(mt5, sig, priv, eng, res, now, in_a: bool = False, s3_late: bool =
         if (due == 1 and in_a and now.weekday() != 6) or due == 2:
             r = eng.close_position("S1", p.symbol, p.ticket, key, "time_exit", late=(due == 2))
             res["phase_a"].append((p.symbol, r["state"]))
-    for p in open_positions(mt5, "S3"):
+    for p in (open_positions(mt5, "S3") if s3 else []):
         key = fill_for(priv, p.ticket).get("key", "")
         eb = signal_for(sig, key).get("entry_bar")
         if not eb:
@@ -168,16 +171,28 @@ def close_due(mt5, sig, priv, eng, res, now, in_a: bool = False, s3_late: bool =
             res["phase_b"].append((p.symbol, "s3_exit", r["state"]))
 
 
+def spread_sample(mt5, priv, now, label: str):
+    """LOGGING ONLY (dry run): the spread of every F1 pair at this moment, with or without a position, to see whether the 23:55 exit check is clean.  Market data, no account data."""
+    for pair in R.S1_PAIRS:
+        tick, info = mt5.symbol_info_tick(pair), mt5.symbol_info(pair)
+        pt = getattr(info, "point", None)
+        ok = tick is not None and pt
+        priv.append("SPREAD_SAMPLE", {"key": f"SPREAD-{label}-{pair}-{pd.Timestamp(now).strftime('%Y%m%dT%H%M')}", "label": label, "symbol": pair, "server_time": str(now),
+                                      "spread_points": round(float(tick.ask - tick.bid) / pt, 1) if ok else None, "tick_time": getattr(tick, "time", None) if tick is not None else None})
+
+
 def daily(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=print) -> dict:
-    """EXITS ONLY.  Phase A (server 23:50-23:59): S1 positions on their 20th D1 bar are closed.  Then it waits for the new D1 bar (00:00:20) and closes S3 positions on their 5th bar after the entry bar and any overdue
-    S1 position.  Entries are the job of entry() (Amendment 1).  Anything else returns NOT_YET."""
+    """EXITS OF S1 ONLY.  Phase A (server 23:50-23:59): S1 positions on their 20th D1 bar are closed (and, in the dry run, the spreads of all pairs are sampled).  Then it waits for the new D1 bar (00:00:20) and
+    closes any overdue S1 position.  S3 exits (Amendment 2) and all entries (Amendment 1) are the job of entry() at 01:00:20.  Anything else returns NOT_YET."""
     now_fn = now_fn or (lambda: server_now(mt5))
     wait_fn = wait_fn or time.sleep
     eng = EX.Engine(mt5, sig, priv, orders=orders, out=out, sleep=wait_fn)
     res = {"phase_a": [], "phase_b": [], "state": "ok"}
     now = now_fn()
     in_a = now.hour == 23 and now.minute >= 50
-    close_due(mt5, sig, priv, eng, res, now, in_a=in_a)
+    if in_a and not eng.orders:
+        spread_sample(mt5, priv, now, "S1_EXIT_CHECK")
+    close_due(mt5, sig, priv, eng, res, now, in_a=in_a, s3=False)
     for p in open_positions(mt5, "S2"):
         if SG.server_to_london(now) >= SG.server_to_london(now).normalize() + pd.Timedelta(hours=16, minutes=R.MISSED_MIN_S2):
             key = fill_for(priv, p.ticket).get("key", "")
@@ -189,7 +204,7 @@ def daily(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
     if in_a:
         wait_fn(max(0.0, (now.normalize() + pd.Timedelta(days=1, seconds=20) - now).total_seconds()))
         now = now_fn()
-    held = {p.symbol for p in open_positions(mt5, "S3")} | {p.symbol for p in open_positions(mt5, "S1")}
+    held = {p.symbol for p in open_positions(mt5, "S1")}
     for sym in sorted(held) or ["EURUSD"]:
         _, form, now = wait_forming(mt5, sym, now_fn, wait_fn)       # each held symbol's own new bar (or EURUSD as the marker when nothing is held)
         if len(form) == 0:
@@ -197,7 +212,7 @@ def daily(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
     if res["state"] == "NOT_YET":
         return res
     late = minutes_late(now, now.normalize()) > R.MISSED_MIN_DAILY
-    close_due(mt5, sig, priv, eng, res, now, s3_late=late)
+    close_due(mt5, sig, priv, eng, res, now, s3_late=late, s3=False)
     return res
 
 
@@ -208,7 +223,7 @@ def nosignal(sig, strategy: str, pair: str, day: str, reason: str, extra=None):
 
 
 def entry(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=print) -> dict:
-    """S1 and S3 ENTRIES at server A1_ENTRY_SERVER_HOUR:00:A1_ENTRY_DELAY_S (Amendment 1: the first H1 bar after the daily rollover).  Every pair evaluated writes SIGNAL or NO_SIGNAL (reason), except
+    """S3 EXITS (Amendment 2) and S1 and S3 ENTRIES at server A1_ENTRY_SERVER_HOUR:00:A1_ENTRY_DELAY_S (Amendment 1: the first H1 bar after the daily rollover).  Every pair evaluated writes SIGNAL or NO_SIGNAL (reason), except
     a non-week-start day for S1, where S1 is simply not evaluated.  The signal uses only COMPLETED D1 bars, so it does not depend on the pair's new D1 bar existing."""
     now_fn = now_fn or (lambda: server_now(mt5))
     wait_fn = wait_fn or time.sleep
@@ -225,7 +240,7 @@ def entry(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
         now = now_fn()
     late = (now - (today + pd.Timedelta(hours=R.A1_ENTRY_SERVER_HOUR))).total_seconds() / 60.0 > R.A1_ENTRY_MISSED_MIN
     day = str(today.date())
-    close_due(mt5, sig, priv, eng, res, now, s3_late=late)           # retry any exit still due (never skipped)
+    close_due(mt5, sig, priv, eng, res, now, s3_late=late)           # S3 exits at 01:00:20 (Amendment 2) and any S1 exit still due (never skipped)
     for pair in R.S1_PAIRS:
         done, _ = SG.split_forming(load_d1(mt5, pair), now)
         s, why = SG.s1_signal(done, today)

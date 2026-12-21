@@ -104,7 +104,7 @@ class TestAmendment1:
             assert J.server_from_utc(u).hour == r.A1_ENTRY_SERVER_HOUR and (u + pd.Timedelta(hours=8)).hour == myt_h
 
 
-A2_COMMIT = "PENDING"
+A2_COMMIT = "e0ad327"
 
 
 class TestAmendment2:

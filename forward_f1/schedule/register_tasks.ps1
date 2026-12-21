@@ -7,9 +7,9 @@ Registers the two Windows Task Scheduler jobs for forward test F1.  NOT RUN AUTO
 Times are LOCAL PC time and assume the PC is on Malaysia time (UTC+8, no DST).  London/UK summer time moves the London clock by an hour, so each job has TWO triggers; the job itself decides (from the
 PC clock and the frozen rule server = London + 2h) whether it is the right moment, exits quietly (NOT_YET) when it is early, and is idempotent when it runs twice.
 
-  F1_Daily  Mon-Sat 04:55 and 05:55 : server 23:55 -> EXITS only (S1 20th-bar exits at 23:55, S3 5th-bar exits at the new D1 bar 00:00:20).  UK winter: 05:55 is the real run (04:55 = server 22:55 is early
+  F1_Daily  Mon-Sat 04:55 and 05:55 : server 23:55 -> S1 EXITS only (20th-bar exit at 23:55; dry run also samples all spreads at 23:55).  UK winter: 05:55 is the real run (04:55 = server 22:55 is early
                                       and does nothing); UK summer: 04:55 is the real run (05:55 = server 00:55 finds nothing left to do).
-  F1_Entry  Mon-Fri 05:55 and 06:55 : AMENDMENT 1 -- S1/S3 ENTRIES at server 01:00:20 (07:00 MYT in UK winter, 06:00 MYT in UK summer).  UK winter: 06:55 (= server 00:55) is the real run and waits to
+  F1_Entry  Mon-Fri 05:55 and 06:55 : AMENDMENTS 1+2 -- S3 EXITS and S1/S3 ENTRIES at server 01:00:20 (07:00 MYT in UK winter, 06:00 MYT in UK summer).  UK winter: 06:55 (= server 00:55) is the real run and waits to
                                       01:00:20 (05:55 = server 23:55 does nothing); UK summer: 05:55 (= server 00:55) is the real run (06:55 = server 01:55 finds everything ALREADY_DONE).
   F1_S2     Mon-Fri 21:45 and 22:45 : London 14:45 -> month-end job (only acts on the last SPY trading day of a month; otherwise NOT_EVENT).  UK summer: 21:45 is the real run;
                                       UK winter: 22:45 is the real run (21:45 = London 13:45 is early).  The process runs until 16:00 London (about 23:00 / 00:00 local).

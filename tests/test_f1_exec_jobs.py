@@ -330,9 +330,28 @@ class TestDailyS3:
         for p in R.S1_PAIRS:
             m.bars[p] = b2[p]
         c.t = pd.Timestamp("2027-02-04 00:00:30")
-        J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)                # Amendment 2: the D1-open job no longer closes S3
+        assert not [r for r in priv.records() if r["kind"] == "CLOSED"]
+        close_t = []
+        m.on_send = lambda req: close_t.append(c.t)
+        c.t = pd.Timestamp("2027-02-04 00:55:00")
+        J.entry(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)                # ... the 01:00:20 job does, on the same exit day
         closed = [r["payload"] for r in priv.records() if r["kind"] == "CLOSED"]
-        assert len(closed) == 2 and all(x["reason"] == "time_exit" and not x["late"] for x in closed)
+        assert len(closed) == 2 and all(x["reason"] == "time_exit" and not x["late"] and x["flag"] == "" for x in closed)
+        assert close_t and min(close_t) >= pd.Timestamp("2027-02-04 01:00:20")
+
+    def test_overdue_s3_exit_is_flagged_late_and_still_executed(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        m = FakeMT5(all_bars("2027-01-28"))
+        c = Clock("2027-01-28 00:55:00")
+        J.entry(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        b2 = all_bars("2027-02-05")                                                      # one day past the exit day (Thu 2027-02-04)
+        for p in R.S1_PAIRS:
+            m.bars[p] = b2[p]
+        c.t = pd.Timestamp("2027-02-05 00:55:00")
+        J.entry(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        closed = [r["payload"] for r in priv.records() if r["kind"] == "CLOSED"]
+        assert len(closed) == 2 and all(x["late"] and x["flag"] == "LATE_EXIT" for x in closed)
 
     def test_no_entry_the_day_before(self, tmp_path):
         sig, priv = logs(tmp_path)
@@ -611,3 +630,33 @@ class TestRunRecords:
             J.write_run(sig, "daily", "2027-01-05T20:55:00", "2027-01-05 23:55:00", res)
         txt = RP.monthly_report(priv.records(), sig.records(), "2027-01")
         assert "Job runs: 5 (ACTED 1, NOT_YET 2, MISSED 1, STALLED 1, STOPPED 0)" in txt
+
+
+class TestSpreadSamples:
+    def test_every_pair_sampled_at_2355_without_a_position_in_the_dry_run(self, tmp_path):
+        sig, priv = logs(tmp_path, start=False)
+        m = FakeMT5(all_bars(MON))
+        c = Clock("2027-01-03 23:55:00")
+        res = J.daily(m, sig, priv, False, c.now, c.wait, out=lambda *_: None)
+        smp = [r["payload"] for r in priv.records() if r["kind"] == "SPREAD_SAMPLE"]
+        assert {x["symbol"] for x in smp} == set(R.S1_PAIRS) and all(x["spread_points"] > 0 and x["label"] == "S1_EXIT_CHECK" and x["server_time"].startswith("2027-01-03 23:55") for x in smp)
+        assert m.sent == [] and not [r for r in sig.records() if r["kind"] in ("SIGNAL", "NO_SIGNAL")]
+
+    def test_not_sampled_off_2355_or_when_orders_are_live(self, tmp_path):
+        sig, priv = logs(tmp_path, start=False)
+        J.daily(FakeMT5(all_bars(MON)), sig, priv, False, Clock("2027-01-04 00:00:30").now, Clock("2027-01-04 00:00:30").wait, out=lambda *_: None)
+        assert not [r for r in priv.records() if r["kind"] == "SPREAD_SAMPLE"]
+        sig2, priv2 = logs(tmp_path / "live", start=True)
+        c = Clock("2027-01-03 23:55:00")
+        J.daily(FakeMT5(all_bars(MON)), sig2, priv2, True, c.now, c.wait, out=lambda *_: None)
+        assert not [r for r in priv2.records() if r["kind"] == "SPREAD_SAMPLE"]
+
+    def test_a_sample_alone_is_not_an_acted_run(self):
+        assert J.run_result(["SPREAD_SAMPLE"] * 5) == "NOT_YET"
+
+    def test_frozen_check_covers_amendment_2(self, monkeypatch):
+        import f1_pin
+        J.check_frozen()
+        monkeypatch.setattr(f1_pin, "PINNED_AMENDMENT_2_SHA", "0" * 64)
+        with pytest.raises(J.Frozen):
+            J.check_frozen()
