@@ -46,7 +46,7 @@ class FakeMT5:
         pass
 
     def symbol_info(self, symbol):
-        return NS(filling_mode=1)
+        return NS(filling_mode=1, point=1e-5, digits=5, volume_min=0.01, trade_contract_size=100000.0, spread=6)
 
     def symbol_info_tick(self, symbol):
         px = self.quote.get(symbol) or float(self.bars[symbol]["close"].iloc[-1])

@@ -138,7 +138,7 @@ MON = "2027-01-04"
 
 
 class TestDailyS1:
-    def _run(self, tmp_path, clock="2027-01-04 00:00:30", orders=True, start=True, bars=None, mode="done", pre=None):
+    def _run(self, tmp_path, clock="2027-01-04 00:55:00", orders=True, start=True, bars=None, mode="done", pre=None):
         sig, priv = logs(tmp_path, start)
         m = FakeMT5(bars or all_bars(MON), send_mode=mode)
         if pre:
@@ -146,7 +146,7 @@ class TestDailyS1:
         c = Clock(clock)
         seen = []
         m.on_send = lambda req: seen.append(any(r["kind"] == "SIGNAL" and r["payload"]["key"].startswith("S1-" + req["symbol"]) for r in sig.records()))
-        res = J.daily(m, sig, priv, orders=orders, now_fn=c.now, wait_fn=c.wait, out=lambda *_: None)
+        res = J.entry(m, sig, priv, orders=orders, now_fn=c.now, wait_fn=c.wait, out=lambda *_: None)
         return m, sig, priv, res, seen
 
     def test_monday_enters_all_five_with_signal_logged_first(self, tmp_path):
@@ -169,15 +169,15 @@ class TestDailyS1:
     def test_idempotent_second_run(self, tmp_path):
         sig, priv = logs(tmp_path)
         m = FakeMT5(all_bars(MON))
-        c = Clock("2027-01-04 00:00:30")
-        J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        c = Clock("2027-01-04 00:55:00")
+        J.entry(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
         n = len(m.sent)
-        c.t = pd.Timestamp("2027-01-04 00:55:00")
-        res = J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        c.t = pd.Timestamp("2027-01-04 01:55:00")
+        res = J.entry(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
         assert len(m.sent) == n and all(x[2] in ("ALREADY_DONE", "IGNORED_OPEN") or True for x in res["phase_b"])
 
     def test_missed_when_more_than_60_minutes_late(self, tmp_path):
-        m, sig, priv, res, seen = self._run(tmp_path, clock="2027-01-04 01:30:00")
+        m, sig, priv, res, seen = self._run(tmp_path, clock="2027-01-04 02:30:00")
         assert m.sent == [] and [r["kind"] for r in sig.records()].count("MISSED") == 5
         assert not any(r["kind"] == "SIGNAL" for r in sig.records())
 
@@ -186,7 +186,7 @@ class TestDailyS1:
         assert m.sent == [] and len(m.checked) == 5
 
     def test_midweek_no_s1_signal(self, tmp_path):
-        m, sig, priv, res, seen = self._run(tmp_path, clock="2027-01-06 00:00:30", bars=all_bars("2027-01-06"))
+        m, sig, priv, res, seen = self._run(tmp_path, clock="2027-01-06 00:55:00", bars=all_bars("2027-01-06"))
         assert m.sent == []
 
     def test_existing_position_ignored(self, tmp_path):
@@ -235,18 +235,17 @@ class TestTriggerTiming:
         sig, priv = logs(tmp_path)
         full, before = self._hidden("2027-01-01", MON)              # Friday bars only; Monday's bar appears at midnight
         m = FakeMT5(before)
-        c = Clock("2027-01-03 23:55:00")                             # server Sunday 23:55 (= 05:55 MYT in UK winter)
+        c = Clock("2027-01-04 00:55:00")                             # server Monday 00:55 (= 06:55 MYT in UK winter); entry is at 01:00:20
         waits, sent_at = [], []
 
         def wait(s):
             waits.append(s)
             c.wait(s)
-            if c.t >= pd.Timestamp(MON):
-                m.bars = full
         m.on_send = lambda req: sent_at.append(c.t)
-        res = J.daily(m, sig, priv, True, c.now, wait, out=lambda *_: None)
-        assert waits[0] == pytest.approx(320.0)                      # 5 min 20 s: waited for 00:00:20
-        assert len(m.sent) == 5 and all(t >= pd.Timestamp(MON) + pd.Timedelta(seconds=20) for t in sent_at)
+        m.bars = full
+        res = J.entry(m, sig, priv, True, c.now, wait, out=lambda *_: None)
+        assert waits[0] == pytest.approx(320.0)                      # 5 min 20 s: waited for 01:00:20
+        assert len(m.sent) == 5 and all(t >= pd.Timestamp(MON) + pd.Timedelta(hours=1, seconds=20) for t in sent_at)
         assert [r["kind"] for r in sig.records()].count("SIGNAL") == 5 and res["state"] == "ok"
 
     def test_an_hour_early_exits_and_touches_nothing(self, tmp_path):
@@ -255,6 +254,8 @@ class TestTriggerTiming:
         m = FakeMT5(before)
         c = Clock("2027-01-03 22:55:00")                             # server Sunday 22:55 (= 04:55 MYT in UK winter)
         waits = []
+        res = J.entry(m, sig, priv, True, c.now, lambda s: (waits.append(s), c.wait(s)), out=lambda *_: None)
+        assert res["state"] == "NOT_YET" and waits == [] and m.sent == [] and m.checked == []
         res = J.daily(m, sig, priv, True, c.now, lambda s: (waits.append(s), c.wait(s)), out=lambda *_: None)
         assert res["state"] == "NOT_YET" and waits == [] and m.sent == [] and m.checked == []
         assert [r["kind"] for r in sig.records()] == ["START"]
@@ -264,8 +265,9 @@ class TestTriggerTiming:
         sig, priv = logs(tmp_path)
         m = FakeMT5(all_bars("2027-01-06"))
         c = Clock("2027-01-06 22:55:00")
-        res = J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
-        assert res["state"] == "NOT_YET" and [r["kind"] for r in sig.records()] == ["START"]
+        for fn in (J.daily, J.entry):
+            res = fn(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+            assert res["state"] == "NOT_YET" and [r["kind"] for r in sig.records()] == ["START"]
 
     def test_friday_20th_bar_exit_happens_monday_flagged_late(self, tmp_path):
         sig, priv = logs(tmp_path)
@@ -316,8 +318,8 @@ class TestDailyS3:
         sig, priv = logs(tmp_path)
         bars = all_bars("2027-01-28")
         m = FakeMT5(bars)
-        c = Clock("2027-01-28 00:00:30")
-        J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        c = Clock("2027-01-28 00:55:00")
+        J.entry(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
         sent = {r["symbol"]: r for r in m.sent}
         assert set(sent) == {"EURUSD", "USDJPY"} and sent["EURUSD"]["type"] == 1 and sent["USDJPY"]["type"] == 0       # short EURUSD, long USDJPY
         assert all("sl" not in r and r["magic"] == R.MAGIC["S3"] for r in m.sent)
@@ -335,8 +337,8 @@ class TestDailyS3:
     def test_no_entry_the_day_before(self, tmp_path):
         sig, priv = logs(tmp_path)
         m = FakeMT5(all_bars("2027-01-27"))
-        c = Clock("2027-01-27 00:00:30")
-        J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        c = Clock("2027-01-27 00:55:00")
+        J.entry(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
         assert m.sent == []
 
 
@@ -413,8 +415,8 @@ class TestMainAndReport:
     def test_monthly_report_renders_from_logs(self, tmp_path):
         sig, priv = logs(tmp_path)
         m = FakeMT5(all_bars(MON))
-        c = Clock("2027-01-04 00:00:30")
-        J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        c = Clock("2027-01-04 00:55:00")
+        J.entry(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
         for p in list(m.positions):
             eng = EX.Engine(m, sig, priv, orders=True, out=lambda *_: None)
             key = J.fill_for(priv, p.ticket)["key"]
@@ -493,3 +495,119 @@ class TestConnectTimeout:
         sig.append("STALLED", {"key": "STALLED-daily-x", "job": "daily", "time_utc": "2027-01-05T20:55:00"})
         txt = RP.monthly_report(priv.records(), sig.records(), "2027-01")
         assert "Stalled runs" in txt and "(MT5 connect timeout; each counts as a missed run): 1" in txt and "daily at 2027-01-05T20:55:00" in txt
+
+
+
+class TestAmendment1Entry:
+    def test_entry_time_is_0100_20_not_the_d1_open(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        m = FakeMT5(all_bars(MON))
+        c = Clock("2027-01-04 00:02:05")                             # the dry-run time of 2026-12-21: inside the rollover spike
+        seen = []
+        m.on_send = lambda req: seen.append(c.t)
+        J.entry(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        assert len(m.sent) == 5 and min(seen) >= pd.Timestamp("2027-01-04 01:00:20")
+        s = [r["payload"] for r in sig.records() if r["kind"] == "SIGNAL"][0]
+        assert s["entry_bar"].startswith(MON) and s["entry_target_server"].startswith("2027-01-04 01:00:20")
+
+    def test_missed_is_counted_from_0100_not_from_midnight(self, tmp_path):
+        for clock, kind in (("2027-01-04 01:59:00", "SIGNAL"), ("2027-01-04 02:05:00", "MISSED")):
+            sig, priv = logs(tmp_path / clock[-8:-3].replace(":", ""))
+            J.entry(FakeMT5(all_bars(MON)), sig, priv, True, Clock(clock).now, Clock(clock).wait, out=lambda *_: None)
+            assert [r["kind"] for r in sig.records()].count(kind) == 5
+
+    def test_pair_without_its_own_new_d1_bar_still_gets_its_signal(self, tmp_path):
+        """GBPUSD 2026-12-21: its forming D1 bar did not exist yet and the pair was skipped silently.  The signal needs completed bars only."""
+        sig, priv = logs(tmp_path)
+        bars = all_bars(MON)
+        bars["GBPUSD"] = bars["GBPUSD"][bars["GBPUSD"].index < pd.Timestamp(MON)]
+        m = FakeMT5(bars)
+        J.entry(m, sig, priv, True, Clock("2027-01-04 01:00:30").now, Clock("2027-01-04 01:00:30").wait, out=lambda *_: None)
+        assert {r["payload"]["pair"] for r in sig.records() if r["kind"] == "SIGNAL"} == set(R.S1_PAIRS) and len(m.sent) == 5
+
+    def test_no_signal_record_with_reason_once_and_nothing_on_non_week_start(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        bars = all_bars(MON)
+        bars["USDCAD"] = bars["USDCAD"].tail(30)                       # too little history
+        m = FakeMT5(bars)
+        for _ in range(2):
+            J.entry(m, sig, priv, True, Clock("2027-01-04 01:00:30").now, Clock("2027-01-04 01:00:30").wait, out=lambda *_: None)
+        ns = [r["payload"] for r in sig.records() if r["kind"] == "NO_SIGNAL"]
+        assert len(ns) == 1 and ns[0]["pair"] == "USDCAD" and ns[0]["reason"] == "insufficient_history" and ns[0]["strategy"] == "S1"
+        sig2, priv2 = logs(tmp_path / "mid")
+        J.entry(FakeMT5(all_bars("2027-01-06")), sig2, priv2, True, Clock("2027-01-06 01:00:30").now, Clock("2027-01-06 01:00:30").wait, out=lambda *_: None)
+        assert [r["kind"] for r in sig2.records()] == ["START"]
+
+    def test_spread_logged_on_every_order_check(self, tmp_path):
+        sig, priv = logs(tmp_path, start=False)
+        m = FakeMT5(all_bars(MON))
+        J.entry(m, sig, priv, False, Clock("2027-01-04 01:00:30").now, Clock("2027-01-04 01:00:30").wait, out=lambda *_: None)
+        chk = [r["payload"] for r in priv.records() if r["kind"] == "DRYRUN_CHECK"]
+        assert len(chk) == 5 and all(c["spread_points"] is not None and c["spread_points"] > 0 and "tick_time" in c for c in chk)
+
+    def test_frozen_check_covers_the_amendment(self, monkeypatch):
+        import f1_pin
+        J.check_frozen()
+        monkeypatch.setattr(f1_pin, "PINNED_AMENDMENT_1_SHA", "0" * 64)
+        with pytest.raises(J.Frozen):
+            J.check_frozen()
+
+
+class TestRunRecords:
+    FLAG = "--i-understand-this-trades"
+
+    class Fake:
+        def initialize(self):
+            return True
+
+        def shutdown(self):
+            return None
+
+    def _go(self, monkeypatch, tmp_path, job, cmd="entry"):
+        for name, rel in (("SIG_PATH", "sig.jsonl"), ("DRY_SIG_PATH", "dsig.jsonl"), ("PRIV_PATH", "priv.jsonl"), ("DRY_PRIV_PATH", "dpriv.jsonl")):
+            monkeypatch.setattr(J, name, str(tmp_path / rel))
+        monkeypatch.setattr(EX, "require_demo", lambda *a, **k: "DEMO")
+        monkeypatch.setattr(J, cmd, job)
+        rc = J.main([cmd, self.FLAG], mt5_mod=self.Fake())
+        return rc, L.ChainLog(str(tmp_path / "dsig.jsonl")).records()
+
+    @pytest.mark.parametrize("cmd", ["daily", "entry", "s2"])
+    def test_not_yet(self, cmd, tmp_path, monkeypatch):
+        rc, recs = self._go(monkeypatch, tmp_path, lambda *a, **k: {"state": "NOT_YET"}, cmd)
+        run = [r["payload"] for r in recs if r["kind"] == "RUN"]
+        assert rc == 0 and len(run) == 1 and run[0]["job"] == cmd and run[0]["result"] == "NOT_YET" and run[0]["trigger_utc"] and run[0]["trigger_server"]
+
+    def test_acted_and_missed(self, tmp_path, monkeypatch):
+        def acted(mt5, sig, priv, orders):
+            sig.append("SIGNAL", {"key": "k1"})
+            return {"state": "ok"}
+        (tmp_path / "a").mkdir()
+        rc, recs = self._go(monkeypatch, tmp_path / "a", acted)
+        assert [r["payload"]["result"] for r in recs if r["kind"] == "RUN"] == ["ACTED"]
+
+        def missed(mt5, sig, priv, orders):
+            sig.append("MISSED", {"key": "k2"})
+            return {"state": "ok"}
+        (tmp_path / "b").mkdir()
+        rc, recs = self._go(monkeypatch, tmp_path / "b", missed)
+        assert [r["payload"]["result"] for r in recs if r["kind"] == "RUN"] == ["MISSED"]
+
+    def test_stop_and_report_is_a_run_result(self, tmp_path, monkeypatch):
+        def boom(mt5, sig, priv, orders):
+            raise EX.StopAndReport("x")
+        rc, recs = self._go(monkeypatch, tmp_path, boom)
+        assert rc == 3 and [r["payload"]["result"] for r in recs if r["kind"] == "RUN"] == ["STOPPED"]
+
+    def test_stall_writes_a_run_record_too(self, tmp_path, monkeypatch):
+        for name, rel in (("SIG_PATH", "sig.jsonl"), ("DRY_SIG_PATH", "dsig.jsonl"), ("PRIV_PATH", "priv.jsonl"), ("DRY_PRIV_PATH", "dpriv.jsonl")):
+            monkeypatch.setattr(J, name, str(tmp_path / rel))
+        assert J.main(["entry", self.FLAG], mt5_mod=TestConnectTimeout.Hang(3.0), timeout_s=0.3) == 0
+        recs = L.ChainLog(str(tmp_path / "dsig.jsonl")).records()
+        assert [r["kind"] for r in recs] == ["STALLED", "RUN"] and recs[1]["payload"]["result"] == "STALLED" and recs[1]["payload"]["job"] == "entry"
+
+    def test_report_summarises_runs(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        for res in ("ACTED", "NOT_YET", "NOT_YET", "MISSED", "STALLED"):
+            J.write_run(sig, "daily", "2027-01-05T20:55:00", "2027-01-05 23:55:00", res)
+        txt = RP.monthly_report(priv.records(), sig.records(), "2027-01")
+        assert "Job runs: 5 (ACTED 1, NOT_YET 2, MISSED 1, STALLED 1, STOPPED 0)" in txt

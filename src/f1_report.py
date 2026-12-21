@@ -128,6 +128,8 @@ def monthly_report(priv_records: list, sig_records: list, month: str, now=None) 
     ev = evaluate(trades, stops)
     lines = [f"# Forward test F1 monthly report: {month}", "", f"Generated from the logs only. Signal log lines: {len(sig_records)}; private log lines: {len(priv_records)}.", ""]
     miss = {st: sum(1 for r in sig_records if r["kind"] == "MISSED" and r["payload"].get("strategy") == st) for st in UNIT}
+    runs = [x["payload"]["result"] for x in sig_records if x["kind"] == "RUN"]
+    lines += [f"Job runs: {len(runs)} (" + ", ".join(f"{k} {runs.count(k)}" for k in ("ACTED", "NOT_YET", "MISSED", "STALLED", "STOPPED")) + ")", ""]
     stalled = [r for r in sig_records if r["kind"] == "STALLED"]
     lines += [f"Stalled runs (MT5 connect timeout; each counts as a missed run): {len(stalled)}" + ("".join(f"; {r['payload'].get('job')} at {r['payload'].get('time_utc')}" for r in stalled)), ""]
     for st in ("S1", "S2", "S3"):

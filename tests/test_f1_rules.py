@@ -69,7 +69,7 @@ class TestValues:
             assert any(f"src/f1_rules.py {g};" in ln for ln in rows), g
 
 
-A1_COMMIT = "PENDING"
+A1_COMMIT = "5e6582f"
 A1_KEY, A1_END = "# AMENDMENT 1 CONSTANTS", "# END AMENDMENT 1"
 
 

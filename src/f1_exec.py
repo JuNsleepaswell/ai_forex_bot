@@ -79,7 +79,9 @@ class Engine:
         req = self._request(strategy, symbol, side, volume, price, sl, tp)
         spread = float(tick.ask - tick.bid)
         chk = m.order_check(req)
-        base = {"key": key, "symbol": symbol, "side": side, "volume": volume, "quote": float(price), "spread": spread, "sl": sl, "tp": tp, "check_retcode": getattr(chk, "retcode", None)}
+        pt = getattr(m.symbol_info(symbol), "point", None)
+        base = {"key": key, "symbol": symbol, "side": side, "volume": volume, "quote": float(price), "spread": spread, "spread_points": (round(spread / pt, 1) if pt else None),
+                "tick_time": getattr(tick, "time", None), "sl": sl, "tp": tp, "check_retcode": getattr(chk, "retcode", None)}
         if not self.orders:
             self.priv.append("DRYRUN_CHECK", {**base, "check_comment": getattr(chk, "comment", None), **(extra or {})})
             return {"state": "dryrun", "check_retcode": base["check_retcode"]}
@@ -119,7 +121,9 @@ class Engine:
         req = self._request(strategy, symbol, side, p.volume, price, position=ticket)
         if not self.orders:
             chk = m.order_check(req)
-            self.priv.append("DRYRUN_CHECK", {"key": key, "symbol": symbol, "close": True, "check_retcode": getattr(chk, "retcode", None)})
+            pt = getattr(m.symbol_info(symbol), "point", None)
+            self.priv.append("DRYRUN_CHECK", {"key": key, "symbol": symbol, "close": True, "check_retcode": getattr(chk, "retcode", None),
+                                              "spread_points": (round(float(tick.ask - tick.bid) / pt, 1) if pt else None), "tick_time": getattr(tick, "time", None)})
             return {"state": "dryrun"}
         res = m.order_send(req)
         if OS.is_definite_rejection(res):

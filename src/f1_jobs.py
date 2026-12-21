@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scheduled jobs for forward test F1:  daily | s2 | diag | start | verify | report.   Orders are sent ONLY if the signal log holds a START record AND the job is given --orders; otherwise every order is an order_check (dry run).
+"""Scheduled jobs for forward test F1:  daily (exits) | entry (S1/S3 entries, Amendment 1) | s2 | diag | start | verify | report.   Orders are sent ONLY if the signal log holds a START record AND the job is given --orders; otherwise every order is an order_check (dry run).
 
 Requires the live_guard confirm flag; refuses anything but the FusionMarkets-Demo DEMO account; never reads or prints the login number.  Idempotent (a signal key already in the log is skipped)."""
 import json
@@ -34,6 +34,8 @@ class Frozen(RuntimeError):
 def check_frozen():
     if R.rules_sha() != f1_pin.PINNED_RULES_SHA:
         raise Frozen("the frozen constants block does not match the pinned hash: REFUSING TO RUN")
+    if R.amendment1_sha() != f1_pin.PINNED_AMENDMENT_1_SHA:
+        raise Frozen("Amendment 1 does not match its pinned hash: REFUSING TO RUN")
 
 
 # ------------------------------------------------------------------------------------------------------------------------------ data access
@@ -130,63 +132,31 @@ def minutes_late(server_t, bar_open) -> float:
     return (pd.Timestamp(server_t) - pd.Timestamp(bar_open)).total_seconds() / 60.0
 
 
-# ------------------------------------------------------------------------------------------------------------------------------ DAILY
-def daily(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=print) -> dict:
-    """Phase A (server 23:50-23:59): S1 time exits.  Phase B (the new bar): S3 exits, S1 and S3 entries.  Anything else returns NOT_YET / ALREADY_DONE."""
-    now_fn = now_fn or (lambda: server_now(mt5))
-    wait_fn = wait_fn or time.sleep
-    eng = EX.Engine(mt5, sig, priv, orders=orders, out=out, sleep=wait_fn)
-    res = {"phase_a": [], "phase_b": [], "state": "ok"}
+# ------------------------------------------------------------------------------------------------------------------------------ DAILY (exits) and ENTRY (Amendment 1: 01:00:20 server)
+def wait_forming(mt5, pair, now_fn, wait_fn, max_s: int = 300):
+    """Poll up to max_s seconds for THIS pair's own forming D1 bar (it appears with the pair's first tick; GBPUSD's first tick on 2026-12-21 came at 00:05:00).  Returns (done, form, now)."""
     now = now_fn()
-    # ---- exits first: S1 positions due or overdue, stale S2 positions
-    in_a = now.hour == 23 and now.minute >= 50
+    done, form = SG.split_forming(load_d1(mt5, pair), now)
+    waited = 0
+    while len(form) == 0 and waited < max_s:
+        wait_fn(5)
+        waited += 5
+        now = now_fn()
+        done, form = SG.split_forming(load_d1(mt5, pair), now)
+    return done, form, now
+
+
+def close_due(mt5, sig, priv, eng, res, now, in_a: bool = False, s3_late: bool = False):
+    """Time exits that are due.  S1: the 20th bar in phase A (not on a Sunday run: market shut), or overdue; S3: 5th bar after the entry bar.  Never skipped; overdue ones are flagged LATE_EXIT."""
     for p in open_positions(mt5, "S1"):
         key = fill_for(priv, p.ticket).get("key", "")
         eb = signal_for(sig, key).get("entry_bar")
         if not eb:
             continue
         due = SG.s1_time_exit_due(load_d1(mt5, p.symbol), eb)
-        # a 20th bar that ended on Friday cannot be closed on the Sunday run (market shut): it waits for Monday's first bar and is closed there, flagged LATE_EXIT
         if (due == 1 and in_a and now.weekday() != 6) or due == 2:
             r = eng.close_position("S1", p.symbol, p.ticket, key, "time_exit", late=(due == 2))
             res["phase_a"].append((p.symbol, r["state"]))
-    for p in open_positions(mt5, "S2"):
-        if SG.server_to_london(now) >= SG.server_to_london(now).normalize() + pd.Timedelta(hours=16, minutes=R.MISSED_MIN_S2):
-            key = fill_for(priv, p.ticket).get("key", "")
-            r = eng.close_position("S2", p.symbol, p.ticket, key, "stale_exit", late=True)
-            res["phase_a"].append((p.symbol, r["state"]))
-    # ---- an hour-early trigger (server 22:00-23:49) does nothing: the bar it belongs to is not open yet; the 23:50+ trigger waits and acts
-    if now.hour >= 22 and not in_a:
-        res["state"] = "NOT_YET"
-        return res
-    # ---- wait for the new bar if we are in phase A, then poll up to 5 minutes for the new bar to exist (it appears with the first tick)
-    if in_a:
-        target = now.normalize() + pd.Timedelta(days=1, seconds=20)
-        wait_fn(max(0.0, (target - now).total_seconds()))
-        now = now_fn()
-    done, form = SG.split_forming(load_d1(mt5, "EURUSD"), now)
-    for _ in range(60):
-        if len(form) or minutes_late(now_fn(), now.normalize()) > 5:
-            break
-        wait_fn(5)
-        now = now_fn()
-        done, form = SG.split_forming(load_d1(mt5, "EURUSD"), now)
-    if len(form) == 0:
-        res["state"] = "NOT_YET"
-        return res
-    bar_open = form.index[0]
-    if minutes_late(now, bar_open) < 0:
-        res["state"] = "NOT_YET"
-        return res
-    late = minutes_late(now, bar_open) > R.MISSED_MIN_DAILY
-    # S1 exits that only became due with this bar (20th bar was the previous trading day's Friday): executed now, never skipped
-    for p in open_positions(mt5, "S1"):
-        key = fill_for(priv, p.ticket).get("key", "")
-        eb = signal_for(sig, key).get("entry_bar")
-        if eb and SG.s1_time_exit_due(load_d1(mt5, p.symbol), eb) == 2:
-            r = eng.close_position("S1", p.symbol, p.ticket, key, "time_exit", late=True)
-            res["phase_a"].append((p.symbol, r["state"]))
-    # S3 exits (overdue are closed regardless of lateness)
     for p in open_positions(mt5, "S3"):
         key = fill_for(priv, p.ticket).get("key", "")
         eb = signal_for(sig, key).get("entry_bar")
@@ -194,25 +164,84 @@ def daily(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
             continue
         due = SG.s3_exit_due(load_d1(mt5, p.symbol), eb)
         if due >= 1:
-            r = eng.close_position("S3", p.symbol, p.ticket, key, "time_exit", late=(due == 2 or late))
+            r = eng.close_position("S3", p.symbol, p.ticket, key, "time_exit", late=(due == 2 or s3_late))
             res["phase_b"].append((p.symbol, "s3_exit", r["state"]))
-    # S1 entries
+
+
+def daily(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=print) -> dict:
+    """EXITS ONLY.  Phase A (server 23:50-23:59): S1 positions on their 20th D1 bar are closed.  Then it waits for the new D1 bar (00:00:20) and closes S3 positions on their 5th bar after the entry bar and any overdue
+    S1 position.  Entries are the job of entry() (Amendment 1).  Anything else returns NOT_YET."""
+    now_fn = now_fn or (lambda: server_now(mt5))
+    wait_fn = wait_fn or time.sleep
+    eng = EX.Engine(mt5, sig, priv, orders=orders, out=out, sleep=wait_fn)
+    res = {"phase_a": [], "phase_b": [], "state": "ok"}
+    now = now_fn()
+    in_a = now.hour == 23 and now.minute >= 50
+    close_due(mt5, sig, priv, eng, res, now, in_a=in_a)
+    for p in open_positions(mt5, "S2"):
+        if SG.server_to_london(now) >= SG.server_to_london(now).normalize() + pd.Timedelta(hours=16, minutes=R.MISSED_MIN_S2):
+            key = fill_for(priv, p.ticket).get("key", "")
+            r = eng.close_position("S2", p.symbol, p.ticket, key, "stale_exit", late=True)
+            res["phase_a"].append((p.symbol, r["state"]))
+    if now.hour >= 22 and not in_a:               # an hour-early trigger (server 22:00-23:49) does nothing; the 23:50+ trigger waits and acts
+        res["state"] = "NOT_YET"
+        return res
+    if in_a:
+        wait_fn(max(0.0, (now.normalize() + pd.Timedelta(days=1, seconds=20) - now).total_seconds()))
+        now = now_fn()
+    held = {p.symbol for p in open_positions(mt5, "S3")} | {p.symbol for p in open_positions(mt5, "S1")}
+    for sym in sorted(held) or ["EURUSD"]:
+        _, form, now = wait_forming(mt5, sym, now_fn, wait_fn)       # each held symbol's own new bar (or EURUSD as the marker when nothing is held)
+        if len(form) == 0:
+            res["state"] = "NOT_YET"
+    if res["state"] == "NOT_YET":
+        return res
+    late = minutes_late(now, now.normalize()) > R.MISSED_MIN_DAILY
+    close_due(mt5, sig, priv, eng, res, now, s3_late=late)
+    return res
+
+
+def nosignal(sig, strategy: str, pair: str, day: str, reason: str, extra=None):
+    key = f"NOSIG-{strategy}-{pair}-{day}-{reason}"
+    if not sig.has_key(key):
+        sig.append("NO_SIGNAL", {"key": key, "strategy": strategy, "pair": pair, "date": day, "reason": reason, **(extra or {})})
+
+
+def entry(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=print) -> dict:
+    """S1 and S3 ENTRIES at server A1_ENTRY_SERVER_HOUR:00:A1_ENTRY_DELAY_S (Amendment 1: the first H1 bar after the daily rollover).  Every pair evaluated writes SIGNAL or NO_SIGNAL (reason), except
+    a non-week-start day for S1, where S1 is simply not evaluated.  The signal uses only COMPLETED D1 bars, so it does not depend on the pair's new D1 bar existing."""
+    now_fn = now_fn or (lambda: server_now(mt5))
+    wait_fn = wait_fn or time.sleep
+    eng = EX.Engine(mt5, sig, priv, orders=orders, out=out, sleep=wait_fn)
+    res = {"phase_a": [], "phase_b": [], "state": "ok"}
+    now = now_fn()
+    if now.hour >= 22:                             # the entry for the NEXT server date is more than an hour away: an early trigger does nothing
+        res["state"] = "NOT_YET"
+        return res
+    today = now.normalize()
+    t_entry = today + pd.Timedelta(hours=R.A1_ENTRY_SERVER_HOUR, seconds=R.A1_ENTRY_DELAY_S)
+    if now < t_entry:
+        wait_fn(max(0.0, (t_entry - now).total_seconds()))
+        now = now_fn()
+    late = (now - (today + pd.Timedelta(hours=R.A1_ENTRY_SERVER_HOUR))).total_seconds() / 60.0 > R.A1_ENTRY_MISSED_MIN
+    day = str(today.date())
+    close_due(mt5, sig, priv, eng, res, now, s3_late=late)           # retry any exit still due (never skipped)
     for pair in R.S1_PAIRS:
-        bars = load_d1(mt5, pair)
-        d, f = SG.split_forming(bars, now)
-        if len(f) == 0:
-            continue
-        s, why = SG.s1_signal(d, f.index[0])
+        done, _ = SG.split_forming(load_d1(mt5, pair), now)
+        s, why = SG.s1_signal(done, today)
         if s is None:
+            if why != "not_week_end":
+                nosignal(sig, "S1", pair, day, why)
+                res["phase_b"].append((pair, "S1", "NO_SIGNAL:" + why))
             continue
         key = f"S1-{pair}-{s['bar'][:10]}"
         if sig.has_key(key):
             res["phase_b"].append((pair, "S1", "ALREADY_DONE"))
             continue
-        base = {"key": key, "strategy": "S1", "pair": pair, "direction": s["direction"], "signal_bar": s["bar"], "entry_bar": str(f.index[0]), "atr": s["atr"], "sd": s["sd"],
-                "ret12w": s["ret"], "block": str(f.index[0])[:7]}
+        base = {"key": key, "strategy": "S1", "pair": pair, "direction": s["direction"], "signal_bar": s["bar"], "entry_bar": str(today), "atr": s["atr"], "sd": s["sd"],
+                "ret12w": s["ret"], "block": day[:7], "entry_target_server": str(t_entry)}
         if late:
-            sig.append("MISSED", {**base, "late_min": minutes_late(now, f.index[0])})
+            sig.append("MISSED", {**base, "late_min": (now - t_entry).total_seconds() / 60.0})
             res["phase_b"].append((pair, "S1", "MISSED"))
             continue
         if not LG.position_slot_free(mt5, pair, R.MAGIC["S1"]):
@@ -220,7 +249,11 @@ def daily(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
             res["phase_b"].append((pair, "S1", "IGNORED_OPEN"))
             continue
         tick = mt5.symbol_info_tick(pair)
-        if tick is None or not SG.s1_cost_ok(pair, s["sd"], tick.ask):
+        if tick is None:
+            sig.append("REJECTED_NO_TICK", base)
+            res["phase_b"].append((pair, "S1", "REJECTED_NO_TICK"))
+            continue
+        if not SG.s1_cost_ok(pair, s["sd"], tick.ask):
             sig.append("REJECTED_COST", base)
             res["phase_b"].append((pair, "S1", "REJECTED_COST"))
             continue
@@ -232,16 +265,18 @@ def daily(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
         r = eng.open_position("S1", pair, s["direction"], key, sl_fn=lambda q, dr=s["direction"], sd=s["sd"]: SG.sl_tp(dr, q, sd),
                               extra={"sd": s["sd"], "strategy": "S1", "block": base["block"]})
         res["phase_b"].append((pair, "S1", r["state"]))
-    # S3 entries
+    # S3 entries (first D1 bar strictly after an FOMC decision date; the order is placed at the entry time of that bar)
+    d1 = load_d1(mt5, "EURUSD")
+    done, _ = SG.split_forming(d1, now)
     if len(done):
-        for D in SG.s3_due_decisions(done.index[-1], bar_open):
+        for D in SG.s3_due_decisions(done.index[-1], today):
             for pair, dr in R.S3_PAIR_DIRECTION.items():
                 key = f"S3-{D}-{pair}"
                 if sig.has_key(key):
                     continue
-                base = {"key": key, "strategy": "S3", "pair": pair, "direction": dr, "decision_date": D, "entry_bar": str(bar_open), "block": D}
+                base = {"key": key, "strategy": "S3", "pair": pair, "direction": dr, "decision_date": D, "entry_bar": str(today), "block": D, "entry_target_server": str(t_entry)}
                 if late:
-                    sig.append("MISSED", {**base, "late_min": minutes_late(now, bar_open)})
+                    sig.append("MISSED", {**base, "late_min": (now - t_entry).total_seconds() / 60.0})
                     continue
                 if not LG.position_slot_free(mt5, pair, R.MAGIC["S3"]):
                     sig.append("IGNORED_OPEN", base)
@@ -324,7 +359,7 @@ def s2(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, tiingo=N
 def diag(mt5, out=print) -> dict:
     """Read-only dry-run diagnostics: account kind and server (never the login), the server-clock rule against a fresh tick, D1 bar open times (midnight server? no Sunday bars?),
     symbol contract data and filling modes, and the order_check of a minimum-lot buy for each pair (nothing is sent)."""
-    res = {"clock": clock_check(mt5), "pairs": {}}
+    res = {"clock": clock_check(mt5), "server_time_by_rule": str(server_now()), "pc_utc": str(pd.Timestamp.now(tz="UTC").tz_localize(None)), "pairs": {}}
     for pair in R.S1_PAIRS:
         bars = load_d1(mt5, pair, 60)
         info = mt5.symbol_info(pair)
@@ -334,11 +369,27 @@ def diag(mt5, out=print) -> dict:
         res["pairs"][pair] = {"last_bar": str(bars.index[-1]), "bars": len(bars), "all_midnight": bool((bars.index.hour == 0).all() and (bars.index.minute == 0).all()),
                               "sunday_bars": int((bars.index.dayofweek == 6).sum()), "contract": getattr(info, "trade_contract_size", None), "digits": getattr(info, "digits", None),
                               "min_lot": getattr(info, "volume_min", None), "filling_mode": getattr(info, "filling_mode", None), "spread_points": getattr(info, "spread", None),
+                              "tick_spread_points": (round((float(tick.ask) - float(tick.bid)) / float(info.point), 1) if tick is not None and info is not None else None),
+                              "tick_time": str(pd.Timestamp(int(tick.time), unit="s")) if tick is not None else None,
                               "check_retcode": getattr(chk, "retcode", None)}
     out(json.dumps(res, default=str, indent=1))
     return res
 
 # ------------------------------------------------------------------------------------------------------------------------------ CLI
+ACT_KINDS = {"SIGNAL", "SHADOW_SIGNAL", "NO_SIGNAL", "IGNORED_OPEN", "REJECTED_COST", "REJECTED_NO_TICK", "DRYRUN_CHECK", "FILL", "CLOSED", "REJECTED", "CLOSE_REJECTED", "AMBIGUOUS", "STOP"}
+
+
+def run_result(new_kinds) -> str:
+    k = set(new_kinds)
+    return "MISSED" if "MISSED" in k else ("ACTED" if k & ACT_KINDS else "NOT_YET")
+
+
+def write_run(sig, job: str, trigger_utc, trigger_server, result: str, detail=None):
+    """One RUN record per scheduled job run: job, trigger time, result NOT_YET / ACTED / MISSED / STALLED / STOPPED.  No account data."""
+    sig.append("RUN", {"key": f"RUN-{job}-{pd.Timestamp(trigger_utc).strftime('%Y%m%dT%H%M%S')}", "job": job, "trigger_utc": pd.Timestamp(trigger_utc).isoformat(),
+                       "trigger_server": str(trigger_server), "result": result, "detail": detail})
+
+
 CONNECT_TIMEOUT_S = 60.0          # operational, not a strategy rule: mt5.initialize() can hang inside the terminal call
 
 
@@ -376,7 +427,7 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
     orders = "--orders" in argv
     check_frozen()
     sig, priv = LOG.ChainLog(SIG_PATH), LOG.ChainLog(PRIV_PATH)
-    if cmd in ("daily", "s2") and not (orders and any(r["kind"] == "START" for r in sig.records())):
+    if cmd in ("daily", "entry", "s2") and not (orders and any(r["kind"] == "START" for r in sig.records())):
         sig, priv = LOG.ChainLog(DRY_SIG_PATH), LOG.ChainLog(DRY_PRIV_PATH)       # dry run: separate logs, order_check only
         orders = False
     if cmd == "verify":
@@ -389,12 +440,17 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
         open(os.path.join(DIR, "reports", f"{month}.md"), "w", encoding="utf-8").write(txt)
         print(txt)
         return 0
+    trig_utc = pd.Timestamp.now(tz="UTC").tz_localize(None)
+    trig_server = server_from_utc(trig_utc)
+    scheduled = cmd in ("daily", "entry", "s2")
     try:
         mt5 = connect(mt5_mod, CONNECT_TIMEOUT_S if timeout_s is None else timeout_s)
     except ConnectStalled as e:                   # logged in the log this job would have used (diag uses the dry-run log), then a CLEAN exit; the report counts it as a missed run
         stall_log = LOG.ChainLog(DRY_SIG_PATH) if cmd == "diag" else sig
         stall_log.append("STALLED", {"key": f"STALLED-{cmd}-{pd.Timestamp.utcnow().strftime('%Y%m%dT%H%M%S')}", "job": cmd, "time_utc": pd.Timestamp.utcnow().tz_localize(None).isoformat(), "detail": str(e)})
         print(f"STALLED: {cmd}: {e}", file=sys.stderr)
+        if scheduled:
+            write_run(stall_log, cmd, trig_utc, trig_server, "STALLED", str(e))
         return 0
     try:
         EX.require_demo(mt5, "f1_jobs.py")
@@ -406,12 +462,19 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
             return 0
         if cmd == "diag":
             diag(mt5)
-        elif cmd == "daily":
-            print(daily(mt5, sig, priv, orders))
-        elif cmd == "s2":
-            print(s2(mt5, sig, priv, orders))
+        elif scheduled:
+            n_sig, n_priv = len(sig.records()), len(priv.records())
+            fn = {"daily": daily, "entry": entry, "s2": s2}[cmd]
+            try:
+                res = fn(mt5, sig, priv, orders)
+            except EX.StopAndReport as e:
+                write_run(sig, cmd, trig_utc, trig_server, "STOPPED", str(e))
+                raise
+            new = [r["kind"] for r in sig.records()[n_sig:]] + [r["kind"] for r in priv.records()[n_priv:]]
+            write_run(sig, cmd, trig_utc, trig_server, run_result(new), res.get("state") if isinstance(res, dict) else None)
+            print(res)
         else:
-            print("usage: f1_jobs.py daily|s2|diag|start|verify|report [--orders] --i-understand-this-trades")
+            print("usage: f1_jobs.py daily|entry|s2|diag|start|verify|report [--orders] --i-understand-this-trades")
             return 2
     except EX.StopAndReport as e:
         print("STOP AND REPORT:", e, file=sys.stderr)
