@@ -148,5 +148,38 @@ def rules_sha(path: str | None = None) -> str:
     return hashlib.sha256(constants_block_text(path).encode("utf-8")).hexdigest()
 
 
-AMENDMENTS = []     # dated post-freeze decisions go here ONLY (nothing in the frozen rules changes)
-NOTES = []
+# =============================================================================================
+# AMENDMENT 1 CONSTANTS  (dated 2026-12-21; PRE-START; outside the frozen block above, which is NOT edited)
+# =============================================================================================
+# WHAT: S1 and S3 ENTRIES move from the D1 open (the daily job entered at server 00:00:20 + polling) to the open of the first H1 bar after the daily rollover = server 01:00:00 (07:00 MYT in UK winter, 06:00
+# MYT in UK summer).  Order time = A1_ENTRY_SERVER_HOUR:00:A1_ENTRY_DELAY_S server time.  Everything else is unchanged: the signal (last completed week-end D1 bar, or the first D1 bar after an FOMC decision
+# date), SL/TP distances (sd and TP_R_MULT x sd from the quote at order time), the cost budget, the time-exit counting (S1: MAX_HOLD_BARS-th D1 bar counting the entry D1 bar as the 1st, closed in its last
+# minutes; S3: open of the 5th D1 bar after the entry D1 bar, still at the D1 open), one position per pair, no retry.  S2 is untouched.
+# MISSED rule for these entries: the entry is MISSED (logged, not traded) if the job reaches it more than A1_ENTRY_MISSED_MIN minutes after server 01:00:00 (MISSED_MIN_DAILY is read from that time, not from 00:00).
+# WHY (execution cost observed in the dry run; NO trade, outcome or P&L has been seen -- no order has ever been sent): the 2026-12-21 dry run (order checks only) entered at server 00:02, inside the daily rollover
+# spread spike: first-tick spreads USDCAD 108 points and GBPUSD 181 points (first GBPUSD tick only at 00:05:00, which also made the job skip GBPUSD silently: a logging bug fixed separately) against 6 to 10 points on EURUSD,
+# USDJPY and AUDUSD.  A fixed later, pre-declared entry minute avoids paying the spike.  Not tuned: one fixed clock time, chosen before any entry was made, never changed again.
+# NOT CHANGED, DISCLOSED: S3 EXITS stay at the D1 open (server 00:00:20), i.e. inside the same spike; S1 time exits stay at 23:55 (before rollover).  Spreads are logged at every order check and fill to compare.
+A1_DATE = "2026-12-21"
+A1_ENTRY_SERVER_HOUR = 1
+A1_ENTRY_DELAY_S = 20
+A1_ENTRY_MISSED_MIN = 60
+# =============================================================================================
+# END AMENDMENT 1
+# =============================================================================================
+_A1_KEY = "# AMENDMENT 1 CONSTANTS"
+_A1_END = "# END AMENDMENT 1"
+
+
+def amendment1_text(path: str | None = None) -> str:
+    s = open(path or os.path.abspath(__file__), encoding="utf-8").read().replace("\r\n", "\n")
+    return s[s.index(_A1_KEY):s.index(_A1_END)].strip()
+
+
+def amendment1_sha(path: str | None = None) -> str:
+    return hashlib.sha256(amendment1_text(path).encode("utf-8")).hexdigest()
+
+
+AMENDMENTS = ["2026-12-21 (pre-START) A1: S1/S3 entries at server 01:00:20 (first H1 bar after rollover) instead of the D1 open; see the AMENDMENT 1 block"]     # dated post-freeze decisions ONLY
+NOTES = ["2026-12-21 logging only (no rule): every daily/entry/s2 run writes a RUN record (job, trigger time, NOT_YET / ACTED / MISSED / STALLED / STOPPED); every pair evaluated writes SIGNAL or NO_SIGNAL with a reason",
+         "2026-12-21 BUG (found in the dry run, fixed): the daily job polled only EURUSD for the new D1 bar and silently skipped any pair whose own bar did not exist yet (GBPUSD: first tick 00:05:00, job ran 00:02:05); no record was written"]

@@ -67,3 +67,38 @@ class TestValues:
         assert len(rows) == 3
         for g in r.GATES:
             assert any(f"src/f1_rules.py {g};" in ln for ln in rows), g
+
+
+A1_COMMIT = "PENDING"
+A1_KEY, A1_END = "# AMENDMENT 1 CONSTANTS", "# END AMENDMENT 1"
+
+
+class TestAmendment1:
+    def test_frozen_block_still_the_gates_commit_block(self):
+        import f1_pin
+        assert r.rules_sha() == f1_pin.PINNED_RULES_SHA
+
+    def test_amendment_pinned_and_outside_the_frozen_block(self):
+        import f1_pin
+        assert r.amendment1_sha() == f1_pin.PINNED_AMENDMENT_1_SHA
+        assert "AMENDMENT 1" not in r.constants_block_text()
+        assert (r.A1_ENTRY_SERVER_HOUR, r.A1_ENTRY_DELAY_S, r.A1_ENTRY_MISSED_MIN, r.A1_DATE) == (1, 20, 60, "2026-12-21")
+
+    def test_amendment_unchanged_since_its_commit(self):
+        if A1_COMMIT == "PENDING":
+            pytest.skip("amendment commit not yet pinned")
+        try:
+            old = subprocess.run(["git", "show", f"{A1_COMMIT}:src/f1_rules.py"], cwd=REPO, capture_output=True, text=True, check=True).stdout
+        except Exception:
+            pytest.skip("git history unavailable")
+        n = lambda t: t.replace("\r\n", "\n").strip()  # noqa: E731
+        cut = lambda s: s[s.index(A1_KEY):s.index(A1_END)]  # noqa: E731
+        new = open(os.path.join(REPO, "src", "f1_rules.py"), encoding="utf-8").read()
+        assert n(cut(old)) == n(cut(new))
+
+    def test_server_hour_1_is_0700_myt_winter_and_0600_summer(self):
+        import f1_jobs as J
+        import pandas as pd
+        for utc, myt_h in (("2027-01-10 23:00", 7), ("2027-07-11 22:00", 6)):
+            u = pd.Timestamp(utc)
+            assert J.server_from_utc(u).hour == r.A1_ENTRY_SERVER_HOUR and (u + pd.Timedelta(hours=8)).hour == myt_h
