@@ -678,3 +678,20 @@ class TestSpreadSamples:
         monkeypatch.setattr(f1_pin, "PINNED_AMENDMENT_2_SHA", "0" * 64)
         with pytest.raises(J.Frozen):
             J.check_frozen()
+
+
+class TestDryRunLogDirtyIsHarmless:
+    def test_dirty_dry_run_log_does_not_stop_jobs_or_mark_the_head_dirty(self, tmp_path):
+        import subprocess
+        import f1_log
+        def g(*a):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=tmp_path, check=True, capture_output=True)
+        (tmp_path / "src").mkdir(); (tmp_path / "forward_f1" / "dryrun").mkdir(parents=True)
+        (tmp_path / "src" / "f1_rules.py").write_text("x = 1\n"); (tmp_path / "forward_f1" / "dryrun" / "signals.jsonl").write_text("a\n")
+        g("init", "-q"); g("add", "."); g("commit", "-q", "-m", "i")
+        (tmp_path / "forward_f1" / "dryrun" / "signals.jsonl").write_text("a\nb\n")        # the log changed after the last commit
+        assert not f1_log.git_head(str(tmp_path)).endswith("+dirty-rules")
+        J.check_frozen()                                                                    # hashes only: no git involved
+        (tmp_path / "src" / "f1_rules.py").write_text("x = 2\n")
+        assert f1_log.git_head(str(tmp_path)).endswith("+dirty-rules")                      # only the rules file counts
+
