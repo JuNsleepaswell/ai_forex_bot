@@ -14,6 +14,8 @@ PC clock and the frozen rule server = London + 2h) whether it is the right momen
   F1_S2     Mon-Fri 21:45 and 22:45 : London 14:45 -> month-end job (only acts on the last SPY trading day of a month; otherwise NOT_EVENT).  UK summer: 21:45 is the real run;
                                       UK winter: 22:45 is the real run (21:45 = London 13:45 is early).  The process runs until 16:00 London (about 23:00 / 00:00 local).
 
+  F1_SpreadSample Mon-Fri 04:57-09:57 hourly : LOGGING ONLY, always dry run (no --orders even with -Orders): SPREAD_SAMPLE for 5 pairs at server 00:00:20-04:00:20.
+
 Settings: runs only while the user is logged on (the MT5 terminal needs the desktop session), wakes the PC, does NOT start a second instance, and starts a missed run when the PC comes back
 (the job then logs MISSED if it is too late - skipping is decided by the job, never by Task Scheduler).  TIINGO_API_KEY is read from the user's environment by the job; it is never in this file.
 #>
@@ -26,7 +28,7 @@ $ErrorActionPreference = "Stop"
 $tz = (Get-TimeZone).BaseUtcOffset.TotalHours
 if ($tz -ne 8) { Write-Warning "PC time zone is UTC$tz, not UTC+8: the trigger times below are for Malaysia time. Adjust before use." }
 if ($Unregister) {
-    foreach ($n in "F1_Daily", "F1_Entry", "F1_S2") { Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue }
+    foreach ($n in "F1_Daily", "F1_Entry", "F1_S2", "F1_SpreadSample") { Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue }
     return
 }
 $py = Join-Path $Repo "venv\Scripts\python.exe"
@@ -41,6 +43,7 @@ function New-F1Settings([int]$hours) {
 $daily = New-ScheduledTaskAction -Execute $py -Argument "`"$script`" daily $flag$ordersArg" -WorkingDirectory $Repo
 $entry = New-ScheduledTaskAction -Execute $py -Argument "`"$script`" entry $flag$ordersArg" -WorkingDirectory $Repo
 $s2 = New-ScheduledTaskAction -Execute $py -Argument "`"$script`" s2 $flag$ordersArg" -WorkingDirectory $Repo
+$spr = New-ScheduledTaskAction -Execute $py -Argument "`"$script`" spreads $flag" -WorkingDirectory $Repo     # never --orders: logging only, always the dry-run logs
 $days6 = "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
 $days5 = "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"
 $tDaily = @((New-ScheduledTaskTrigger -Weekly -DaysOfWeek $days6 -At "04:55"), (New-ScheduledTaskTrigger -Weekly -DaysOfWeek $days6 -At "05:55"))
@@ -48,5 +51,9 @@ $tEntry = @((New-ScheduledTaskTrigger -Weekly -DaysOfWeek $days5 -At "05:55"), (
 $tS2 = @((New-ScheduledTaskTrigger -Weekly -DaysOfWeek $days5 -At "21:45"), (New-ScheduledTaskTrigger -Weekly -DaysOfWeek $days5 -At "22:45"))
 Register-ScheduledTask -TaskName "F1_Daily" -Action $daily -Trigger $tDaily -Settings (New-F1Settings 1) -Principal $principal -Force | Out-Null
 Register-ScheduledTask -TaskName "F1_Entry" -Action $entry -Trigger $tEntry -Settings (New-F1Settings 2) -Principal $principal -Force | Out-Null
+# F1_SpreadSample: SPREAD_SAMPLE at server 00:00:20-04:00:20 each weekday.  Server = MYT - 6h (UK winter) / MYT - 5h (UK summer), so the targets are 06:00:20-10:00:20 MYT in winter and 05:00:20-09:00:20 in summer.
+# Hourly triggers at :57 from 04:57 to 09:57 (not :55, so it does not connect at the same second as the other jobs); each trigger waits at most 10 minutes for the next target, otherwise NOT_YET.
+$tSpr = foreach ($h in 4..9) { New-ScheduledTaskTrigger -Weekly -DaysOfWeek $days5 -At ("{0:00}:57" -f $h) }
+Register-ScheduledTask -TaskName "F1_SpreadSample" -Action $spr -Trigger @($tSpr) -Settings (New-F1Settings 1) -Principal $principal -Force | Out-Null
 Register-ScheduledTask -TaskName "F1_S2" -Action $s2 -Trigger $tS2 -Settings (New-F1Settings 3) -Principal $principal -Force | Out-Null
-Write-Output ("Registered F1_Daily, F1_Entry and F1_S2 for {0} ({1})" -f $Repo, $(if ($Orders) { "DEMO ORDERS" } else { "DRY RUN: order_check only" }))
+Write-Output ("Registered F1_Daily, F1_Entry, F1_S2 and F1_SpreadSample (always dry run) for {0} ({1})" -f $Repo, $(if ($Orders) { "DEMO ORDERS" } else { "DRY RUN: order_check only" }))

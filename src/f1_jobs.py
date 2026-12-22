@@ -181,6 +181,37 @@ def spread_sample(mt5, priv, now, label: str):
                                       "spread_points": round(float(tick.ask - tick.bid) / pt, 1) if ok else None, "tick_time": getattr(tick, "time", None) if tick is not None else None})
 
 
+SPREAD_HOURS = (0, 1, 2, 3, 4)          # server hours sampled by the F1_SpreadSample task, at hh:00:20 (logging only, dry run only)
+SPREAD_DELAY_S = 20
+SPREAD_WAIT_MAX_S = 600                  # a trigger may wait at most 10 minutes for its target time
+SPREAD_LATE_S = 60                       # a target passed by more than a minute is skipped (a late sample would not be a sample of that time)
+
+
+def spreads(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=print) -> dict:
+    """LOGGING ONLY, DRY RUN ONLY, READ-ONLY TICKS: SPREAD_SAMPLE (label SPREAD_Hhh) for all 5 pairs at server hh:00:20 for hh in SPREAD_HOURS, on weekdays (server date).  No orders, no signals; the orders argument is ignored.
+    A trigger looks at today's and tomorrow's targets, waits (at most 10 minutes) for the next one, and is idempotent (a second trigger for the same target writes nothing)."""
+    now_fn = now_fn or (lambda: server_now(mt5))
+    wait_fn = wait_fn or time.sleep
+    now = now_fn()
+    res = {"state": "NOT_YET", "sampled": []}
+    day0 = now.normalize()
+    targets = [d + pd.Timedelta(hours=h, seconds=SPREAD_DELAY_S) for d in (day0, day0 + pd.Timedelta(days=1)) for h in SPREAD_HOURS if d.weekday() < 5]
+    for t in targets:
+        ahead = (t - now).total_seconds()
+        if -SPREAD_LATE_S <= ahead <= SPREAD_WAIT_MAX_S:
+            if ahead > 0:
+                wait_fn(ahead)
+                now = now_fn()
+            label = f"SPREAD_H{t.hour:02d}"
+            if priv.has_key(f"SPREAD-{label}-{R.S1_PAIRS[0]}-{pd.Timestamp(now).strftime('%Y%m%dT%H%M')}"):
+                res["state"] = "ALREADY_DONE"
+                return res
+            spread_sample(mt5, priv, now, label)
+            res["state"], res["sampled"] = "SAMPLED", [label]
+            return res
+    return res
+
+
 def daily(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=print) -> dict:
     """EXITS OF S1 ONLY.  Phase A (server 23:50-23:59): S1 positions on their 20th D1 bar are closed (and, in the dry run, the spreads of all pairs are sampled).  Then it waits for the new D1 bar (00:00:20) and
     closes any overdue S1 position.  S3 exits (Amendment 2) and all entries (Amendment 1) are the job of entry() at 01:00:20.  Anything else returns NOT_YET."""
@@ -444,9 +475,9 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
     orders = "--orders" in argv
     check_frozen()
     sig, priv = LOG.ChainLog(SIG_PATH), LOG.ChainLog(PRIV_PATH)
-    if cmd in ("daily", "entry", "s2") and not (orders and any(r["kind"] == "START" for r in sig.records())):
+    if cmd == "spreads" or (cmd in ("daily", "entry", "s2") and not (orders and any(r["kind"] == "START" for r in sig.records()))):
         sig, priv = LOG.ChainLog(DRY_SIG_PATH), LOG.ChainLog(DRY_PRIV_PATH)       # dry run: separate logs, order_check only
-        orders = False
+        orders = False                                # spreads is ALWAYS dry-run: it never trades, whatever flags are given
     if cmd == "verify":
         print(sig.verify(), priv.verify())
         return 0
@@ -459,7 +490,7 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
         return 0
     trig_utc = pd.Timestamp.now(tz="UTC").tz_localize(None)
     trig_server = server_from_utc(trig_utc)
-    scheduled = cmd in ("daily", "entry", "s2")
+    scheduled = cmd in ("daily", "entry", "s2", "spreads")
     try:
         mt5 = connect(mt5_mod, CONNECT_TIMEOUT_S if timeout_s is None else timeout_s)
     except ConnectStalled as e:                   # logged in the log this job would have used (diag uses the dry-run log), then a CLEAN exit; the report counts it as a missed run
@@ -481,17 +512,18 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
             diag(mt5)
         elif scheduled:
             n_sig, n_priv = len(sig.records()), len(priv.records())
-            fn = {"daily": daily, "entry": entry, "s2": s2}[cmd]
+            fn = {"daily": daily, "entry": entry, "s2": s2, "spreads": spreads}[cmd]
             try:
                 res = fn(mt5, sig, priv, orders)
             except EX.StopAndReport as e:
                 write_run(sig, cmd, trig_utc, trig_server, "STOPPED", str(e))
                 raise
             new = [r["kind"] for r in sig.records()[n_sig:]] + [r["kind"] for r in priv.records()[n_priv:]]
-            write_run(sig, cmd, trig_utc, trig_server, run_result(new), res.get("state") if isinstance(res, dict) else None)
+            result = ("ACTED" if res.get("sampled") else "NOT_YET") if cmd == "spreads" else run_result(new)
+            write_run(sig, cmd, trig_utc, trig_server, result, res.get("state") if isinstance(res, dict) else None)
             print(res)
         else:
-            print("usage: f1_jobs.py daily|entry|s2|diag|start|verify|report [--orders] --i-understand-this-trades")
+            print("usage: f1_jobs.py daily|entry|s2|spreads|diag|start|verify|report [--orders] --i-understand-this-trades")
             return 2
     except EX.StopAndReport as e:
         print("STOP AND REPORT:", e, file=sys.stderr)

@@ -695,3 +695,54 @@ class TestDryRunLogDirtyIsHarmless:
         (tmp_path / "src" / "f1_rules.py").write_text("x = 2\n")
         assert f1_log.git_head(str(tmp_path)).endswith("+dirty-rules")                      # only the rules file counts
 
+
+class TestSpreadSampleTask:
+    FLAG = "--i-understand-this-trades"
+
+    def _run(self, tmp_path, t, mt5=None, start=False):
+        sig, priv = logs(tmp_path, start=start)
+        c = Clock(t)
+        res = J.spreads(mt5 or FakeMT5(all_bars(MON)), sig, priv, False, c.now, c.wait, out=lambda *_: None)
+        return res, sig, priv, c
+
+    def test_waits_for_the_target_then_samples_all_five_pairs(self, tmp_path):
+        res, sig, priv, c = self._run(tmp_path, "2027-01-05 02:57:00")        # Tuesday, target 03:00:20
+        smp = [r["payload"] for r in priv.records() if r["kind"] == "SPREAD_SAMPLE"]
+        assert res["state"] == "SAMPLED" and {x["symbol"] for x in smp} == set(R.S1_PAIRS) and len(smp) == 5
+        assert all(x["label"] == "SPREAD_H03" and x["server_time"].startswith("2027-01-05 03:00:20") for x in smp)
+        assert not [r for r in sig.records() if r["kind"] != "START"]
+
+    def test_next_days_midnight_target_is_seen_from_2357(self, tmp_path):
+        res, sig, priv, c = self._run(tmp_path, "2027-01-05 23:57:00")        # Tuesday 23:57 -> Wednesday 00:00:20
+        assert res["state"] == "SAMPLED" and res["sampled"] == ["SPREAD_H00"]
+
+    def test_nothing_when_early_late_or_at_the_weekend(self, tmp_path):
+        for i, t in enumerate(["2027-01-05 22:57:00", "2027-01-05 05:00:00", "2027-01-08 23:57:00", "2027-01-09 02:57:00", "2027-01-10 23:57:00"]):
+            res, sig, priv, c = self._run(tmp_path / str(i), t)               # 65 min early / 1 h late / Friday 23:57 -> Saturday / Saturday / Sunday 23:57 -> Monday is fine below
+            if t.startswith("2027-01-10"):
+                assert res["state"] == "SAMPLED"                              # Monday 00:00:20 server is a weekday target
+            else:
+                assert res["state"] == "NOT_YET" and not [r for r in priv.records() if r["kind"] == "SPREAD_SAMPLE"]
+
+    def test_second_trigger_for_the_same_target_writes_nothing(self, tmp_path):
+        sig, priv = logs(tmp_path, start=False)
+        for _ in range(2):
+            c = Clock("2027-01-05 00:57:00")
+            res = J.spreads(FakeMT5(all_bars(MON)), sig, priv, False, c.now, c.wait, out=lambda *_: None)
+        assert res["state"] == "ALREADY_DONE" and len([r for r in priv.records() if r["kind"] == "SPREAD_SAMPLE"]) == 5
+
+    def test_main_is_dry_run_only_even_with_start_and_orders(self, tmp_path, monkeypatch):
+        for name, rel in (("SIG_PATH", "sig.jsonl"), ("DRY_SIG_PATH", "dsig.jsonl"), ("PRIV_PATH", "priv.jsonl"), ("DRY_PRIV_PATH", "dpriv.jsonl")):
+            monkeypatch.setattr(J, name, str(tmp_path / rel))
+        L.ChainLog(str(tmp_path / "sig.jsonl")).append("START", {"key": "START", "start_utc": "x"})
+        seen = {}
+
+        def fake(mt5, sig, priv, orders=False, *a, **k):
+            seen["orders"], seen["sig"] = orders, sig.path if hasattr(sig, "path") else None
+            return {"state": "SAMPLED", "sampled": ["SPREAD_H01"]}
+        monkeypatch.setattr(EX, "require_demo", lambda *a, **k: "DEMO")
+        monkeypatch.setattr(J, "spreads", fake)
+        rc = J.main(["spreads", self.FLAG, "--orders"], mt5_mod=TestRunRecords.Fake())
+        runs = [r["payload"] for r in L.ChainLog(str(tmp_path / "dsig.jsonl")).records() if r["kind"] == "RUN"]
+        assert rc == 0 and seen["orders"] is False and runs[0]["job"] == "spreads" and runs[0]["result"] == "ACTED"
+        assert [r["kind"] for r in L.ChainLog(str(tmp_path / "sig.jsonl")).records()] == ["START"]     # the live log was not touched
