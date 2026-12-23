@@ -121,7 +121,7 @@ def backtest_expectations(root: str = R.REPO) -> dict:
     return out
 
 
-def monthly_report(priv_records: list, sig_records: list, month: str, now=None) -> str:
+def monthly_report(priv_records: list, sig_records: list, month: str, now=None, faults=None) -> str:
     trades = closed_trades(priv_records, sig_records)
     bt = backtest_expectations()
     stops = {r["payload"]["strategy"]: r["payload"]["reason"] for r in sig_records if r["kind"] == "STOP"}
@@ -132,6 +132,9 @@ def monthly_report(priv_records: list, sig_records: list, month: str, now=None) 
     lines += [f"Job runs: {len(runs)} (" + ", ".join(f"{k} {runs.count(k)}" for k in ("ACTED", "NOT_YET", "MISSED", "STALLED", "STOPPED")) + ")", ""]
     stalled = [r for r in sig_records if r["kind"] == "STALLED"]
     lines += [f"Stalled runs (MT5 connect timeout; each counts as a missed run): {len(stalled)}" + ("".join(f"; {r['payload'].get('job')} at {r['payload'].get('time_utc')}" for r in stalled)), ""]
+    faults = faults or []
+    lines += [f"Log faults (hash-chain check at job start; a faulted job sends no orders and does nothing else): {len(faults)}"]
+    lines += [f"- {f.get('time_utc')}: job {f.get('job')}, log {f.get('log')}, first bad line {f.get('first_bad_line')} ({f.get('problem')})" for f in faults] + [""]
     for st in ("S1", "S2", "S3"):
         t = [x for x in trades if x["strategy"] == st]
         tm = [x for x in t if x["closed_ts"].startswith(month)]

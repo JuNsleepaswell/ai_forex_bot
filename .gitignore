@@ -58,3 +58,7 @@ data/study36_raw/
 
 # Forward test F1: account-bearing logs are never committed
 forward_f1/private/
+
+# F1 cross-process log locks
+forward_f1/**/*.lock
+forward_f1/*.lock

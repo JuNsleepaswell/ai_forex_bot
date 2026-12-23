@@ -746,3 +746,46 @@ class TestSpreadSampleTask:
         runs = [r["payload"] for r in L.ChainLog(str(tmp_path / "dsig.jsonl")).records() if r["kind"] == "RUN"]
         assert rc == 0 and seen["orders"] is False and runs[0]["job"] == "spreads" and runs[0]["result"] == "ACTED"
         assert [r["kind"] for r in L.ChainLog(str(tmp_path / "sig.jsonl")).records()] == ["START"]     # the live log was not touched
+
+
+class TestLogFaultAtStartup:
+    FLAG = "--i-understand-this-trades"
+
+    def _paths(self, monkeypatch, tmp_path):
+        for name, rel in (("SIG_PATH", "sig.jsonl"), ("DRY_SIG_PATH", "dsig.jsonl"), ("PRIV_PATH", "priv.jsonl"), ("DRY_PRIV_PATH", "dpriv.jsonl"), ("FAULTS_PATH", "faults.jsonl")):
+            monkeypatch.setattr(J, name, str(tmp_path / rel))
+        monkeypatch.setattr(EX, "require_demo", lambda *a, **k: "DEMO")
+
+    @pytest.mark.parametrize("cmd", ["daily", "entry", "s2", "spreads"])
+    def test_bad_private_log_gives_a_fault_no_orders_and_exit_0(self, cmd, tmp_path, monkeypatch):
+        self._paths(monkeypatch, tmp_path)
+        d = L.ChainLog(str(tmp_path / "dpriv.jsonl"))
+        d.append("SPREAD_SAMPLE", {"key": "a"})
+        open(d.path, "a", encoding="utf-8").write("}\n")
+        called = []
+        monkeypatch.setattr(J, cmd, lambda *a, **k: called.append(1) or {"state": "ok"})
+        monkeypatch.setattr(J, "connect", lambda *a, **k: called.append("connect"))
+        assert J.main([cmd, self.FLAG], mt5_mod=TestRunRecords.Fake()) == 0
+        assert called == []                                      # no connect, no job, so no order can have been sent
+        f = L.read_faults(str(tmp_path / "faults.jsonl"))
+        assert len(f) == 1 and f[0]["job"] == cmd and f[0]["log"] == "tmp_path_dir/dpriv.jsonl".replace("tmp_path_dir", os.path.basename(str(tmp_path))) and f[0]["first_bad_line"] == 2 and f[0]["time_utc"]
+
+    def test_bad_live_log_blocks_start_and_orders(self, tmp_path, monkeypatch):
+        self._paths(monkeypatch, tmp_path)
+        s = L.ChainLog(str(tmp_path / "sig.jsonl"))
+        s.append("START", {"key": "START", "start_utc": "x"})
+        open(s.path, "a", encoding="utf-8").write("}\n")
+        monkeypatch.setattr(J, "connect", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not connect")))
+        assert J.main(["entry", self.FLAG, "--orders"], mt5_mod=TestRunRecords.Fake()) == 0
+        assert J.main(["start", self.FLAG], mt5_mod=TestRunRecords.Fake()) == 0
+        assert len(L.read_faults(str(tmp_path / "faults.jsonl"))) >= 2
+
+    def test_clean_logs_start_normally_and_report_lists_faults(self, tmp_path, monkeypatch):
+        self._paths(monkeypatch, tmp_path)
+        monkeypatch.setattr(J, "DIR", str(tmp_path))
+        rc = J.main(["spreads", self.FLAG], mt5_mod=TestRunRecords.Fake())
+        assert rc == 0 and not L.read_faults(str(tmp_path / "faults.jsonl"))
+        L.append_fault(str(tmp_path / "faults.jsonl"), {"kind": "LOG_FAULT", "job": "entry", "time_utc": "2027-01-05T23:00:20", "log": "private/dryrun_fills.jsonl", "first_bad_line": 31, "problem": "unparseable"})
+        assert J.main(["report", "2027-01", "--dry", self.FLAG], mt5_mod=TestRunRecords.Fake()) == 0
+        txt = open(tmp_path / "reports" / "2027-01.md", encoding="utf-8").read()
+        assert "Log faults" in txt and ": 1" in txt and "job entry" in txt and "first bad line 31" in txt

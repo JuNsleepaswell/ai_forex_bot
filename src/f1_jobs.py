@@ -24,6 +24,7 @@ SIG_PATH = os.path.join(DIR, "signals.jsonl")
 PRIV_PATH = os.path.join(DIR, "private", "fills.jsonl")
 DRY_SIG_PATH = os.path.join(DIR, "dryrun", "signals.jsonl")
 DRY_PRIV_PATH = os.path.join(DIR, "private", "dryrun_fills.jsonl")
+FAULTS_PATH = os.path.join(DIR, "faults.jsonl")             # LOG_FAULT records (plain JSON lines, locked, no account data)
 D1_BARS = 400
 
 
@@ -468,6 +469,26 @@ def connect(mt5_mod=None, timeout_s: float = CONNECT_TIMEOUT_S):
     return mt5
 
 
+def log_label(lg) -> str:
+    """Name of a log for the faults file: parent folder + file name, never an absolute path."""
+    return os.path.basename(os.path.dirname(lg.path)) + "/" + os.path.basename(lg.path)
+
+
+def check_logs(job: str, logs: list, faults_path: str = None) -> list:
+    """Verify the hash chain of every log this job uses.  For each bad log a LOG_FAULT record (job, time, which log, first bad line) goes to the faults file.  Returns the list of faults (empty = all clean)."""
+    faults_path = faults_path or FAULTS_PATH
+    out = []
+    now = pd.Timestamp.utcnow().tz_localize(None)
+    for lg in logs:
+        d = lg.verify_detail()
+        if not d["ok"]:
+            rec = {"kind": "LOG_FAULT", "key": f"FAULT-{job}-{now.strftime('%Y%m%dT%H%M%S')}-{log_label(lg)}", "job": job, "time_utc": now.isoformat(), "log": log_label(lg),
+                   "first_bad_line": d["line"], "problem": d["problem"]}
+            LOG.append_fault(faults_path, rec)
+            out.append(rec)
+    return out
+
+
 def main(argv=None, mt5_mod=None, timeout_s=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     LG.require_flag("f1_jobs.py", argv)
@@ -475,15 +496,29 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
     orders = "--orders" in argv
     check_frozen()
     sig, priv = LOG.ChainLog(SIG_PATH), LOG.ChainLog(PRIV_PATH)
+    live_ok = LOG.ChainLog(SIG_PATH).verify_detail()["ok"]
+    if not live_ok and (cmd == "start" or orders):          # a broken live log: record the fault, send nothing, exit 0
+        for f in check_logs(cmd, [sig, priv]):
+            print("LOG_FAULT:", f, file=sys.stderr)
+        return 0
     if cmd == "spreads" or (cmd in ("daily", "entry", "s2") and not (orders and any(r["kind"] == "START" for r in sig.records()))):
         sig, priv = LOG.ChainLog(DRY_SIG_PATH), LOG.ChainLog(DRY_PRIV_PATH)       # dry run: separate logs, order_check only
         orders = False                                # spreads is ALWAYS dry-run: it never trades, whatever flags are given
+    if cmd == "report" and "--dry" in argv:
+        sig, priv = LOG.ChainLog(DRY_SIG_PATH), LOG.ChainLog(DRY_PRIV_PATH)
     if cmd == "verify":
         print(sig.verify(), priv.verify())
         return 0
+    if cmd in ("daily", "entry", "s2", "spreads", "start", "report"):       # EVERY job verifies the chain of each log it uses BEFORE connecting to MT5; a bad log means no orders and a clean exit
+        faults = check_logs(cmd, [sig, priv])
+        if faults:
+            for f in faults:
+                print("LOG_FAULT:", f, file=sys.stderr)
+            if cmd != "report":
+                return 0
     if cmd == "report":
         month = argv[1] if len(argv) > 1 and not argv[1].startswith("--") else pd.Timestamp.utcnow().strftime("%Y-%m")
-        txt = RP.monthly_report(priv.records(), sig.records(), month)
+        txt = RP.monthly_report(priv.records() if not faults else [], sig.records() if not faults else [], month, faults=LOG.read_faults(FAULTS_PATH))
         os.makedirs(os.path.join(DIR, "reports"), exist_ok=True)
         open(os.path.join(DIR, "reports", f"{month}.md"), "w", encoding="utf-8").write(txt)
         print(txt)

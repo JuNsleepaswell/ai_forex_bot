@@ -270,3 +270,69 @@ class TestEvaluate:
     def test_label_rules(self):
         assert RP.label(None, None) == "NO_TRADES" and RP.label(-0.1, 0.0) == "NEGATIVE"
         assert RP.label(0.1, 0.5) == "POSITIVE_NOT_DISTINGUISHABLE" and RP.label(0.1, 0.01) == "POSITIVE_SIGNIFICANT"
+
+
+class TestLockAndFaults:
+    WRITER = (
+        "import sys\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "import f1_log as L\n"
+        "lg = L.ChainLog(sys.argv[2], rules_sha='x' * 64, head='h')\n"
+        "for i in range(int(sys.argv[4])):\n"
+        "    lg.append('SPREAD_SAMPLE', {'key': sys.argv[3] + str(i)})\n"
+    )
+
+    def test_two_processes_appending_concurrently_keep_one_clean_chain(self, tmp_path):
+        import subprocess
+        import sys
+        src = os.path.dirname(os.path.abspath(L.__file__))
+        w = tmp_path / "w.py"
+        w.write_text(self.WRITER)
+        path = str(tmp_path / "shared.jsonl")
+        procs = [subprocess.Popen([sys.executable, "-I", str(w), src, path, tag, "40"]) for tag in ("a", "b", "c")]
+        assert [p.wait(timeout=120) for p in procs] == [0, 0, 0]
+        lg = L.ChainLog(path, rules_sha="x" * 64, head="h")
+        d = lg.verify_detail()
+        recs = lg.records()
+        assert d["ok"], d
+        assert len(recs) == 120 and [r["seq"] for r in recs] == list(range(120)) and len({r["payload"]["key"] for r in recs}) == 120
+
+    def test_lock_times_out_instead_of_hanging(self, tmp_path):
+        path = str(tmp_path / "t.jsonl")
+        with L.file_lock(path):
+            with pytest.raises(L.LogLockTimeout):
+                with L.file_lock(path, timeout_s=0.3):
+                    pass
+        with L.file_lock(path, timeout_s=0.3):         # released again
+            pass
+
+    def test_stray_line_is_reported_with_its_line_number(self, tmp_path):
+        lg = L.ChainLog(str(tmp_path / "s.jsonl"), rules_sha="x" * 64, head="h")
+        for i in range(3):
+            lg.append("SIGNAL", {"key": f"k{i}"})
+        open(lg.path, "a", encoding="utf-8").write("}\n")
+        d = lg.verify_detail()
+        assert not d["ok"] and d["line"] == 4 and "unparseable" in d["problem"]
+        assert not lg.verify()[0]
+
+    def test_fork_and_duplicate_seq_are_detected(self, tmp_path):
+        lg = L.ChainLog(str(tmp_path / "f.jsonl"), rules_sha="x" * 64, head="h")
+        for i in range(3):
+            lg.append("SIGNAL", {"key": f"k{i}"})
+        lines = open(lg.path, encoding="utf-8").read().splitlines()
+        other = L.ChainLog(str(tmp_path / "g.jsonl"), rules_sha="x" * 64, head="h")
+        other.append("SIGNAL", {"key": "k0"})
+        other.append("SIGNAL", {"key": "k1"})
+        other.append("SIGNAL", {"key": "zz"})
+        fork = open(other.path, encoding="utf-8").read().splitlines()[2]            # a seq-2 line whose prev is the same as lines[2]'s: a fork
+        open(lg.path, "w", encoding="utf-8").write("\n".join(lines + [fork]) + "\n")
+        d = lg.verify_detail()
+        assert not d["ok"] and d["line"] == 4
+
+    def test_fault_file_is_locked_plain_and_readable_after_a_bad_line(self, tmp_path):
+        p = str(tmp_path / "faults.jsonl")
+        L.append_fault(p, {"kind": "LOG_FAULT", "job": "a", "log": "x", "first_bad_line": 3, "problem": "p"})
+        open(p, "a", encoding="utf-8").write("garbage\n")
+        L.append_fault(p, {"kind": "LOG_FAULT", "job": "b", "log": "y", "first_bad_line": 1, "problem": "q"})
+        got = L.read_faults(p)
+        assert [g["job"] for g in got] == ["a", "?", "b"]
