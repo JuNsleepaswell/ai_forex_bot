@@ -1,6 +1,8 @@
 """Order path for forward test F1: demo-only guard, signal-before-order check, single-shot orders, reconciliation, broker-cost capture.  The MetaTrader5 module is passed in (tests pass a fake).
 
 Nothing here reads or prints the login number.  There is no bypass flag and no environment override."""
+import pandas as pd
+
 import live_guard as LG
 import order_state as OS
 import f1_rules as R
@@ -34,11 +36,27 @@ def filling_type(mt5, symbol: str):
     return mt5.ORDER_FILLING_RETURN
 
 
+TICK_FRESH_S = 600.0         # a last tick older than this (server clock) means the market is closed / no fresh quote
+
+
+def tick_age_s(tick, now):
+    """Age in seconds of a tick on the SERVER clock (tick.time is server wall time as an epoch).  None = unknown (no clock given or tick without a time); inf = no tick at all or a zero time."""
+    if tick is None:
+        return float("inf")
+    t = getattr(tick, "time", None)
+    if now is None or t is None:
+        return None
+    if not t:
+        return float("inf")
+    return (pd.Timestamp(now) - pd.Timestamp(int(t), unit="s")).total_seconds()
+
+
 class Engine:
     """signals: ChainLog (committed file); private: ChainLog (gitignored).  orders_enabled is False unless the signal log holds a START record AND the job was given orders=True."""
 
-    def __init__(self, mt5, signals, private, orders: bool = False, out=print, sleep=None):
+    def __init__(self, mt5, signals, private, orders: bool = False, out=print, sleep=None, now_fn=None):
         self.mt5, self.sig, self.priv, self.out, self.sleep = mt5, signals, private, out, sleep
+        self.now_fn = now_fn                      # server clock, for the tick-freshness check of closes
         self.orders = bool(orders) and any(r["kind"] == "START" for r in signals.records())
         self.reconcile_window = 60.0
 
@@ -108,6 +126,14 @@ class Engine:
         return {"state": "filled", "ticket": ticket, "price": fill["price"], "volume": fill["volume"]}
 
     # ------------------------------------------------------------------------------------------------------------------ close
+    def _was_deferred(self, key) -> bool:
+        return any(r["kind"] == "CLOSE_DEFERRED" for r in self.priv.find(key))
+
+    def _defer_close(self, symbol, ticket, key, why, age, retcode) -> dict:
+        self.priv.append("CLOSE_DEFERRED", {"key": key, "ticket": ticket, "symbol": symbol, "reason": why, "tick_age_s": (None if age is None or age == float("inf") else round(age, 1)), "retcode": retcode})
+        self.out(f"close of {symbol} {ticket} deferred ({why}); position stays open until a run with a fresh tick (then flagged LATE_EXIT)")
+        return {"state": "deferred", "why": why}
+
     def close_position(self, strategy, symbol, ticket, key, reason: str, late: bool = False) -> dict:
         m, magic = self.mt5, R.MAGIC[strategy]
         pos = [p for p in (m.positions_get(symbol=symbol) or []) if p.ticket == ticket and getattr(p, "magic", None) == magic]
@@ -116,6 +142,10 @@ class Engine:
             return {"state": "gone"}
         p = pos[0]
         tick = m.symbol_info_tick(symbol)
+        age = tick_age_s(tick, self.now_fn() if self.now_fn else None)
+        if age is not None and age > TICK_FRESH_S:            # market closed / no fresh quote: do NOT stop, defer to the next run with a fresh tick
+            return self._defer_close(symbol, ticket, key, "no_fresh_tick", age, None)
+        late = late or self._was_deferred(key)
         side = -1 if p.type == m.POSITION_TYPE_BUY else 1
         price = tick.bid if side < 0 else tick.ask
         req = self._request(strategy, symbol, side, p.volume, price, position=ticket)
@@ -126,6 +156,8 @@ class Engine:
                                               "spread_points": (round(float(tick.ask - tick.bid) / pt, 1) if pt else None), "tick_time": getattr(tick, "time", None)})
             return {"state": "dryrun"}
         res = m.order_send(req)
+        if OS.is_market_closed(res):                         # the broker says the market is closed: nothing executed, the position is still open, try again at the next run
+            return self._defer_close(symbol, ticket, key, "market_closed_retcode", age, res.retcode)
         if OS.is_definite_rejection(res):
             self.priv.append("CLOSE_REJECTED", {"key": key, "ticket": ticket, "retcode": res.retcode})
             raise StopAndReport(f"close of {symbol} {ticket} rejected ({res.retcode}); position still open, STOPPED")

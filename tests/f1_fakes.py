@@ -34,6 +34,8 @@ class FakeMT5:
         self.on_send = None            # callback(req) run at order_send time
         self.pnl_per_close = -0.5      # USD profit booked at close
         self.LOGIN = 987654321
+        self.tick_time = None          # None (age unknown), an int epoch, or a callable returning one
+        self.closed_retcode = False    # order_send answers 10018 (market closed)
 
     # account / symbols
     def account_info(self):
@@ -50,7 +52,8 @@ class FakeMT5:
 
     def symbol_info_tick(self, symbol):
         px = self.quote.get(symbol) or float(self.bars[symbol]["close"].iloc[-1])
-        return NS(ask=px + 0.00005, bid=px - 0.00005, time=0)
+        t = self.tick_time() if callable(self.tick_time) else self.tick_time
+        return NS(ask=px + 0.00005, bid=px - 0.00005, time=t)
 
     def copy_rates_from_pos(self, symbol, tf, pos, n):
         df = self.bars[symbol].tail(n)
@@ -89,6 +92,8 @@ class FakeMT5:
         self.sent.append(req)
         if self.on_send:
             self.on_send(req)
+        if self.closed_retcode:
+            return NS(retcode=10018, comment="Market closed", deal=0, order=0)
         if self.send_mode == "reject":
             return NS(retcode=10006, comment="rejected", deal=0, order=0)
         if self.send_mode == "timeout":

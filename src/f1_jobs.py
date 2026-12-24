@@ -80,7 +80,7 @@ def clock_check(mt5, symbol: str = "EURUSD", max_age_s: int = 120) -> dict:
     """Diagnostic for the dry run: compare the rule-based server time with a FRESH tick (only if the tick is fresh)."""
     tick = mt5.symbol_info_tick(symbol)
     rule = server_now()
-    if tick is None:
+    if tick is None or not getattr(tick, "time", None):
         return {"ok": None, "why": "no tick"}
     diff = (pd.Timestamp(int(tick.time), unit="s") - rule).total_seconds()
     return {"ok": abs(diff) <= max_age_s, "diff_s": diff}
@@ -172,14 +172,22 @@ def close_due(mt5, sig, priv, eng, res, now, in_a: bool = False, s3_late: bool =
             res["phase_b"].append((p.symbol, "s3_exit", r["state"]))
 
 
-def spread_sample(mt5, priv, now, label: str):
-    """LOGGING ONLY (dry run): the spread of every F1 pair at this moment, with or without a position, to see whether the 23:55 exit check is clean.  Market data, no account data."""
+def spread_sample(mt5, priv, now, label: str) -> list:
+    """LOGGING ONLY (dry run): the spread of every F1 pair at this moment, with or without a position, to see whether the 23:55 exit check is clean.  Market data, no account data.
+    Each sample carries tick_age_s (server clock minus the last tick's time) and market_closed (no tick, or the last tick is older than EX.TICK_FRESH_S = 10 minutes): such samples are EXCLUDED from the medians.  Returns the payloads."""
+    out = []
     for pair in R.S1_PAIRS:
         tick, info = mt5.symbol_info_tick(pair), mt5.symbol_info(pair)
         pt = getattr(info, "point", None)
         ok = tick is not None and pt
-        priv.append("SPREAD_SAMPLE", {"key": f"SPREAD-{label}-{pair}-{pd.Timestamp(now).strftime('%Y%m%dT%H%M')}", "label": label, "symbol": pair, "server_time": str(now),
-                                      "spread_points": round(float(tick.ask - tick.bid) / pt, 1) if ok else None, "tick_time": getattr(tick, "time", None) if tick is not None else None})
+        age = EX.tick_age_s(tick, now)
+        closed = age is not None and age > EX.TICK_FRESH_S
+        pl = {"key": f"SPREAD-{label}-{pair}-{pd.Timestamp(now).strftime('%Y%m%dT%H%M')}", "label": label, "symbol": pair, "server_time": str(now),
+              "spread_points": round(float(tick.ask - tick.bid) / pt, 1) if ok else None, "tick_time": getattr(tick, "time", None) if tick is not None else None,
+              "tick_age_s": (None if age is None or age == float("inf") else round(age, 1)), "market_closed": bool(closed)}
+        priv.append("SPREAD_SAMPLE", pl)
+        out.append(pl)
+    return out
 
 
 SPREAD_HOURS = (0, 1, 2, 3, 4)          # server hours sampled by the F1_SpreadSample task, at hh:00:20 (logging only, dry run only)
@@ -218,7 +226,7 @@ def daily(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
     closes any overdue S1 position.  S3 exits (Amendment 2) and all entries (Amendment 1) are the job of entry() at 01:00:20.  Anything else returns NOT_YET."""
     now_fn = now_fn or (lambda: server_now(mt5))
     wait_fn = wait_fn or time.sleep
-    eng = EX.Engine(mt5, sig, priv, orders=orders, out=out, sleep=wait_fn)
+    eng = EX.Engine(mt5, sig, priv, orders=orders, out=out, sleep=wait_fn, now_fn=now_fn)
     res = {"phase_a": [], "phase_b": [], "state": "ok"}
     now = now_fn()
     in_a = now.hour == 23 and now.minute >= 50
@@ -259,7 +267,7 @@ def entry(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
     a non-week-start day for S1, where S1 is simply not evaluated.  The signal uses only COMPLETED D1 bars, so it does not depend on the pair's new D1 bar existing."""
     now_fn = now_fn or (lambda: server_now(mt5))
     wait_fn = wait_fn or time.sleep
-    eng = EX.Engine(mt5, sig, priv, orders=orders, out=out, sleep=wait_fn)
+    eng = EX.Engine(mt5, sig, priv, orders=orders, out=out, sleep=wait_fn, now_fn=now_fn)
     res = {"phase_a": [], "phase_b": [], "state": "ok"}
     now = now_fn()
     if now.hour >= 22:                             # the entry for the NEXT server date is more than an hour away: an early trigger does nothing
@@ -345,7 +353,7 @@ def s2(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, tiingo=N
     now_fn = now_fn or (lambda: server_now(mt5))
     wait_fn = wait_fn or time.sleep
     tiingo = tiingo or tiingo_fetch
-    eng = EX.Engine(mt5, sig, priv, orders=orders, out=out, sleep=wait_fn)
+    eng = EX.Engine(mt5, sig, priv, orders=orders, out=out, sleep=wait_fn, now_fn=now_fn)
     now = now_fn()
     ln = SG.server_to_london(now)
     t = ln.normalize()
@@ -419,13 +427,13 @@ def diag(mt5, out=print) -> dict:
                               "sunday_bars": int((bars.index.dayofweek == 6).sum()), "contract": getattr(info, "trade_contract_size", None), "digits": getattr(info, "digits", None),
                               "min_lot": getattr(info, "volume_min", None), "filling_mode": getattr(info, "filling_mode", None), "spread_points": getattr(info, "spread", None),
                               "tick_spread_points": (round((float(tick.ask) - float(tick.bid)) / float(info.point), 1) if tick is not None and info is not None else None),
-                              "tick_time": str(pd.Timestamp(int(tick.time), unit="s")) if tick is not None else None,
+                              "tick_time": str(pd.Timestamp(int(tick.time), unit="s")) if tick is not None and getattr(tick, "time", None) else None,
                               "check_retcode": getattr(chk, "retcode", None)}
     out(json.dumps(res, default=str, indent=1))
     return res
 
 # ------------------------------------------------------------------------------------------------------------------------------ CLI
-ACT_KINDS = {"SIGNAL", "SHADOW_SIGNAL", "NO_SIGNAL", "IGNORED_OPEN", "REJECTED_COST", "REJECTED_NO_TICK", "DRYRUN_CHECK", "FILL", "CLOSED", "REJECTED", "CLOSE_REJECTED", "AMBIGUOUS", "STOP"}
+ACT_KINDS = {"CLOSE_DEFERRED", "SIGNAL", "SHADOW_SIGNAL", "NO_SIGNAL", "IGNORED_OPEN", "REJECTED_COST", "REJECTED_NO_TICK", "DRYRUN_CHECK", "FILL", "CLOSED", "REJECTED", "CLOSE_REJECTED", "AMBIGUOUS", "STOP"}
 
 
 def run_result(new_kinds) -> str:
@@ -469,6 +477,21 @@ def connect(mt5_mod=None, timeout_s: float = CONNECT_TIMEOUT_S):
     return mt5
 
 
+MEDIANS_13A = {"EURUSD": 1.00, "GBPUSD": 1.87, "USDJPY": 1.33, "AUDUSD": 1.72, "USDCAD": 3.72}      # results/broker_costs/FINDINGS.md (session-weighted, points; expired prop-firm account)
+
+
+def one_r_points(mt5, bars: int = 250) -> dict:
+    """Typical 1R = 1.5 x ATR14 in points: the median of the last `bars` rolling ATR14 values of COMPLETED D1 bars (read-only)."""
+    out = {}
+    for pair in R.S1_PAIRS:
+        done, _ = SG.split_forming(load_d1(mt5, pair, bars + 60), server_now(mt5))
+        h, l, c = (done[k].to_numpy(float) for k in ("high", "low", "close"))
+        tr = np.maximum.reduce([h[1:] - l[1:], np.abs(h[1:] - c[:-1]), np.abs(l[1:] - c[:-1])])
+        atr = pd.Series(tr).rolling(R.ATR_BARS).mean().dropna().iloc[-bars:]
+        out[pair] = R.SL_ATR_MULT * float(atr.median()) / mt5.symbol_info(pair).point
+    return out
+
+
 def log_label(lg) -> str:
     """Name of a log for the faults file: parent folder + file name, never an absolute path."""
     return os.path.basename(os.path.dirname(lg.path)) + "/" + os.path.basename(lg.path)
@@ -501,7 +524,7 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
         for f in check_logs(cmd, [sig, priv]):
             print("LOG_FAULT:", f, file=sys.stderr)
         return 0
-    if cmd == "spreads" or (cmd in ("daily", "entry", "s2") and not (orders and any(r["kind"] == "START" for r in sig.records()))):
+    if cmd in ("spreads", "spreadtable") or (cmd in ("daily", "entry", "s2") and not (orders and any(r["kind"] == "START" for r in sig.records()))):
         sig, priv = LOG.ChainLog(DRY_SIG_PATH), LOG.ChainLog(DRY_PRIV_PATH)       # dry run: separate logs, order_check only
         orders = False                                # spreads is ALWAYS dry-run: it never trades, whatever flags are given
     if cmd == "report" and "--dry" in argv:
@@ -509,7 +532,7 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
     if cmd == "verify":
         print(sig.verify(), priv.verify())
         return 0
-    if cmd in ("daily", "entry", "s2", "spreads", "start", "report"):       # EVERY job verifies the chain of each log it uses BEFORE connecting to MT5; a bad log means no orders and a clean exit
+    if cmd in ("daily", "entry", "s2", "spreads", "spreadtable", "start", "report"):       # EVERY job verifies the chain of each log it uses BEFORE connecting to MT5; a bad log means no orders and a clean exit
         faults = check_logs(cmd, [sig, priv])
         if faults:
             for f in faults:
@@ -543,7 +566,12 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
                 return 0
             sig.append("START", {"key": "START", "start_utc": pd.Timestamp.utcnow().tz_localize(None).isoformat(), "rules_sha": R.rules_sha()})
             return 0
-        if cmd == "diag":
+        if cmd == "spreadtable":                     # read-only: median spread per hour and pair (holidays and market-closed samples excluded) vs Study 13a and as % of 1R
+            txt = RP.render_spread_table(RP.spread_medians(priv.records(), one_r_points(mt5)), MEDIANS_13A)
+            os.makedirs(os.path.join(DIR, "reports"), exist_ok=True)
+            open(os.path.join(DIR, "reports", "spread_table.md"), "w", encoding="utf-8").write(txt + "\n")
+            print(txt)
+        elif cmd == "diag":
             diag(mt5)
         elif scheduled:
             n_sig, n_priv = len(sig.records()), len(priv.records())
@@ -553,12 +581,22 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
             except EX.StopAndReport as e:
                 write_run(sig, cmd, trig_utc, trig_server, "STOPPED", str(e))
                 raise
-            new = [r["kind"] for r in sig.records()[n_sig:]] + [r["kind"] for r in priv.records()[n_priv:]]
+            new_priv = priv.records()[n_priv:]
+            new = [r["kind"] for r in sig.records()[n_sig:]] + [r["kind"] for r in new_priv]
+            smp = [r["payload"] for r in new_priv if r["kind"] == "SPREAD_SAMPLE"]
+            n_closed = sum(1 for x in smp if x.get("market_closed"))
             result = ("ACTED" if res.get("sampled") else "NOT_YET") if cmd == "spreads" else run_result(new)
-            write_run(sig, cmd, trig_utc, trig_server, result, res.get("state") if isinstance(res, dict) else None)
+            detail = res.get("state") if isinstance(res, dict) else None
+            if smp and n_closed == len(smp):                                  # every pair's last tick is stale: the market is closed
+                detail = "MARKET_CLOSED"
+                if cmd == "spreads":
+                    result = "NOT_YET"
+            elif n_closed:
+                detail = f"{detail}; MARKET_CLOSED {n_closed}/{len(smp)} pairs"
+            write_run(sig, cmd, trig_utc, trig_server, result, detail)
             print(res)
         else:
-            print("usage: f1_jobs.py daily|entry|s2|spreads|diag|start|verify|report [--orders] --i-understand-this-trades")
+            print("usage: f1_jobs.py daily|entry|s2|spreads|spreadtable|diag|start|verify|report [--orders] --i-understand-this-trades")
             return 2
     except EX.StopAndReport as e:
         print("STOP AND REPORT:", e, file=sys.stderr)

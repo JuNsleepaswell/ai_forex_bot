@@ -121,6 +121,60 @@ def backtest_expectations(root: str = R.REPO) -> dict:
     return out
 
 
+# ---------------------------------------------------------------------------------------------------------------------------- spread samples (dry run)
+HOLIDAY_DATES = frozenset({"2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01"})       # server dates of thin-liquidity samples (user decision 2026-12-24); excluded from the medians
+SPREAD_HOURS = ("S1_EXIT_CHECK", "SPREAD_H00", "SPREAD_H01", "SPREAD_H02", "SPREAD_H03", "SPREAD_H04")
+SPREAD_LABEL_ALIAS = {"ENTRY_01_00": "SPREAD_H01"}          # the entry job's 01:00:20 sample is the same instant as SPREAD_H01
+HOUR_LABEL = {"S1_EXIT_CHECK": "23:55", "SPREAD_H00": "00:00:20", "SPREAD_H01": "01:00:20", "SPREAD_H02": "02:00:20", "SPREAD_H03": "03:00:20", "SPREAD_H04": "04:00:20"}
+
+
+def spread_medians(priv_records: list, one_r_points: dict | None = None, holidays=HOLIDAY_DATES) -> dict:
+    """Median spread (points) per hour and pair from SPREAD_SAMPLE records.  EXCLUDED automatically: HOLIDAY server dates, samples flagged market_closed, samples with no spread.  One value per (date, hour, pair).
+    clean_weekdays = non-holiday server weekdays with ALL 6 hours x 5 pairs present (a closed-market sample counts as present but never enters a median)."""
+    seen, cells, excl = {}, {}, {"holiday": 0, "market_closed": 0, "no_spread": 0}
+    for r in priv_records:
+        if r["kind"] != "SPREAD_SAMPLE":
+            continue
+        p = r["payload"]
+        label = SPREAD_LABEL_ALIAS.get(p["label"], p["label"])
+        date = p["server_time"][:10]
+        key = (date, label, p["symbol"])
+        if label not in SPREAD_HOURS or key in seen:
+            continue
+        seen[key] = p
+    for (date, label, sym), p in seen.items():
+        if date in holidays:
+            excl["holiday"] += 1
+        elif p.get("market_closed"):
+            excl["market_closed"] += 1
+        elif p.get("spread_points") is None:
+            excl["no_spread"] += 1
+        else:
+            cells.setdefault((label, sym), []).append(float(p["spread_points"]))
+    table = {}
+    for (label, sym), v in cells.items():
+        m = float(np.median(v))
+        table[(label, sym)] = {"median": m, "n": len(v), "pct_1r": (100.0 * m / one_r_points[sym]) if one_r_points and sym in one_r_points else None}
+    days = {}
+    for (date, label, sym) in seen:
+        days.setdefault(date, set()).add((label, sym))
+    clean = sorted(d for d, got in days.items() if d not in holidays and pd.Timestamp(d).weekday() < 5 and len(got) == len(SPREAD_HOURS) * 5 and len({s for (_, s) in got}) == 5)
+    return {"table": table, "clean_weekdays": clean, "excluded": excl}
+
+
+def render_spread_table(res: dict, medians13a: dict, pairs=("EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD")) -> str:
+    lines = ["| Hour (server) | " + " | ".join(pairs) + " |", "|---|" + "---|" * len(pairs), "| Study 13a median | " + " | ".join(f"{medians13a.get(p, float('nan')):.2f}" for p in pairs) + " |"]
+    for lab in SPREAD_HOURS:
+        cells = []
+        for p in pairs:
+            c = res["table"].get((lab, p))
+            cells.append("n/a" if not c else f"{c['median']:.1f}" + (f" ({c['pct_1r']:.2f}% 1R)" if c["pct_1r"] is not None else "") + f" n={c['n']}")
+        lines.append(f"| {HOUR_LABEL[lab]} | " + " | ".join(cells) + " |")
+    ex = res["excluded"]
+    lines += ["", f"Clean weekdays (all 6 hours x 5 pairs, non-holiday): {len(res['clean_weekdays'])} ({', '.join(res['clean_weekdays']) or 'none'}).  Excluded samples: holiday {ex['holiday']}, market closed {ex['market_closed']}, no spread {ex['no_spread']}."]
+    return "\n".join(lines)
+
+
 def monthly_report(priv_records: list, sig_records: list, month: str, now=None, faults=None) -> str:
     trades = closed_trades(priv_records, sig_records)
     bt = backtest_expectations()
@@ -132,6 +186,8 @@ def monthly_report(priv_records: list, sig_records: list, month: str, now=None, 
     lines += [f"Job runs: {len(runs)} (" + ", ".join(f"{k} {runs.count(k)}" for k in ("ACTED", "NOT_YET", "MISSED", "STALLED", "STOPPED")) + ")", ""]
     stalled = [r for r in sig_records if r["kind"] == "STALLED"]
     lines += [f"Stalled runs (MT5 connect timeout; each counts as a missed run): {len(stalled)}" + ("".join(f"; {r['payload'].get('job')} at {r['payload'].get('time_utc')}" for r in stalled)), ""]
+    deferred = [r for r in priv_records if r["kind"] == "CLOSE_DEFERRED"]
+    lines += [f"Deferred closes (market closed or no fresh tick; closed at the next run with a fresh tick, flagged LATE_EXIT): {len(deferred)}" + "".join(f"; {r['payload'].get('symbol')} {r['payload'].get('reason')}" for r in deferred), ""]
     faults = faults or []
     lines += [f"Log faults (hash-chain check at job start; a faulted job sends no orders and does nothing else): {len(faults)}"]
     lines += [f"- {f.get('time_utc')}: job {f.get('job')}, log {f.get('log')}, first bad line {f.get('first_bad_line')} ({f.get('problem')})" for f in faults] + [""]

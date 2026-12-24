@@ -789,3 +789,147 @@ class TestLogFaultAtStartup:
         assert J.main(["report", "2027-01", "--dry", self.FLAG], mt5_mod=TestRunRecords.Fake()) == 0
         txt = open(tmp_path / "reports" / "2027-01.md", encoding="utf-8").read()
         assert "Log faults" in txt and ": 1" in txt and "job entry" in txt and "first bad line 31" in txt
+
+
+def epoch(t):
+    return int((pd.Timestamp(t) - pd.Timestamp(0)).total_seconds())
+
+
+class TestMarketClosedFlag:
+    def _smp(self, tmp_path, age_by_pair):
+        sig, priv = logs(tmp_path, start=False)
+        c = Clock("2027-01-05 03:00:20")
+        m = FakeMT5(all_bars(MON))
+        m.symbol_info_tick = lambda s, _m=m, _o=FakeMT5.symbol_info_tick: (None if age_by_pair[s] is None else
+                                                                          (lambda t: (setattr(t, "time", epoch(c.t) - age_by_pair[s]), t)[1])(_o(_m, s)))
+        J.spread_sample(m, priv, c.t, "SPREAD_H03")
+        return {r["payload"]["symbol"]: r["payload"] for r in priv.records() if r["kind"] == "SPREAD_SAMPLE"}
+
+    def test_age_stored_and_flag_set_over_ten_minutes_or_without_a_tick(self, tmp_path):
+        got = self._smp(tmp_path, {"EURUSD": 3, "GBPUSD": 599, "USDJPY": 601, "AUDUSD": 172800, "USDCAD": None})
+        assert got["EURUSD"]["tick_age_s"] == 3 and not got["EURUSD"]["market_closed"]
+        assert not got["GBPUSD"]["market_closed"] and got["USDJPY"]["market_closed"] and got["AUDUSD"]["market_closed"]
+        assert got["USDCAD"]["market_closed"] and got["USDCAD"]["spread_points"] is None and got["USDCAD"]["tick_age_s"] is None
+
+    def _main(self, monkeypatch, tmp_path, ages, cmd="spreads"):
+        for name, rel in (("SIG_PATH", "sig.jsonl"), ("DRY_SIG_PATH", "dsig.jsonl"), ("PRIV_PATH", "priv.jsonl"), ("DRY_PRIV_PATH", "dpriv.jsonl"), ("FAULTS_PATH", "faults.jsonl")):
+            monkeypatch.setattr(J, name, str(tmp_path / rel))
+        monkeypatch.setattr(EX, "require_demo", lambda *a, **k: "DEMO")
+        c = Clock("2027-01-05 03:00:20")
+
+        def job(mt5, sig, priv, orders=False, *a, **k):
+            m = FakeMT5(all_bars(MON))
+            m.symbol_info_tick = lambda s, _o=FakeMT5.symbol_info_tick: (lambda t: (setattr(t, "time", epoch(c.t) - ages[s]), t)[1])(_o(m, s))
+            J.spread_sample(m, priv, c.t, "SPREAD_H03")
+            return {"state": "SAMPLED", "sampled": ["SPREAD_H03"]}
+        monkeypatch.setattr(J, cmd, job)
+        assert J.main([cmd, "--i-understand-this-trades"], mt5_mod=TestRunRecords.Fake()) == 0
+        return [r["payload"] for r in L.ChainLog(str(tmp_path / "dsig.jsonl")).records() if r["kind"] == "RUN"][0]
+
+    def test_run_detail_says_market_closed_when_every_pair_is_stale(self, tmp_path, monkeypatch):
+        run = self._main(monkeypatch, tmp_path, {p: 90000 for p in R.S1_PAIRS})
+        assert run["detail"] == "MARKET_CLOSED" and run["result"] == "NOT_YET"
+
+    def test_run_detail_partial_and_normal(self, tmp_path, monkeypatch):
+        run = self._main(monkeypatch, tmp_path, {"EURUSD": 2, "GBPUSD": 9000, "USDJPY": 2, "AUDUSD": 2, "USDCAD": 2})
+        assert "MARKET_CLOSED 1/5" in run["detail"] and run["result"] == "ACTED"
+        run = self._main(monkeypatch, tmp_path / "ok", {p: 2 for p in R.S1_PAIRS})
+        assert run["detail"] == "SAMPLED" and run["result"] == "ACTED"
+
+    def test_medians_exclude_holidays_closed_samples_and_count_clean_weekdays(self):
+        recs = []
+
+        def add(date, label, sym, pts, closed=False):
+            recs.append({"kind": "SPREAD_SAMPLE", "payload": {"label": label, "symbol": sym, "server_time": f"{date} 01:00:20", "spread_points": pts, "market_closed": closed}})
+        full = ("S1_EXIT_CHECK", "SPREAD_H00", "SPREAD_H01", "SPREAD_H02", "SPREAD_H03", "SPREAD_H04")
+        for date, v in (("2027-01-05", 4.0), ("2027-01-06", 6.0), ("2027-01-07", 8.0), ("2026-12-24", 99.0)):          # 12-24 is a holiday
+            for lab in full:
+                for s in R.S1_PAIRS:
+                    add(date, lab, s, v)
+        add("2027-01-08", "ENTRY_01_00", "EURUSD", 1000.0, closed=True)             # alias of H01, closed: excluded
+        add("2027-01-08", "SPREAD_H01", "EURUSD", 1000.0, closed=True)             # the same (date, hour, pair): counted once
+        res = RP.spread_medians(recs, {p: 1000.0 for p in R.S1_PAIRS})
+        c = res["table"][("SPREAD_H02", "EURUSD")]
+        assert c["median"] == 6.0 and c["n"] == 3 and c["pct_1r"] == pytest.approx(0.6)
+        assert ("SPREAD_H01", "EURUSD") in res["table"] and res["table"][("SPREAD_H01", "EURUSD")]["n"] == 3
+        assert res["clean_weekdays"] == ["2027-01-05", "2027-01-06", "2027-01-07"]
+        assert res["excluded"]["holiday"] == 30 and res["excluded"]["market_closed"] == 1
+        assert "Clean weekdays" in RP.render_spread_table(res, J.MEDIANS_13A)
+
+
+class TestHolidayExitDeferral:
+    def _held(self, tmp_path, mode="done"):
+        sig, priv = logs(tmp_path)
+        full = all_bars("2027-02-01", n=140)
+        friday = pd.Timestamp("2027-01-29")
+        before = {p: b[b.index <= friday] for p, b in full.items()}
+        m = FakeMT5(before, send_mode=mode)
+        sig.append("SIGNAL", {"key": "S1-EURUSD-old", "entry_bar": "2027-01-04"})
+        m.positions.append(type("P", (), {"ticket": 77, "symbol": "EURUSD", "magic": R.MAGIC["S1"], "volume": 0.01, "type": 0})())
+        priv.append("FILL", {"key": "S1-EURUSD-old", "position_id": 77, "price": 1.1, "sd": 0.01})
+        m.deals.append(type("D", (), {"ticket": 1, "position_id": 77, "entry": 0, "symbol": "EURUSD", "magic": R.MAGIC["S1"], "volume": 0.01, "price": 1.1,
+                                      "profit": 0.0, "commission": -0.04, "swap": 0.0, "fee": 0.0})())
+        return sig, priv, m, full
+
+    def _next_run(self, sig, priv, m, full):
+        m.bars, m.closed_retcode = full, False
+        c = Clock("2027-02-01 00:00:30")
+        m.tick_time = lambda: epoch(c.t) - 2                       # a fresh tick
+        J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        return [r["payload"] for r in priv.records() if r["kind"] == "CLOSED"]
+
+    def test_stale_tick_defers_then_closes_next_run_flagged_late(self, tmp_path):
+        sig, priv, m, full = self._held(tmp_path)
+        c = Clock("2027-01-29 23:55:00")                            # Friday 23:55, 20th bar, but the market is closed (holiday): the last tick is 2 days old
+        m.tick_time = lambda: epoch(c.t) - 172800
+        res = J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        kinds = [r["kind"] for r in priv.records()]
+        assert m.sent == [] and kinds.count("CLOSE_DEFERRED") >= 1 and "CLOSE_REJECTED" not in kinds and "CLOSED" not in kinds and m.positions
+        assert ("EURUSD", "deferred") in res["phase_a"]
+        closed = self._next_run(sig, priv, m, full)
+        assert len(closed) == 1 and closed[0]["late"] is True and closed[0]["flag"] == "LATE_EXIT" and not m.positions
+
+    def test_market_closed_retcode_defers_and_does_not_stop(self, tmp_path):
+        sig, priv, m, full = self._held(tmp_path)
+        c = Clock("2027-01-29 23:55:00")
+        m.tick_time = lambda: epoch(c.t) - 1                        # the tick looks fresh, but the broker answers 10018
+        m.closed_retcode = True
+        J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        d = [r["payload"] for r in priv.records() if r["kind"] == "CLOSE_DEFERRED"]
+        assert d and d[0]["retcode"] == 10018 and d[0]["reason"] == "market_closed_retcode" and len(m.sent) >= 1 and m.positions
+        assert not [r for r in priv.records() if r["kind"] in ("CLOSE_REJECTED", "AMBIGUOUS", "CLOSED")]
+        closed = self._next_run(sig, priv, m, full)
+        assert len(closed) == 1 and closed[0]["flag"] == "LATE_EXIT"
+
+    def test_other_rejections_still_stop_and_report(self, tmp_path):
+        sig, priv, m, full = self._held(tmp_path, mode="reject")
+        c = Clock("2027-01-29 23:55:00")
+        m.tick_time = lambda: epoch(c.t) - 1
+        with pytest.raises(EX.StopAndReport):
+            J.daily(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        assert [r["kind"] for r in priv.records()].count("CLOSE_REJECTED") == 1
+
+    def test_s3_exit_on_a_closed_day_is_deferred_then_late(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        m = FakeMT5(all_bars("2027-01-28"))
+        c = Clock("2027-01-28 00:55:00")
+        J.entry(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        b2 = all_bars("2027-02-04")
+        for p in R.S1_PAIRS:
+            m.bars[p] = b2[p]
+        c.t = pd.Timestamp("2027-02-04 00:55:00")
+        m.tick_time = lambda: epoch(c.t) - 90000                    # exit day, market closed
+        J.entry(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        assert not [r for r in priv.records() if r["kind"] == "CLOSED"] and [r for r in priv.records() if r["kind"] == "CLOSE_DEFERRED"]
+        b3 = all_bars("2027-02-05")
+        for p in R.S1_PAIRS:
+            m.bars[p] = b3[p]
+        c.t = pd.Timestamp("2027-02-05 00:55:00")
+        m.tick_time = lambda: epoch(c.t) - 2
+        J.entry(m, sig, priv, True, c.now, c.wait, out=lambda *_: None)
+        closed = [r["payload"] for r in priv.records() if r["kind"] == "CLOSED"]
+        assert len(closed) == 2 and all(x["late"] and x["flag"] == "LATE_EXIT" for x in closed)
+
+    def test_report_lists_deferred_closes(self):
+        priv = [{"kind": "CLOSE_DEFERRED", "payload": {"symbol": "EURUSD", "reason": "no_fresh_tick", "key": "k"}}]
+        assert "Deferred closes" in RP.monthly_report(priv, [], "2027-01") and "EURUSD no_fresh_tick" in RP.monthly_report(priv, [], "2027-01")

@@ -69,8 +69,15 @@ DEFINITE_REJECTIONS = frozenset({10004,   # requote
                                  10015,   # invalid price
                                  10016,   # invalid stops
                                  10019})  # no money
+# Retcodes that state the market is CLOSED or has no quotes: nothing was executed and the same request can succeed later (holiday exit deferral).
+MARKET_CLOSED_RETCODES = frozenset({10018,   # market closed
+                                    10021})  # no quotes to process the request
 RETCODE_PARTIAL = 10010
 SUCCESS_RETCODES = frozenset({10009})   # done (10008 'placed' on a market order is unexpected, so it is looked up)
+
+
+def is_market_closed(result) -> bool:
+    return result is not None and getattr(result, "retcode", None) in MARKET_CLOSED_RETCODES
 
 
 def is_definite_rejection(result) -> bool:
