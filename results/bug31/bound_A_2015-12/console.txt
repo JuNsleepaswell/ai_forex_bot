@@ -1,0 +1,319 @@
+
+======================================================================
+EXPERIMENT 1 -- Signal Decay Curve
+  Gate: gross pip edge at h>=4 > 2.5 pips on >= 5 pairs
+======================================================================
+
+  EURUSD:
+     h    IC med    IC IQR  pips/trade    pip IQR    N obs  flag
+     1h   +0.0167    0.0017     +0.097      0.038       30  
+     2h   +0.0215    0.0019     +0.220      0.051       30  
+     4h   +0.0164    0.0022     +0.253      0.092       30    FAIL
+     8h   +0.0097    0.0023     +0.063      0.118       30    FAIL
+    12h   +0.0045    0.0027     -0.162      0.123       30    FAIL
+    24h   -0.0001    0.0040     -0.252      0.264       30    FAIL
+    48h   -0.0025    0.0046     -0.403      0.308       30    FAIL
+
+  GBPUSD:
+     h    IC med    IC IQR  pips/trade    pip IQR    N obs  flag
+     1h   +0.0118    0.0019     +0.083      0.059       30  
+     2h   +0.0140    0.0023     +0.090      0.053       30  
+     4h   +0.0092    0.0024     +0.049      0.094       30    FAIL
+     8h   -0.0019    0.0035     -0.170      0.209       30    FAIL
+    12h   -0.0106    0.0033     -0.494      0.218       30    FAIL
+    24h   -0.0218    0.0032     -1.205      0.151       30    FAIL
+    48h   -0.0259    0.0034     -1.793      0.433       30    FAIL
+
+  AUDUSD:
+     h    IC med    IC IQR  pips/trade    pip IQR    N obs  flag
+     1h   +0.0216    0.0017     +0.120      0.027       30  
+     2h   +0.0259    0.0018     +0.222      0.039       30  
+     4h   +0.0273    0.0013     +0.358      0.074       30    FAIL
+     8h   +0.0265    0.0022     +0.519      0.102       30    FAIL
+    12h   +0.0235    0.0028     +0.591      0.145       30    FAIL
+    24h   +0.0248    0.0031     +0.823      0.159       30    FAIL
+    48h   +0.0261    0.0028     +1.538      0.251       30    FAIL
+
+  NZDUSD:
+     h    IC med    IC IQR  pips/trade    pip IQR    N obs  flag
+     1h   +0.0198    0.0022     +0.134      0.027       30  
+     2h   +0.0185    0.0027     +0.155      0.048       30  
+     4h   +0.0152    0.0030     +0.170      0.072       30    FAIL
+     8h   +0.0072    0.0032     +0.073      0.089       30    FAIL
+    12h   +0.0102    0.0034     +0.243      0.130       30    FAIL
+    24h   +0.0200    0.0024     +0.748      0.168       30    FAIL
+    48h   +0.0275    0.0028     +1.603      0.295       30    FAIL
+
+  USDCAD:
+     h    IC med    IC IQR  pips/trade    pip IQR    N obs  flag
+     1h   +0.0252    0.0027     +0.178      0.018       30  
+     2h   +0.0286    0.0026     +0.297      0.046       30  
+     4h   +0.0252    0.0029     +0.349      0.045       30    FAIL
+     8h   +0.0207    0.0023     +0.338      0.085       30    FAIL
+    12h   +0.0133    0.0028     +0.121      0.121       30    FAIL
+    24h   -0.0043    0.0032     -0.344      0.117       30    FAIL
+    48h   -0.0057    0.0033     -0.567      0.295       30    FAIL
+
+  USDJPY:
+     h    IC med    IC IQR  pips/trade    pip IQR    N obs  flag
+     1h   +0.0171    0.0014     +0.080      0.033       30  
+     2h   +0.0183    0.0025     +0.136      0.035       30  
+     4h   +0.0126    0.0021     +0.116      0.078       30    FAIL
+     8h   +0.0004    0.0023     -0.066      0.080       30    FAIL
+    12h   -0.0026    0.0028     -0.204      0.186       30    FAIL
+    24h   -0.0048    0.0033     -0.562      0.180       30    FAIL
+    48h   -0.0093    0.0032     -0.917      0.302       30    FAIL
+
+  XAUUSD:
+     h    IC med    IC IQR  pips/trade    pip IQR    N obs  flag
+     1h   +0.0108    0.0014     -0.150      0.842       30  
+     2h   +0.0110    0.0020     -0.007      2.007       30  
+     4h   +0.0075    0.0021     -0.866      3.093       30    FAIL
+     8h   +0.0013    0.0025     -4.316      4.009       30    FAIL
+    12h   +0.0005    0.0035     -7.065      4.247       30    FAIL
+    24h   -0.0023    0.0052    -17.027      8.153       30    FAIL
+    48h   -0.0030    0.0045    -25.282     13.384       30    FAIL
+
+  AUDCAD:
+     h    IC med    IC IQR  pips/trade    pip IQR    N obs  flag
+     1h   +0.0442    0.0008     +0.291      0.023       30  
+     2h   +0.0522    0.0015     +0.466      0.037       30  
+     4h   +0.0605    0.0019     +0.762      0.037       30    FAIL
+     8h   +0.0517    0.0015     +0.974      0.055       30    FAIL
+    12h   +0.0454    0.0017     +1.016      0.061       30    FAIL
+    24h   +0.0438    0.0025     +1.529      0.143       30    FAIL
+    48h   +0.0575    0.0031     +2.862      0.274       30  * PASS
+
+  AUDNZD:
+     h    IC med    IC IQR  pips/trade    pip IQR    N obs  flag
+     1h   +0.0425    0.0007     +0.258      0.031       30  
+     2h   +0.0505    0.0018     +0.382      0.038       30  
+     4h   +0.0628    0.0019     +0.668      0.055       30    FAIL
+     8h   +0.0373    0.0019     +0.643      0.054       30    FAIL
+    12h   +0.0248    0.0015     +0.476      0.063       30    FAIL
+    24h   -0.0052    0.0018     -0.276      0.096       30    FAIL
+    48h   -0.0065    0.0015     -0.353      0.182       30    FAIL
+
+  EURAUD:
+     h    IC med    IC IQR  pips/trade    pip IQR    N obs  flag
+     1h   +0.0286    0.0016     +0.249      0.042       30  
+     2h   +0.0351    0.0017     +0.488      0.059       30  
+     4h   +0.0348    0.0012     +0.690      0.093       30    FAIL
+     8h   +0.0101    0.0021     +0.230      0.129       30    FAIL
+    12h   +0.0128    0.0021     +0.256      0.123       30    FAIL
+    24h   +0.0038    0.0019     -0.327      0.229       30    FAIL
+    48h   -0.0037    0.0015     -0.967      0.330       30    FAIL
+
+  NZDCAD:
+     h    IC med    IC IQR  pips/trade    pip IQR    N obs  flag
+     1h   +0.0485    0.0020     +0.281      0.036       30  
+     2h   +0.0543    0.0021     +0.421      0.037       30  
+     4h   +0.0625    0.0016     +0.631      0.048       30    FAIL
+     8h   +0.0300    0.0021     +0.433      0.048       30    FAIL
+    12h   +0.0192    0.0017     +0.365      0.077       30    FAIL
+    24h   +0.0019    0.0024     +0.120      0.132       30    FAIL
+    48h   +0.0045    0.0013     +0.291      0.166       30    FAIL
+
+  EURGBP:
+     h    IC med    IC IQR  pips/trade    pip IQR    N obs  flag
+     1h   +0.0437    0.0015     +0.166      0.015       30  
+     2h   +0.0597    0.0017     +0.310      0.036       30  
+     4h   +0.0703    0.0019     +0.459      0.035       30    FAIL
+     8h   +0.0358    0.0020     +0.314      0.063       30    FAIL
+    12h   +0.0185    0.0017     +0.168      0.100       30    FAIL
+    24h   +0.0005    0.0018     -0.155      0.091       30    FAIL
+    48h   +0.0095    0.0012     -0.182      0.107       30    FAIL
+
+  CADCHF:
+     h    IC med    IC IQR  pips/trade    pip IQR    N obs  flag
+     1h   +0.0599    0.0018     +0.252      0.020       30  
+     2h   +0.0811    0.0023     +0.480      0.027       30  
+     4h   +0.0881    0.0024     +0.717      0.043       30    FAIL
+     8h   +0.0392    0.0019     +0.432      0.055       30    FAIL
+    12h   +0.0277    0.0023     +0.468      0.089       30    FAIL
+    24h   +0.0019    0.0023     +0.042      0.106       30    FAIL
+    48h   -0.0034    0.0020     -0.241      0.101       30    FAIL
+
+  USDCHF:
+     h    IC med    IC IQR  pips/trade    pip IQR    N obs  flag
+     1h   +0.0355    0.0016     +0.186      0.037       30  
+     2h   +0.0425    0.0020     +0.284      0.033       30  
+     4h   +0.0398    0.0023     +0.437      0.046       30    FAIL
+     8h   +0.0253    0.0033     +0.433      0.073       30    FAIL
+    12h   +0.0153    0.0025     +0.339      0.084       30    FAIL
+    24h   +0.0092    0.0023     +0.412      0.138       30    FAIL
+    48h   +0.0012    0.0032     +0.107      0.338       30    FAIL
+
+  US500:
+     h    IC med    IC IQR  pips/trade    pip IQR    N obs  flag
+     1h   +0.0186    0.0022     +5.357      2.755       30  
+     2h   +0.0178    0.0023     +7.740      2.401       30  
+     4h   +0.0106    0.0018    +10.588      4.615       30  * PASS
+     8h   +0.0082    0.0022    +16.391      7.590       30  * PASS
+    12h   +0.0025    0.0022    +18.102     12.001       30  * PASS
+    24h   +0.0039    0.0030    +78.064     15.766       30  * PASS
+    48h   -0.0006    0.0023   +170.953     20.029       30  * PASS
+
+  Pairs with median pip edge > 2.5 at h>=4: 2/15
+  Best cross-pair horizon: h=4  cross-pair median pips: +0.437
+  GATE: FAILS
+
+======================================================================
+EXPERIMENT 2 -- Cost Sensitivity  (min_hold=1 from Exp 1)
+  Gate: break-even cost >= 0.8 pips
+======================================================================
+
+   Cost (pips)    Med Sharpe       IQR       P25       P75
+  -------------------------------------------------------
+          0.1p        +1.037     1.991    +0.498    +2.489
+          0.1p        +0.965     1.938    +0.460    +2.397
+          0.2p        +0.892     1.890    +0.416    +2.306
+          0.2p        +0.820     1.828    +0.379    +2.207
+          0.3p        +0.748     1.781    +0.330    +2.112
+          0.4p        +0.607     1.687    +0.241    +1.928
+          0.6p        +0.399     1.478    +0.031    +1.508
+          0.8p        +0.164     1.281    -0.216    +1.064
+          1.0p        -0.077     1.142    -0.501    +0.641
+          1.4p        -0.726     1.151    -1.102    +0.049
+          1.8p        -1.280     1.001    -1.682    -0.681  <- actual
+          2.2p        -1.986     0.943    -2.300    -1.357
+
+  Break-even cost (median Sharpe crosses 0.4): 0.4 pips
+  GATE: FAILS
+  Break-even requires 0.4 pip spread -- below 0.8-pip ECN threshold. Structurally inaccessible at retail cost.
+
+======================================================================
+EXPERIMENT 3 -- Conviction Filtering
+  Gate: net Sharpe > 0.4 at 1.8 pip, >=30 trades
+======================================================================
+
+  Decile analysis (all pairs, 30 seeds, avg across seeds shown as median):
+  Note: 'Gross pips/bar' is mean pip per OOS bar within the decile.
+  Net cost depends on signal clustering; see selectivity backtest below.
+    Decile    Gross pips/bar   Hit rate   Trades/seed
+  -------------------------------------------------------
+  D1 (low)           -0.0044      50.0%          1568
+  D2 (low)           +0.0388      50.2%          1511
+  D3 (mid)           +0.0512      50.3%          1431
+  D4 (mid)           +0.0595      50.5%          1338
+  D5 (mid)           +0.0905      50.7%          1238
+  D6 (mid)           +0.1389      51.0%          1127
+  D7 (mid)           +0.1841      51.2%          1018
+  D8 (mid)           +0.2468      51.7%           872
+  D9 (high)           +0.3553      52.2%           684
+  D10 (high)           +0.8247      53.5%           338
+
+  Top-decile calendar distribution:
+    Top 3 months account for 5.5% of top-decile trades.
+    Spread distribution (ok)
+
+  Selectivity backtest (at 1.8 pip cost):
+             Threshold    Med Sharpe       IQR    Med trades  Gate
+  -----------------------------------------------------------------
+      top decile (10%)        -0.522     0.961          3086  FAIL
+    top quintile (20%)        -1.101     0.869          5803  FAIL
+     top tercile (33%)        -1.665     0.891          8901  FAIL
+
+  GATE: FAILS
+
+======================================================================
+EXPERIMENT 4 -- Vol Forecast as Sizing Overlay  (calendar-time portfolio)
+  Gate: Sharpe delta >= 0.15, max DD lower, on full sample + >=2/3 sub-periods
+  Construction check: constant-arm max DD > -50.0%
+======================================================================
+
+  OOS range: 2015-12-01 - 2026-03-02
+    Sub-period 1: 2015-12-01 - 2019-05-02
+    Sub-period 2: 2019-05-02 - 2022-10-01
+    Sub-period 3: 2022-10-01 - 2026-03-02
+
+  Instruments in portfolio: 15
+
+  Regime                     Sharpe    Max DD%   Total PnL    N bars
+  -------------------------------------------------------------------
+  constant                   -1.185     -32.66      -28.21%     63539
+  backward_rv21              -2.044     -35.75      -34.22%     63539
+  vol_forecast               -1.809     -51.87      -48.45%     63539
+
+  Construction check OK: constant-arm max DD = -32.66% > -50.0%
+
+  Sub-period breakdown:
+  Sub-period    Regime                     Sharpe    Max DD%
+  Sub-period 1  constant                   -1.335      -8.53
+  Sub-period 1  backward_rv21              -2.192     -10.58
+  Sub-period 1  vol_forecast               -1.497     -14.81
+  Sub-period 2  constant                   -1.722     -16.74
+  Sub-period 2  backward_rv21              -4.055     -19.34
+  Sub-period 2  vol_forecast               -2.767     -29.54
+  Sub-period 3  constant                   -0.699     -12.68
+  Sub-period 3  backward_rv21              -1.067     -11.69
+  Sub-period 3  vol_forecast               -1.247     -21.34
+
+  Sharpe delta (forecast - backward): +0.235
+  Max DD improved: False (-35.75% -> -51.87%)
+  Sub-periods where forecast wins: 2/3
+  GATE: FAILS
+
+======================================================================
+EXPERIMENT 4b -- Exposure-Matched Sizing (diagnostic, not tradeable)
+  Gate: Sharpe delta >= 0.15, DD no worse by > 2.0 pp, full sample + >=2/3 sub-periods
+  Normalisation: each scale array / its own full-sample mean, then clip to [0.1, 3.0]
+======================================================================
+
+  Pre-norm fleet mean  scale_back: 1.0600  scale_fc: 1.8152
+  Post-norm fleet mean scale_back: 1.0000  scale_fc: 1.0000
+
+  Regime                     Sharpe    Max DD%    N bars
+  -------------------------------------------------------
+  backward_rv21              -2.161     -34.59     63539
+  vol_forecast               -1.841     -33.27     63539
+
+  Sharpe delta: +0.320  (gate >= 0.15)
+  DD gap (fc - back): +1.33 pp  (within 2.0 pp tolerance: True)
+
+  Sub-period breakdown:
+  Sub-period    Regime                     Sharpe    Max DD%
+  Sub-period 1  backward_rv21              -2.245     -10.08
+  Sub-period 1  vol_forecast               -1.528      -8.52
+  Sub-period 2  backward_rv21              -4.077     -18.40
+  Sub-period 2  vol_forecast               -2.785     -17.46
+  Sub-period 3  backward_rv21              -1.189     -11.52
+  Sub-period 3  vol_forecast               -1.289     -12.51
+
+  Sub-periods passing both gate criteria: 2/3
+  GATE: PASSES
+
+======================================================================
+EXPERIMENT 5 -- Volatility Regime Conditioning
+  Gate: net Sharpe > 0.4 in >=1 tercile, >=30 trades, same tercile wins on >=8 pairs
+======================================================================
+
+  Fleet-level Sharpe per vol tercile:
+  Tercile              Sharpe    Max DD%   Pairs winning
+  ----------------------------------------------------------
+  Low vol (T1)         -1.051     -88.96               5
+  Mid vol (T2)         -0.980     -91.93               2
+  High vol (T3)        -0.443     -81.61               8
+
+  Per-pair Sharpe by vol tercile:
+  Ticker          T1 (low vol)    T2 (mid)   T3 (high)   Best T    T1 tr    T3 tr
+  ---------------------------------------------------------------------------
+  EURUSD                -1.221      -1.247      -1.873        1     2402     1988
+  GBPUSD                -0.826      -1.879      -0.343        3     2128     2014
+  AUDUSD                -2.313      -2.093      -0.175        3     1940     1942
+  NZDUSD                -1.263      -2.236      -1.402        1     1976     1870
+  USDCAD                -0.708      -1.921      -1.368        1     2099     2171
+  USDJPY                -2.807      -1.256      -1.317        2     2350     1898
+  XAUUSD                -0.277      +0.082      +0.861        3     1781     2231
+  AUDCAD                -0.928      +0.119      -0.296        2     2717     2447
+  AUDNZD                -2.021      -0.932      -0.472        3     2501     2527
+  EURAUD                -0.404      -0.600      -0.237        3     2501     2265
+  NZDCAD                -1.304      -0.851      -0.158        3     2679     2439
+  EURGBP                -3.819      -1.744      -1.579        3     3496     1865
+  CADCHF                +0.676      -0.599      -1.206        1     3394     2025
+  USDCHF                -1.219      -1.725      -0.346        3     2986     2076
+  US500                 +0.969      +0.505      +0.010        1     1750     1651
+
+  Best tercile: T3  fleet Sharpe=-0.443  pairs where this tercile wins: 8/15
+  GATE: FAILS
+  Fleet Sharpe -0.443 < gate 0.4

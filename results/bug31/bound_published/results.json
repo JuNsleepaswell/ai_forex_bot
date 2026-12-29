@@ -1,0 +1,118 @@
+{
+ "label": "published",
+ "cut": "none",
+ "per_ticker": {
+  "EURUSD": {
+   "n_oos": 90720,
+   "first": "2011-06-15 15:00:00"
+  },
+  "GBPUSD": {
+   "n_oos": 90720,
+   "first": "2011-06-15 19:00:00"
+  },
+  "AUDUSD": {
+   "n_oos": 90720,
+   "first": "2011-06-16 02:00:00"
+  },
+  "NZDUSD": {
+   "n_oos": 90720,
+   "first": "2011-06-15 22:00:00"
+  },
+  "USDCAD": {
+   "n_oos": 90720,
+   "first": "2011-06-15 23:00:00"
+  },
+  "USDJPY": {
+   "n_oos": 90720,
+   "first": "2011-06-15 18:00:00"
+  },
+  "XAUUSD": {
+   "n_oos": 85680,
+   "first": "2011-08-09 11:00:00"
+  },
+  "AUDCAD": {
+   "n_oos": 90720,
+   "first": "2011-06-15 12:00:00"
+  },
+  "AUDNZD": {
+   "n_oos": 90720,
+   "first": "2011-06-17 08:00:00"
+  },
+  "EURAUD": {
+   "n_oos": 90720,
+   "first": "2011-06-16 22:00:00"
+  },
+  "NZDCAD": {
+   "n_oos": 90000,
+   "first": "2011-06-28 12:00:00"
+  },
+  "EURGBP": {
+   "n_oos": 90720,
+   "first": "2011-06-17 00:00:00"
+  },
+  "CADCHF": {
+   "n_oos": 90720,
+   "first": "2011-06-16 18:00:00"
+  },
+  "USDCHF": {
+   "n_oos": 90720,
+   "first": "2011-06-15 18:00:00"
+  },
+  "US500": {
+   "n_oos": 50400,
+   "first": "2017-05-15 04:00:00"
+  }
+ },
+ "e1": {
+  "passed": false,
+  "pairs_passing": 2,
+  "best_h": 1,
+  "best_h_report": 8,
+  "cross_pair_med_pips": 0.4370903011265099
+ },
+ "e2": {
+  "passed": false,
+  "breakeven_cost": 0.6
+ },
+ "e3": {
+  "passed": false,
+  "top_decile_concentrated": false
+ },
+ "e4": {
+  "passed": false,
+  "sh_delta": 0.2300671628866564,
+  "dd_improved": false,
+  "dd_inconclusive": false,
+  "ctrl_ruins": false,
+  "sp_wins": 2
+ },
+ "e4b": {
+  "passed": true,
+  "sh_delta": 0.29777669134962803,
+  "dd_within_tol": true,
+  "mdd_fc": -45.16785003201013,
+  "mdd_back": -46.87155321593791,
+  "sp_wins": 2,
+  "sp_sh_deltas": {
+   "Sub-period 1": 0.15718914677338924,
+   "Sub-period 2": 1.2028918913121953,
+   "Sub-period 3": -0.07868097883847724
+  },
+  "sp_winning_deltas": [
+   0.15718914677338924,
+   1.2028918913121953
+  ]
+ },
+ "e5": {
+  "passed": false,
+  "best_tercile": 3,
+  "sh_best": -0.2201912016122221,
+  "wins_best": 10,
+  "n_pairs": 15,
+  "fleet_sharpes": [
+   -1.1789904492109304,
+   -0.9510712392703332,
+   -0.2201912016122221
+  ]
+ }
+}
