@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(REPO, "src"))
 
 import study14_combined as s14  # noqa: E402
 
-GATES_COMMIT = "9b92e8f"
+GATES_COMMIT = "1b752dd"
 IMPL_MARK = "# IMPLEMENTATION (added after the constants were committed"
 
 

@@ -12,7 +12,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "src"))
 import study15_cot as s15  # noqa: E402
 
-GATES_COMMIT = "f0d13f8"
+GATES_COMMIT = "796efa4"
 IMPL_MARK = "# IMPLEMENTATION (added after the constants were committed"
 HAVE_DATA = os.path.exists(os.path.join(REPO, "data", "cot", "x_deacot1986_2016", "FUT86_16.txt")) \
     and os.path.exists(os.path.join(REPO, "data", "lowfreq", "fx_daily.csv"))

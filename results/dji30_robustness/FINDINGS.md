@@ -1,6 +1,6 @@
 # DJI30 robustness study -- POST-HOC (auto-generated)
 
-**Label: POST-HOC.** Triggered by Exp 2b: DJI30 was the only ticker whose Sharpe-0.4 break-even exceeded its measured cost, found on a grid and ticker list extended after earlier results. Gates are constants at the top of `src/dji30_robustness.py`, committed (257214d) before any number below existed. Every net Sharpe is the **median across 30 seeds of the per-seed Sharpe** (not the ensemble's). Measured cost: 100 pips RT (1 pip = 0.01 index points). No number here is hand-entered.
+**Label: POST-HOC.** Triggered by Exp 2b: DJI30 was the only ticker whose Sharpe-0.4 break-even exceeded its measured cost, found on a grid and ticker list extended after earlier results. Gates are constants at the top of `src/dji30_robustness.py`, committed (1af4523) before any number below existed. Every net Sharpe is the **median across 30 seeds of the per-seed Sharpe** (not the ensemble's). Measured cost: 100 pips RT (1 pip = 0.01 index points). No number here is hand-entered.
 
 ## Verdict
 

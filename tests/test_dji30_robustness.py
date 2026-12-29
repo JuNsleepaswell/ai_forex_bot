@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(REPO, "src"))
 import dji30_robustness as dr  # noqa: E402
 import execution_study as es  # noqa: E402
 
-GATES_COMMIT = "257214d"
+GATES_COMMIT = "1af4523"
 MARK = "# IMPLEMENTATION (added after the constants were committed"
 
 
