@@ -1107,9 +1107,9 @@ Tests: `TestCommissionPerRoundTrip` (3 tests):
 
 ---
 
-## Bug #31 (SUSPECTED, logged 2026-12-29) -- pre-2015 H1 and M15 timestamps appear one hour earlier than the 2015+ convention
+## Bug #31 (CONFIRMED 2026-12-29) -- pre-2014-11-24 H1 and M15 timestamps are one hour earlier than the 2015+ convention
 
-**Status: suspected, evidence below, NOT fixed, nothing re-run.** Owner approval is required before any fix or re-run.
+**Status: CONFIRMED on all 13 FX pairs (H1 and M15; ECB 14:15 Berlin check, switch week 2014-11-24); corrected and re-run with owner approval; no verdict changes.** See `results/bug31/BUG31_AMENDMENT.md`, `results/bug31/BEFORE_AFTER.md`, `src/bug31_clock.py`, `tests/test_bug31_clock.py`. Cheap bound: commit 1f91d5a. Retired: `src/live_audusd_xgb.py` model (trained on mixed-clock data). The evidence below is the original suspicion record; the corrections inside it stand.
 
 **What:** `data/*_H1.csv` (and `*_M15.csv`; `*_H4.csv` and `*_D1.csv` carry the same labelling, see correction below) for 2010-01 to about 2014-11 look one hour out relative to 2015-01 onward. Detected while reviewing weekly open and close hours after the history rewrite.
 

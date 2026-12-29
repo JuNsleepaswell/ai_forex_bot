@@ -1,0 +1,376 @@
+{
+ "EURUSD": {
+  "h1": {
+   "pair": "EURUSD",
+   "tf": "H1",
+   "n_in": 100287,
+   "n_shifted": 30307,
+   "n_saturday_stub_dropped": 115,
+   "n_excluded_pre_2016": 0,
+   "n_out": 100172
+  },
+  "m15": {
+   "pair": "EURUSD",
+   "tf": "M15",
+   "n_in": 400637,
+   "n_shifted": 120816,
+   "n_saturday_stub_dropped": 121,
+   "n_excluded_pre_2016": 0,
+   "n_out": 400516
+  },
+  "super": {
+   "rows": 99838,
+   "first": "2010-01-22 00:00:00",
+   "last": "2026-03-03 02:00:00"
+  }
+ },
+ "GBPUSD": {
+  "h1": {
+   "pair": "GBPUSD",
+   "tf": "H1",
+   "n_in": 100291,
+   "n_shifted": 30304,
+   "n_saturday_stub_dropped": 111,
+   "n_excluded_pre_2016": 0,
+   "n_out": 100180
+  },
+  "m15": {
+   "pair": "GBPUSD",
+   "tf": "M15",
+   "n_in": 400556,
+   "n_shifted": 120813,
+   "n_saturday_stub_dropped": 117,
+   "n_excluded_pre_2016": 0,
+   "n_out": 400439
+  },
+  "super": {
+   "rows": 99846,
+   "first": "2010-01-22 00:00:00",
+   "last": "2026-03-03 02:00:00"
+  }
+ },
+ "AUDUSD": {
+  "h1": {
+   "pair": "AUDUSD",
+   "tf": "H1",
+   "n_in": 100290,
+   "n_shifted": 30304,
+   "n_saturday_stub_dropped": 108,
+   "n_excluded_pre_2016": 0,
+   "n_out": 100182
+  },
+  "m15": {
+   "pair": "AUDUSD",
+   "tf": "M15",
+   "n_in": 400558,
+   "n_shifted": 120813,
+   "n_saturday_stub_dropped": 114,
+   "n_excluded_pre_2016": 0,
+   "n_out": 400444
+  },
+  "super": {
+   "rows": 99848,
+   "first": "2010-01-22 00:00:00",
+   "last": "2026-03-03 02:00:00"
+  }
+ },
+ "NZDUSD": {
+  "h1": {
+   "pair": "NZDUSD",
+   "tf": "H1",
+   "n_in": 100281,
+   "n_shifted": 30289,
+   "n_saturday_stub_dropped": 100,
+   "n_excluded_pre_2016": 0,
+   "n_out": 100181
+  },
+  "m15": {
+   "pair": "NZDUSD",
+   "tf": "M15",
+   "n_in": 400549,
+   "n_shifted": 120785,
+   "n_saturday_stub_dropped": 106,
+   "n_excluded_pre_2016": 0,
+   "n_out": 400443
+  },
+  "super": {
+   "rows": 99847,
+   "first": "2010-01-22 00:00:00",
+   "last": "2026-03-03 02:00:00"
+  }
+ },
+ "USDCAD": {
+  "h1": {
+   "pair": "USDCAD",
+   "tf": "H1",
+   "n_in": 100297,
+   "n_shifted": 30312,
+   "n_saturday_stub_dropped": 115,
+   "n_excluded_pre_2016": 0,
+   "n_out": 100182
+  },
+  "m15": {
+   "pair": "USDCAD",
+   "tf": "M15",
+   "n_in": 400545,
+   "n_shifted": 120817,
+   "n_saturday_stub_dropped": 121,
+   "n_excluded_pre_2016": 0,
+   "n_out": 400424
+  },
+  "super": {
+   "rows": 99848,
+   "first": "2010-01-22 00:00:00",
+   "last": "2026-03-03 02:00:00"
+  }
+ },
+ "USDJPY": {
+  "h1": {
+   "pair": "USDJPY",
+   "tf": "H1",
+   "n_in": 100297,
+   "n_shifted": 30310,
+   "n_saturday_stub_dropped": 112,
+   "n_excluded_pre_2016": 0,
+   "n_out": 100185
+  },
+  "m15": {
+   "pair": "USDJPY",
+   "tf": "M15",
+   "n_in": 400555,
+   "n_shifted": 120816,
+   "n_saturday_stub_dropped": 118,
+   "n_excluded_pre_2016": 0,
+   "n_out": 400437
+  },
+  "super": {
+   "rows": 99851,
+   "first": "2010-01-22 00:00:00",
+   "last": "2026-03-03 02:00:00"
+  }
+ },
+ "XAUUSD": {
+  "h1": {
+   "pair": "XAUUSD",
+   "tf": "H1",
+   "n_in": 94705,
+   "n_shifted": 0,
+   "n_saturday_stub_dropped": 0,
+   "n_excluded_pre_2016": 0,
+   "n_out": 94705
+  },
+  "m15": {
+   "pair": "XAUUSD",
+   "tf": "M15",
+   "n_in": 376214,
+   "n_shifted": 0,
+   "n_saturday_stub_dropped": 0,
+   "n_excluded_pre_2016": 0,
+   "n_out": 376214
+  },
+  "super": {
+   "rows": 94359,
+   "first": "2010-01-25 01:00:00",
+   "last": "2026-03-03 02:00:00"
+  }
+ },
+ "AUDCAD": {
+  "h1": {
+   "pair": "AUDCAD",
+   "tf": "H1",
+   "n_in": 100385,
+   "n_shifted": 30418,
+   "n_saturday_stub_dropped": 206,
+   "n_excluded_pre_2016": 0,
+   "n_out": 100179
+  },
+  "m15": {
+   "pair": "AUDCAD",
+   "tf": "M15",
+   "n_in": 401321,
+   "n_shifted": 121558,
+   "n_saturday_stub_dropped": 723,
+   "n_excluded_pre_2016": 0,
+   "n_out": 400598
+  },
+  "super": {
+   "rows": 99843,
+   "first": "2010-01-22 00:00:00",
+   "last": "2026-02-27 23:00:00"
+  }
+ },
+ "AUDNZD": {
+  "h1": {
+   "pair": "AUDNZD",
+   "tf": "H1",
+   "n_in": 100239,
+   "n_shifted": 30278,
+   "n_saturday_stub_dropped": 89,
+   "n_excluded_pre_2016": 0,
+   "n_out": 100150
+  },
+  "m15": {
+   "pair": "AUDNZD",
+   "tf": "M15",
+   "n_in": 400500,
+   "n_shifted": 120752,
+   "n_saturday_stub_dropped": 95,
+   "n_excluded_pre_2016": 0,
+   "n_out": 400405
+  },
+  "super": {
+   "rows": 99816,
+   "first": "2010-01-22 00:00:00",
+   "last": "2026-02-27 23:00:00"
+  }
+ },
+ "EURAUD": {
+  "h1": {
+   "pair": "EURAUD",
+   "tf": "H1",
+   "n_in": 100276,
+   "n_shifted": 30317,
+   "n_saturday_stub_dropped": 121,
+   "n_excluded_pre_2016": 0,
+   "n_out": 100155
+  },
+  "m15": {
+   "pair": "EURAUD",
+   "tf": "M15",
+   "n_in": 400520,
+   "n_shifted": 120800,
+   "n_saturday_stub_dropped": 127,
+   "n_excluded_pre_2016": 0,
+   "n_out": 400393
+  },
+  "super": {
+   "rows": 99821,
+   "first": "2010-01-22 00:00:00",
+   "last": "2026-02-27 23:00:00"
+  }
+ },
+ "NZDCAD": {
+  "h1": {
+   "pair": "NZDCAD",
+   "tf": "H1",
+   "n_in": 99318,
+   "n_shifted": 29495,
+   "n_saturday_stub_dropped": 35,
+   "n_excluded_pre_2016": 0,
+   "n_out": 99283
+  },
+  "m15": {
+   "pair": "NZDCAD",
+   "tf": "M15",
+   "n_in": 396939,
+   "n_shifted": 117777,
+   "n_saturday_stub_dropped": 38,
+   "n_excluded_pre_2016": 0,
+   "n_out": 396901
+  },
+  "super": {
+   "rows": 98950,
+   "first": "2010-01-22 00:00:00",
+   "last": "2026-02-27 23:00:00"
+  }
+ },
+ "EURGBP": {
+  "h1": {
+   "pair": "EURGBP",
+   "tf": "H1",
+   "n_in": 100273,
+   "n_shifted": 30307,
+   "n_saturday_stub_dropped": 116,
+   "n_excluded_pre_2016": 0,
+   "n_out": 100157
+  },
+  "m15": {
+   "pair": "EURGBP",
+   "tf": "M15",
+   "n_in": 400558,
+   "n_shifted": 120791,
+   "n_saturday_stub_dropped": 122,
+   "n_excluded_pre_2016": 0,
+   "n_out": 400436
+  },
+  "super": {
+   "rows": 99823,
+   "first": "2010-01-22 00:00:00",
+   "last": "2026-02-27 23:00:00"
+  }
+ },
+ "CADCHF": {
+  "h1": {
+   "pair": "CADCHF",
+   "tf": "H1",
+   "n_in": 100274,
+   "n_shifted": 30317,
+   "n_saturday_stub_dropped": 124,
+   "n_excluded_pre_2016": 0,
+   "n_out": 100150
+  },
+  "m15": {
+   "pair": "CADCHF",
+   "tf": "M15",
+   "n_in": 400524,
+   "n_shifted": 120790,
+   "n_saturday_stub_dropped": 130,
+   "n_excluded_pre_2016": 0,
+   "n_out": 400394
+  },
+  "super": {
+   "rows": 99816,
+   "first": "2010-01-22 00:00:00",
+   "last": "2026-02-27 23:00:00"
+  }
+ },
+ "USDCHF": {
+  "h1": {
+   "pair": "USDCHF",
+   "tf": "H1",
+   "n_in": 100248,
+   "n_shifted": 30310,
+   "n_saturday_stub_dropped": 116,
+   "n_excluded_pre_2016": 0,
+   "n_out": 100132
+  },
+  "m15": {
+   "pair": "USDCHF",
+   "tf": "M15",
+   "n_in": 400486,
+   "n_shifted": 120817,
+   "n_saturday_stub_dropped": 122,
+   "n_excluded_pre_2016": 0,
+   "n_out": 400364
+  },
+  "super": {
+   "rows": 99798,
+   "first": "2010-01-22 00:00:00",
+   "last": "2026-02-27 23:00:00"
+  }
+ },
+ "US500": {
+  "h1": {
+   "pair": "US500",
+   "tf": "H1",
+   "n_in": 59775,
+   "n_shifted": 0,
+   "n_saturday_stub_dropped": 0,
+   "n_excluded_pre_2016": 882,
+   "n_out": 58893
+  },
+  "m15": {
+   "pair": "US500",
+   "tf": "M15",
+   "n_in": 213450,
+   "n_shifted": 0,
+   "n_saturday_stub_dropped": 0,
+   "n_excluded_pre_2016": 882,
+   "n_out": 212568
+  },
+  "super": {
+   "rows": 58893,
+   "note": "existing SUPER restricted to >= 2016-01-01 (unvalidated clock before)"
+  }
+ }
+}

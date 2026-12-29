@@ -1,0 +1,752 @@
+========================================================================
+VOLATILITY FORECAST WALK-FORWARD  v2
+Instruments: AUDCAD, AUDNZD, AUDUSD, CADCHF, EURAUD, EURGBP, EURUSD, GBPUSD, NZDCAD, NZDUSD, USDCAD, USDCHF, USDJPY, XAUUSD
+Train: 360d  Test: 30d  Purge: 24h  Horizon: 12h
+
+GATE: XGB log-target must beat GARCH(1,1) R² in >50% of windows
+      on >1 instrument. GARCH is the real benchmark. No post-hoc tuning.
+========================================================================
+
+[AUDCAD]  99291 bars | 24 features | ~125 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 125 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               -0.1604    +0.2786    0.003133
+  XGB log target  [*]          -0.0854    +0.2783    0.003076
+  Unconditional mean           -0.5427        n/a    0.003547
+  Persistence (RV_t)           -0.8992    +0.0337    0.003948
+  HAR-RV (Corsi 2009)          -0.0720    +0.0578    0.003038
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -40.2602    +0.3495
+  XGB log vs Park             -33.4558    +0.3528
+
+  Beat counts (R², 125 windows):
+    XGB raw > uncond           97/125  (78%)
+    XGB raw > persistence     118/125  (94%)
+    XGB raw > HAR-RV           64/125  (51%)
+    XGB log > uncond          104/125  (83%)
+    XGB log > persistence     120/125  (96%)
+    XGB log > HAR-RV           74/125  (59%)
+
+[AUDNZD]  99264 bars | 24 features | ~125 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 125 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               -0.2947    +0.1604    0.002659
+  XGB log target  [*]          -0.1639    +0.1630    0.002562
+  Unconditional mean           -0.4760        n/a    0.002817
+  Persistence (RV_t)           -0.7768    +0.1028    0.003137
+  HAR-RV (Corsi 2009)          -0.0553    +0.0998    0.002453
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -35.8350    +0.1870
+  XGB log vs Park             -29.1074    +0.1873
+
+  Beat counts (R², 125 windows):
+    XGB raw > uncond           80/125  (64%)
+    XGB raw > persistence     112/125  (90%)
+    XGB raw > HAR-RV           34/125  (27%)
+    XGB log > uncond           92/125  (74%)
+    XGB log > persistence     116/125  (93%)
+    XGB log > HAR-RV           42/125  (34%)
+
+[AUDUSD]  99296 bars | 24 features | ~125 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 125 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               -0.2395    +0.2752    0.004235
+  XGB log target  [*]          -0.0822    +0.2926    0.004059
+  Unconditional mean           -0.8142        n/a    0.004930
+  Persistence (RV_t)           -0.8393    +0.0723    0.005137
+  HAR-RV (Corsi 2009)          -0.0503    +0.1142    0.003963
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -41.4986    +0.3327
+  XGB log vs Park             -33.4005    +0.3480
+
+  Beat counts (R², 125 windows):
+    XGB raw > uncond           91/125  (73%)
+    XGB raw > persistence     113/125  (90%)
+    XGB raw > HAR-RV           48/125  (38%)
+    XGB log > uncond          103/125  (82%)
+    XGB log > persistence     121/125  (97%)
+    XGB log > HAR-RV           63/125  (50%)
+
+[CADCHF]  99264 bars | 24 features | ~125 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 125 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               -0.0334    +0.5663    0.004135
+  XGB log target  [*]          +0.1929    +0.5863    0.003807
+  Unconditional mean           -0.4661        n/a    0.004932
+  Persistence (RV_t)           -1.2775    -0.1982    0.006090
+  HAR-RV (Corsi 2009)          -0.0131    +0.2273    0.004266
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -30.0922    +0.6266
+  XGB log vs Park             -22.8804    +0.6483
+
+  Beat counts (R², 125 windows):
+    XGB raw > uncond          110/125  (88%)
+    XGB raw > persistence     119/125  (95%)
+    XGB raw > HAR-RV           95/125  (76%)
+    XGB log > uncond          120/125  (96%)
+    XGB log > persistence     122/125  (98%)
+    XGB log > HAR-RV          111/125  (89%)
+
+[EURAUD]  99269 bars | 24 features | ~125 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 125 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               -0.2848    +0.3007    0.003753
+  XGB log target  [*]          -0.0897    +0.3140    0.003593
+  Unconditional mean           -0.6539        n/a    0.004298
+  Persistence (RV_t)           -0.8992    +0.0346    0.004568
+  HAR-RV (Corsi 2009)          -0.0658    +0.1118    0.003525
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -46.9826    +0.3540
+  XGB log vs Park             -38.2099    +0.3678
+
+  Beat counts (R², 125 windows):
+    XGB raw > uncond          101/125  (81%)
+    XGB raw > persistence     113/125  (90%)
+    XGB raw > HAR-RV           57/125  (46%)
+    XGB log > uncond          111/125  (89%)
+    XGB log > persistence     120/125  (96%)
+    XGB log > HAR-RV           73/125  (58%)
+
+[EURGBP]  99271 bars | 24 features | ~125 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 125 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               +0.1666    +0.6059    0.003020
+  XGB log target  [*]          +0.2451    +0.6224    0.002907
+  Unconditional mean           -0.4809        n/a    0.003873
+  Persistence (RV_t)           -1.4394    -0.2849    0.004980
+  HAR-RV (Corsi 2009)          +0.0374    +0.2941    0.003243
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -24.1752    +0.6567
+  XGB log vs Park             -19.4033    +0.6762
+
+  Beat counts (R², 125 windows):
+    XGB raw > uncond          118/125  (94%)
+    XGB raw > persistence     120/125  (96%)
+    XGB raw > HAR-RV          104/125  (83%)
+    XGB log > uncond          123/125  (98%)
+    XGB log > persistence     122/125  (98%)
+    XGB log > HAR-RV          116/125  (93%)
+
+[EURUSD]  99286 bars | 24 features | ~125 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 125 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               +0.0099    +0.5400    0.003330
+  XGB log target  [*]          +0.1327    +0.5604    0.003186
+  Unconditional mean           -0.6219        n/a    0.004219
+  Persistence (RV_t)           -1.3298    -0.2247    0.005129
+  HAR-RV (Corsi 2009)          -0.0037    +0.2479    0.003447
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -23.5132    +0.6169
+  XGB log vs Park             -18.7177    +0.6370
+
+  Beat counts (R², 125 windows):
+    XGB raw > uncond          112/125  (90%)
+    XGB raw > persistence     120/125  (96%)
+    XGB raw > HAR-RV           87/125  (70%)
+    XGB log > uncond          121/125  (97%)
+    XGB log > persistence     123/125  (98%)
+    XGB log > HAR-RV          106/125  (85%)
+
+[GBPUSD]  99294 bars | 24 features | ~125 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 125 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               +0.1036    +0.5885    0.003581
+  XGB log target  [*]          +0.1945    +0.6013    0.003449
+  Unconditional mean           -0.5024        n/a    0.004483
+  Persistence (RV_t)           -1.3935    -0.2687    0.005646
+  HAR-RV (Corsi 2009)          +0.0165    +0.2656    0.003770
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -24.1552    +0.6611
+  XGB log vs Park             -19.6068    +0.6759
+
+  Beat counts (R², 125 windows):
+    XGB raw > uncond          117/125  (94%)
+    XGB raw > persistence     120/125  (96%)
+    XGB raw > HAR-RV          104/125  (83%)
+    XGB log > uncond          123/125  (98%)
+    XGB log > persistence     122/125  (98%)
+    XGB log > HAR-RV          110/125  (88%)
+
+[NZDCAD]  98398 bars | 24 features | ~124 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 124 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               -0.1491    +0.2634    0.003537
+  XGB log target  [*]          -0.0939    +0.2688    0.003492
+  Unconditional mean           -0.4473        n/a    0.003932
+  Persistence (RV_t)           -0.8913    +0.0335    0.004494
+  HAR-RV (Corsi 2009)          -0.0648    +0.0648    0.003430
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -36.2116    +0.3342
+  XGB log vs Park             -30.1745    +0.3372
+
+  Beat counts (R², 124 windows):
+    XGB raw > uncond           95/124  (77%)
+    XGB raw > persistence     116/124  (94%)
+    XGB raw > HAR-RV           58/124  (47%)
+    XGB log > uncond           98/124  (79%)
+    XGB log > persistence     119/124  (96%)
+    XGB log > HAR-RV           70/124  (56%)
+
+[NZDUSD]  99295 bars | 24 features | ~125 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 125 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               -0.1887    +0.2478    0.004362
+  XGB log target  [*]          -0.0902    +0.2665    0.004235
+  Unconditional mean           -0.5691        n/a    0.004944
+  Persistence (RV_t)           -0.8521    +0.0658    0.005382
+  HAR-RV (Corsi 2009)          -0.0545    +0.0936    0.004142
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -39.1340    +0.3176
+  XGB log vs Park             -32.3323    +0.3361
+
+  Beat counts (R², 125 windows):
+    XGB raw > uncond           90/125  (72%)
+    XGB raw > persistence     115/125  (92%)
+    XGB raw > HAR-RV           45/125  (36%)
+    XGB log > uncond          105/125  (84%)
+    XGB log > persistence     120/125  (96%)
+    XGB log > HAR-RV           62/125  (50%)
+
+[USDCAD]  99296 bars | 24 features | ~125 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 125 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               +0.0804    +0.5595    0.002889
+  XGB log target  [*]          +0.1701    +0.5682    0.002787
+  Unconditional mean           -0.4902        n/a    0.003618
+  Persistence (RV_t)           -1.3210    -0.2076    0.004588
+  HAR-RV (Corsi 2009)          +0.0059    +0.2536    0.003057
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -27.3693    +0.6699
+  XGB log vs Park             -22.0433    +0.6818
+
+  Beat counts (R², 125 windows):
+    XGB raw > uncond          117/125  (94%)
+    XGB raw > persistence     123/125  (98%)
+    XGB raw > HAR-RV           89/125  (71%)
+    XGB log > uncond          124/125  (99%)
+    XGB log > persistence     124/125  (99%)
+    XGB log > HAR-RV          114/125  (91%)
+
+[USDCHF]  99246 bars | 24 features | ~125 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 125 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               -0.0326    +0.5410    0.003888
+  XGB log target  [*]          +0.1550    +0.5606    0.003653
+  Unconditional mean           -0.4632        n/a    0.004569
+  Persistence (RV_t)           -1.2795    -0.2023    0.005705
+  HAR-RV (Corsi 2009)          -0.0258    +0.2063    0.003997
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -26.5000    +0.6191
+  XGB log vs Park             -20.3509    +0.6379
+
+  Beat counts (R², 125 windows):
+    XGB raw > uncond          111/125  (89%)
+    XGB raw > persistence     119/125  (95%)
+    XGB raw > HAR-RV           95/125  (76%)
+    XGB log > uncond          119/125  (95%)
+    XGB log > persistence     123/125  (98%)
+    XGB log > HAR-RV          109/125  (87%)
+
+[USDJPY]  99299 bars | 24 features | ~125 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 125 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               -0.4186    +0.3170    0.004269
+  XGB log target  [*]          -0.0783    +0.3444    0.003943
+  Unconditional mean           -0.8489        n/a    0.004773
+  Persistence (RV_t)           -0.6629    +0.1689    0.004780
+  HAR-RV (Corsi 2009)          -0.0434    +0.1896    0.003876
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -29.4911    +0.3791
+  XGB log vs Park             -21.8419    +0.4086
+
+  Beat counts (R², 125 windows):
+    XGB raw > uncond           87/125  (70%)
+    XGB raw > persistence     103/125  (82%)
+    XGB raw > HAR-RV           54/125  (43%)
+    XGB log > uncond          107/125  (86%)
+    XGB log > persistence     113/125  (90%)
+    XGB log > HAR-RV           73/125  (58%)
+
+[XAUUSD]  93807 bars | 24 features | ~118 windows | Parkinson=yes
+
+  Aggregate metrics (mean over 118 windows) — target: close-to-close RV
+  Model/Benchmark                   R²   Spearman        RMSE
+  ------------------------------------------------------------
+  XGB raw target               -0.3335    +0.4212    0.007460
+  XGB log target  [*]          +0.0137    +0.4440    0.006785
+  Unconditional mean           -0.3878        n/a    0.007989
+  Persistence (RV_t)           -0.9361    -0.0195    0.008980
+  HAR-RV (Corsi 2009)          -0.0459    +0.1083    0.006903
+  [*] log target = predict log(RV), exponentiate for evaluation
+
+  Parkinson target:
+  XGB raw vs Park             -27.2609    +0.5245
+  XGB log vs Park             -19.4247    +0.5517
+
+  Beat counts (R², 118 windows):
+    XGB raw > uncond           84/118  (71%)
+    XGB raw > persistence     105/118  (89%)
+    XGB raw > HAR-RV           64/118  (54%)
+    XGB log > uncond          102/118  (86%)
+    XGB log > persistence     112/118  (95%)
+    XGB log > HAR-RV           86/118  (73%)
+
+========================================================================
+GATE EVALUATION
+========================================================================
+  AUDCAD    XGB_log_R²=-0.0854  HAR_R²=-0.0720  beat_HAR=59%  -> PASS
+  AUDNZD    XGB_log_R²=-0.1639  HAR_R²=-0.0553  beat_HAR=34%  -> FAIL
+  AUDUSD    XGB_log_R²=-0.0822  HAR_R²=-0.0503  beat_HAR=50%  -> PASS
+  CADCHF    XGB_log_R²=+0.1929  HAR_R²=-0.0131  beat_HAR=89%  -> PASS
+  EURAUD    XGB_log_R²=-0.0897  HAR_R²=-0.0658  beat_HAR=58%  -> PASS
+  EURGBP    XGB_log_R²=+0.2451  HAR_R²=+0.0374  beat_HAR=93%  -> PASS
+  EURUSD    XGB_log_R²=+0.1327  HAR_R²=-0.0037  beat_HAR=85%  -> PASS
+  GBPUSD    XGB_log_R²=+0.1945  HAR_R²=+0.0165  beat_HAR=88%  -> PASS
+  NZDCAD    XGB_log_R²=-0.0939  HAR_R²=-0.0648  beat_HAR=56%  -> PASS
+  NZDUSD    XGB_log_R²=-0.0902  HAR_R²=-0.0545  beat_HAR=50%  -> FAIL
+  USDCAD    XGB_log_R²=+0.1701  HAR_R²=+0.0059  beat_HAR=91%  -> PASS
+  USDCHF    XGB_log_R²=+0.1550  HAR_R²=-0.0258  beat_HAR=87%  -> PASS
+  USDJPY    XGB_log_R²=-0.0783  HAR_R²=-0.0434  beat_HAR=58%  -> PASS
+  XAUUSD    XGB_log_R²=+0.0137  HAR_R²=-0.0459  beat_HAR=73%  -> PASS
+
+  12/14 instruments beat HAR-RV on majority of windows.
+  OVERALL GATE: PASSES
+
+========================================================================
+PHASE 2 + REGIME INVESTIGATION
+========================================================================
+
+  Phase 2 — Vol-Scaled Sizing  [AUDCAD]
+  Target vol (median RV): 0.007750
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                     -0.0643  0.00105021
+  Vol-scaled long (log XGB)                 0.0888  0.00095032
+  Fixed short (-1 unit)                     0.0643  0.00105021
+  Vol-scaled short (log XGB)               -0.0888  0.00095032
+  Demeaned long (fixed): zero by construction (reference)        0.0000  0.00105021
+  Demeaned long  (vol-scaled)               0.1593  0.00095032
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=-0.0266  p5=-0.4159  p95=+0.4276
+  Vol-scaled random                   median=-0.0296  p5=-0.4296  p95=+0.4350
+
+  OOS mean log return (drift): -0.00000087/bar = -0.0053 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.008555  RV_std=0.004005  CV=0.468  OOS_Spearman=+0.4003
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=18000  Spearman=+0.0471
+    Q2            n=18000  Spearman=+0.0450
+    Q3            n=18000  Spearman=+0.0516
+    Q4            n=18000  Spearman=+0.1114
+    Q5 (high)     n=18000  Spearman=+0.2628
+
+  Phase 2 — Vol-Scaled Sizing  [AUDNZD]
+  Target vol (median RV): 0.006273
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                     -0.0839  0.00085541
+  Vol-scaled long (log XGB)                 0.1324  0.00074604
+  Fixed short (-1 unit)                     0.0839  0.00085541
+  Vol-scaled short (log XGB)               -0.1324  0.00074604
+  Demeaned long (fixed): zero by construction (reference)        0.0000  0.00085541
+  Demeaned long  (vol-scaled)               0.2270  0.00074604
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=-0.0293  p5=-0.4274  p95=+0.4450
+  Vol-scaled random                   median=-0.0272  p5=-0.4231  p95=+0.4275
+
+  OOS mean log return (drift): -0.00000092/bar = -0.0056 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.006928  RV_std=0.003173  CV=0.458  OOS_Spearman=+0.5580
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=18000  Spearman=+0.1559
+    Q2            n=18000  Spearman=+0.1058
+    Q3            n=18000  Spearman=+0.1116
+    Q4            n=18000  Spearman=+0.1085
+    Q5 (high)     n=18000  Spearman=+0.3044
+
+  Phase 2 — Vol-Scaled Sizing  [AUDUSD]
+  Target vol (median RV): 0.009810
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                     -0.2764  0.00137226
+  Vol-scaled long (log XGB)                -0.0108  0.00121679
+  Fixed short (-1 unit)                     0.2764  0.00137226
+  Vol-scaled short (log XGB)                0.0108  0.00121679
+  Demeaned long (fixed): zero by construction (reference)        0.0000  0.00137226
+  Demeaned long  (vol-scaled)               0.2983  0.00121680
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=+0.0081  p5=-0.3995  p95=+0.4371
+  Vol-scaled random                   median=+0.0017  p5=-0.4312  p95=+0.4225
+
+  OOS mean log return (drift): -0.00000488/bar = -0.0295 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.010945  RV_std=0.005533  CV=0.505  OOS_Spearman=+0.4826
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=18000  Spearman=+0.1467
+    Q2            n=18000  Spearman=+0.0819
+    Q3            n=18000  Spearman=+0.0840
+    Q4            n=18000  Spearman=+0.1284
+    Q5 (high)     n=18000  Spearman=+0.2904
+
+  Phase 2 — Vol-Scaled Sizing  [CADCHF]
+  Target vol (median RV): 0.008047
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                     -0.2518  0.00135947
+  Vol-scaled long (log XGB)                 0.0182  0.00115713
+  Fixed short (-1 unit)                     0.2518  0.00135947
+  Vol-scaled short (log XGB)               -0.0182  0.00115713
+  Demeaned long (fixed): zero by construction (reference)        0.0000  0.00135947
+  Demeaned long  (vol-scaled)               0.3181  0.00115714
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=+0.0010  p5=-0.4339  p95=+0.4165
+  Vol-scaled random                   median=+0.0015  p5=-0.4370  p95=+0.4073
+
+  OOS mean log return (drift): -0.00000440/bar = -0.0266 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.009285  RV_std=0.006275  CV=0.676  OOS_Spearman=+0.0256
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=18000  Spearman=-0.0307
+    Q2            n=18000  Spearman=-0.0552
+    Q3            n=18000  Spearman=-0.0197
+    Q4            n=18000  Spearman=+0.0158
+    Q5 (high)     n=18000  Spearman=+0.3493
+
+  Phase 2 — Vol-Scaled Sizing  [EURAUD]
+  Target vol (median RV): 0.008387
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                      0.1870  0.00119112
+  Vol-scaled long (log XGB)                -0.1917  0.00103950
+  Fixed short (-1 unit)                    -0.1870  0.00119112
+  Vol-scaled short (log XGB)                0.1917  0.00103950
+  Demeaned long (fixed): zero by construction (reference)       -0.0000  0.00119112
+  Demeaned long  (vol-scaled)              -0.4049  0.00103951
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=+0.0099  p5=-0.4170  p95=+0.4328
+  Vol-scaled random                   median=+0.0054  p5=-0.4314  p95=+0.4108
+
+  OOS mean log return (drift): 0.00000286/bar = +0.0173 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.009457  RV_std=0.005078  CV=0.537  OOS_Spearman=+0.4437
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=18000  Spearman=+0.0629
+    Q2            n=18000  Spearman=+0.0619
+    Q3            n=18000  Spearman=+0.0812
+    Q4            n=18000  Spearman=+0.1231
+    Q5 (high)     n=18000  Spearman=+0.3121
+
+  Phase 2 — Vol-Scaled Sizing  [EURGBP]
+  Target vol (median RV): 0.006312
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                     -0.0085  0.00097373
+  Vol-scaled long (log XGB)                -0.4108  0.00089643
+  Fixed short (-1 unit)                     0.0085  0.00097373
+  Vol-scaled short (log XGB)                0.4108  0.00089643
+  Demeaned long (fixed): zero by construction (reference)        0.0000  0.00097373
+  Demeaned long  (vol-scaled)              -0.4010  0.00089643
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=+0.0149  p5=-0.4184  p95=+0.4219
+  Vol-scaled random                   median=+0.0216  p5=-0.4376  p95=+0.4158
+
+  OOS mean log return (drift): -0.00000011/bar = -0.0006 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.007301  RV_std=0.004426  CV=0.606  OOS_Spearman=+0.0709
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=18000  Spearman=+0.0335
+    Q2            n=18000  Spearman=-0.0226
+    Q3            n=18000  Spearman=-0.0226
+    Q4            n=18000  Spearman=+0.0345
+    Q5 (high)     n=18000  Spearman=+0.1976
+
+  Phase 2 — Vol-Scaled Sizing  [EURUSD]
+  Target vol (median RV): 0.006961
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                     -0.1519  0.00104878
+  Vol-scaled long (log XGB)                -0.2813  0.00095344
+  Fixed short (-1 unit)                     0.1519  0.00104878
+  Vol-scaled short (log XGB)                0.2813  0.00095344
+  Demeaned long (fixed): zero by construction (reference)       -0.0000  0.00104878
+  Demeaned long  (vol-scaled)              -0.1110  0.00095344
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=+0.0219  p5=-0.3884  p95=+0.4164
+  Vol-scaled random                   median=+0.0196  p5=-0.4150  p95=+0.4172
+
+  OOS mean log return (drift): -0.00000205/bar = -0.0124 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.007964  RV_std=0.004483  CV=0.563  OOS_Spearman=+0.1534
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=18000  Spearman=+0.0579
+    Q2            n=18000  Spearman=+0.0051
+    Q3            n=18000  Spearman=-0.0041
+    Q4            n=18000  Spearman=+0.0493
+    Q5 (high)     n=18000  Spearman=+0.2792
+
+  Phase 2 — Vol-Scaled Sizing  [GBPUSD]
+  Target vol (median RV): 0.007466
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                     -0.1315  0.00113722
+  Vol-scaled long (log XGB)                 0.1132  0.00106416
+  Fixed short (-1 unit)                     0.1315  0.00113722
+  Vol-scaled short (log XGB)               -0.1132  0.00106416
+  Demeaned long (fixed): zero by construction (reference)        0.0000  0.00113722
+  Demeaned long  (vol-scaled)               0.2589  0.00106416
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=-0.0013  p5=-0.4423  p95=+0.3905
+  Vol-scaled random                   median=+0.0018  p5=-0.4326  p95=+0.3978
+
+  OOS mean log return (drift): -0.00000192/bar = -0.0116 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.008498  RV_std=0.005166  CV=0.608  OOS_Spearman=-0.0219
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=18000  Spearman=+0.0363
+    Q2            n=18000  Spearman=-0.0358
+    Q3            n=18000  Spearman=-0.0480
+    Q4            n=18000  Spearman=-0.0008
+    Q5 (high)     n=18000  Spearman=+0.2510
+
+  Phase 2 — Vol-Scaled Sizing  [NZDCAD]
+  Target vol (median RV): 0.008783
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                     -0.0035  0.00117481
+  Vol-scaled long (log XGB)                 0.1350  0.00107599
+  Fixed short (-1 unit)                     0.0035  0.00117481
+  Vol-scaled short (log XGB)               -0.1350  0.00107599
+  Demeaned long (fixed): zero by construction (reference)       -0.0000  0.00117481
+  Demeaned long  (vol-scaled)               0.1388  0.00107599
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=+0.0018  p5=-0.4191  p95=+0.4812
+  Vol-scaled random                   median=-0.0046  p5=-0.4158  p95=+0.4328
+
+  OOS mean log return (drift): -0.00000005/bar = -0.0003 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.009678  RV_std=0.004356  CV=0.450  OOS_Spearman=+0.3638
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=17856  Spearman=+0.1047
+    Q2            n=17856  Spearman=+0.0286
+    Q3            n=17856  Spearman=+0.0529
+    Q4            n=17856  Spearman=+0.1007
+    Q5 (high)     n=17856  Spearman=+0.2657
+
+  Phase 2 — Vol-Scaled Sizing  [NZDUSD]
+  Target vol (median RV): 0.010386
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                     -0.2162  0.00143250
+  Vol-scaled long (log XGB)                -0.1283  0.00129323
+  Fixed short (-1 unit)                     0.2162  0.00143250
+  Vol-scaled short (log XGB)                0.1283  0.00129323
+  Demeaned long (fixed): zero by construction (reference)       -0.0000  0.00143250
+  Demeaned long  (vol-scaled)               0.1091  0.00129323
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=+0.0050  p5=-0.4183  p95=+0.4099
+  Vol-scaled random                   median=+0.0077  p5=-0.4209  p95=+0.4043
+
+  OOS mean log return (drift): -0.00000398/bar = -0.0241 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.011552  RV_std=0.005544  CV=0.480  OOS_Spearman=+0.4492
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=18000  Spearman=+0.1078
+    Q2            n=18000  Spearman=+0.0698
+    Q3            n=18000  Spearman=+0.0897
+    Q4            n=18000  Spearman=+0.1206
+    Q5 (high)     n=18000  Spearman=+0.2709
+
+  Phase 2 — Vol-Scaled Sizing  [USDCAD]
+  Target vol (median RV): 0.006634
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                      0.3259  0.00096025
+  Vol-scaled long (log XGB)                -0.0814  0.00088174
+  Fixed short (-1 unit)                    -0.3259  0.00096025
+  Vol-scaled short (log XGB)                0.0814  0.00088174
+  Demeaned long (fixed): zero by construction (reference)       -0.0000  0.00096025
+  Demeaned long  (vol-scaled)              -0.4445  0.00088177
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=-0.0210  p5=-0.4054  p95=+0.3648
+  Vol-scaled random                   median=-0.0050  p5=-0.4446  p95=+0.3638
+
+  OOS mean log return (drift): 0.00000402/bar = +0.0243 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.007507  RV_std=0.004002  CV=0.533  OOS_Spearman=+0.1472
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=18000  Spearman=+0.0780
+    Q2            n=18000  Spearman=+0.0106
+    Q3            n=18000  Spearman=+0.0077
+    Q4            n=18000  Spearman=+0.0291
+    Q5 (high)     n=18000  Spearman=+0.2508
+
+  Phase 2 — Vol-Scaled Sizing  [USDCHF]
+  Target vol (median RV): 0.007352
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                     -0.0361  0.00128917
+  Vol-scaled long (log XGB)                 0.1937  0.00111700
+  Fixed short (-1 unit)                     0.0361  0.00128917
+  Vol-scaled short (log XGB)               -0.1937  0.00111700
+  Demeaned long (fixed): zero by construction (reference)        0.0000  0.00128917
+  Demeaned long  (vol-scaled)               0.2362  0.00111700
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=-0.0058  p5=-0.3804  p95=+0.4051
+  Vol-scaled random                   median=+0.0073  p5=-0.4192  p95=+0.4426
+
+  OOS mean log return (drift): -0.00000060/bar = -0.0036 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.008474  RV_std=0.005829  CV=0.688  OOS_Spearman=+0.0451
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=18000  Spearman=-0.0095
+    Q2            n=18000  Spearman=-0.0284
+    Q3            n=18000  Spearman=-0.0322
+    Q4            n=18000  Spearman=+0.0324
+    Q5 (high)     n=18000  Spearman=+0.3095
+
+  Phase 2 — Vol-Scaled Sizing  [USDJPY]
+  Target vol (median RV): 0.007568
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                      0.5163  0.00116345
+  Vol-scaled long (log XGB)                 1.6741  0.00093331
+  Fixed short (-1 unit)                    -0.5163  0.00116345
+  Vol-scaled short (log XGB)               -1.6741  0.00093331
+  Demeaned long (fixed): zero by construction (reference)        0.0000  0.00116345
+  Demeaned long  (vol-scaled)               1.0247  0.00093323
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=-0.0047  p5=-0.4422  p95=+0.4590
+  Vol-scaled random                   median=-0.0124  p5=-0.4225  p95=+0.4800
+
+  OOS mean log return (drift): 0.00000772/bar = +0.0467 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.008722  RV_std=0.005245  CV=0.601  OOS_Spearman=+0.5809
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=18000  Spearman=+0.1173
+    Q2            n=18000  Spearman=+0.0924
+    Q3            n=18000  Spearman=+0.1317
+    Q4            n=18000  Spearman=+0.1462
+    Q5 (high)     n=18000  Spearman=+0.3576
+
+  Phase 2 — Vol-Scaled Sizing  [XAUUSD]
+  Target vol (median RV): 0.013140
+  Strategy                             Annl Sharpe    Std(ret)
+  ------------------------------------------------------------
+  Fixed long  (1 unit)                      0.4352  0.00204705
+  Vol-scaled long (log XGB)                 0.9269  0.00169747
+  Fixed short (-1 unit)                    -0.4352  0.00204705
+  Vol-scaled short (log XGB)               -0.9269  0.00169747
+  Demeaned long (fixed): zero by construction (reference)        0.0000  0.00204705
+  Demeaned long  (vol-scaled)               0.4139  0.00169744
+
+  Random-entry permutation (500 runs, same bars, random direction):
+  Fixed random                        median=+0.0218  p5=-0.3826  p95=+0.4572
+  Vol-scaled random                   median=+0.0091  p5=-0.4146  p95=+0.4493
+
+  OOS mean log return (drift): 0.00001145/bar = +0.0693 annualized
+  Interpretation: if vol-scaled SHORT also beats fixed SHORT, sizing skill is not just trend-riding.
+
+  Regime stats: RV_mean=0.015213  RV_std=0.009420  CV=0.619  OOS_Spearman=+0.3014
+  OOS Spearman (log XGB) by RV quintile:
+    Q1 (low)      n=16992  Spearman=+0.0265
+    Q2            n=16992  Spearman=+0.0251
+    Q3            n=16992  Spearman=+0.0282
+    Q4            n=16992  Spearman=+0.0542
+    Q5 (high)     n=16992  Spearman=+0.3996
+
+========================================================================
+CROSS-INSTRUMENT SUMMARY
+  Ticker    XGB_raw R²  XGB_log R²  HAR-RV R²  XGB_log Sp  Beat HAR%
+  ---------------------------------------------------------------
+  AUDCAD       -0.1604     -0.0854    -0.0720     +0.2783         59%
+  AUDNZD       -0.2947     -0.1639    -0.0553     +0.1630         34%
+  AUDUSD       -0.2395     -0.0822    -0.0503     +0.2926         50%
+  CADCHF       -0.0334     +0.1929    -0.0131     +0.5863         89%
+  EURAUD       -0.2848     -0.0897    -0.0658     +0.3140         58%
+  EURGBP       +0.1666     +0.2451    +0.0374     +0.6224         93%
+  EURUSD       +0.0099     +0.1327    -0.0037     +0.5604         85%
+  GBPUSD       +0.1036     +0.1945    +0.0165     +0.6013         88%
+  NZDCAD       -0.1491     -0.0939    -0.0648     +0.2688         56%
+  NZDUSD       -0.1887     -0.0902    -0.0545     +0.2665         50%
+  USDCAD       +0.0804     +0.1701    +0.0059     +0.5682         91%
+  USDCHF       -0.0326     +0.1550    -0.0258     +0.5606         87%
+  USDJPY       -0.4186     -0.0783    -0.0434     +0.3444         58%
+  XAUUSD       -0.3335     +0.0137    -0.0459     +0.4440         73%

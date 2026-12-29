@@ -1,0 +1,118 @@
+{
+ "label": "B_clean",
+ "cut": "2016-04-20",
+ "per_ticker": {
+  "EURUSD": {
+   "n_oos": 60767,
+   "first": "2016-04-20 00:00:00"
+  },
+  "GBPUSD": {
+   "n_oos": 60767,
+   "first": "2016-04-20 00:00:00"
+  },
+  "AUDUSD": {
+   "n_oos": 60767,
+   "first": "2016-04-20 00:00:00"
+  },
+  "NZDUSD": {
+   "n_oos": 60781,
+   "first": "2016-04-20 00:00:00"
+  },
+  "USDCAD": {
+   "n_oos": 60759,
+   "first": "2016-04-20 00:00:00"
+  },
+  "USDJPY": {
+   "n_oos": 60760,
+   "first": "2016-04-20 00:00:00"
+  },
+  "XAUUSD": {
+   "n_oos": 58160,
+   "first": "2016-04-20 01:00:00"
+  },
+  "AUDCAD": {
+   "n_oos": 60643,
+   "first": "2016-04-20 00:00:00"
+  },
+  "AUDNZD": {
+   "n_oos": 60821,
+   "first": "2016-04-20 00:00:00"
+  },
+  "EURAUD": {
+   "n_oos": 60782,
+   "first": "2016-04-20 00:00:00"
+  },
+  "NZDCAD": {
+   "n_oos": 60970,
+   "first": "2016-04-20 00:00:00"
+  },
+  "EURGBP": {
+   "n_oos": 60793,
+   "first": "2016-04-20 00:00:00"
+  },
+  "CADCHF": {
+   "n_oos": 60782,
+   "first": "2016-04-20 00:00:00"
+  },
+  "USDCHF": {
+   "n_oos": 60780,
+   "first": "2016-04-20 00:00:00"
+  },
+  "US500": {
+   "n_oos": 50400,
+   "first": "2017-05-15 04:00:00"
+  }
+ },
+ "e1": {
+  "passed": false,
+  "pairs_passing": 2,
+  "best_h": 1,
+  "best_h_report": 4,
+  "cross_pair_med_pips": 0.42616408572403813
+ },
+ "e2": {
+  "passed": false,
+  "breakeven_cost": 0.6
+ },
+ "e3": {
+  "passed": false,
+  "top_decile_concentrated": false
+ },
+ "e4": {
+  "passed": false,
+  "sh_delta": 0.22444534743207467,
+  "dd_improved": false,
+  "dd_inconclusive": false,
+  "ctrl_ruins": false,
+  "sp_wins": 2
+ },
+ "e4b": {
+  "passed": true,
+  "sh_delta": 0.31331162096135534,
+  "dd_within_tol": true,
+  "mdd_fc": -32.985116916516105,
+  "mdd_back": -34.20210679485301,
+  "sp_wins": 2,
+  "sp_sh_deltas": {
+   "Sub-period 1": 0.8003307812258127,
+   "Sub-period 2": 1.215921277723163,
+   "Sub-period 3": -0.12949290513736722
+  },
+  "sp_winning_deltas": [
+   0.8003307812258127,
+   1.215921277723163
+  ]
+ },
+ "e5": {
+  "passed": false,
+  "best_tercile": 3,
+  "sh_best": -0.39199303433361493,
+  "wins_best": 9,
+  "n_pairs": 15,
+  "fleet_sharpes": [
+   -1.0799014826301045,
+   -1.0153144122134055,
+   -0.39199303433361493
+  ]
+ }
+}
