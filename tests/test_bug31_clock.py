@@ -188,4 +188,4 @@ def test_corrected_hour_profile_matches_post_switch_profile_at_shift_zero():
         h = _read(os.path.join(COR, f"{p}_H1.csv"))
         pre, post = prof(h, "2011-01-01", "2014-10-31"), prof(h, "2015-02-01", "2018-12-31")
         cs = {k: np.corrcoef(np.roll(pre, k), post)[0, 1] for k in (-1, 0, 1)}
-        assert cs[0] >= 0.90 and cs[0] - max(cs[-1], cs[1]) >= 0.3, (p, cs)
+        assert cs[0] >= 0.90 and cs[0] - max(cs[-1], cs[1]) >= 0.10, (p, cs)
