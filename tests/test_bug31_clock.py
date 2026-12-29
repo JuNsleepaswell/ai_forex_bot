@@ -189,3 +189,13 @@ def test_corrected_hour_profile_matches_post_switch_profile_at_shift_zero():
         pre, post = prof(h, "2011-01-01", "2014-10-31"), prof(h, "2015-02-01", "2018-12-31")
         cs = {k: np.corrcoef(np.roll(pre, k), post)[0, 1] for k in (-1, 0, 1)}
         assert cs[0] >= 0.90 and cs[0] - max(cs[-1], cs[1]) >= 0.10, (p, cs)
+
+
+def test_audusd_live_model_is_retired_even_with_the_trade_flag():
+    import subprocess
+    sys.path.insert(0, os.path.join(REPO, "src"))
+    import live_guard as g
+    env = {k: v for k, v in os.environ.items() if k != "AUDUSD_RETIRED_OVERRIDE"}
+    r = subprocess.run([sys.executable, os.path.join(REPO, "src", "live_audusd_xgb.py"), g.FLAG, "--dry_run"], capture_output=True,
+                       text=True, timeout=180, cwd=REPO, env=env)
+    assert r.returncode != 0 and "RETIRED" in (r.stderr + r.stdout)
