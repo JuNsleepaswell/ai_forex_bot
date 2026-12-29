@@ -1104,3 +1104,28 @@ Tests: `TestCommissionPerRoundTrip` (3 tests):
 2. Oil (USOIL, UKOIL): contract size is UNKNOWN (no description or spec on disk).  Both are zero-commission (spread-only), so the commission bug does not apply, but the contract size behind their reported tick value (0.001) is unverified.
 3. Study 29's fleet net-Sharpe row is not recomputed (see above).
 4. Study 13a's gold swap-in-percent conversion (swap_mode 1, 'assumes par-price': -34,008% / +7,915% a year) is not meaningful for a $/oz instrument; it is not used by any study (gold carry is 0 in Studies 17, 18, 27 and 33).
+
+---
+
+## Bug #31 (SUSPECTED, logged 2026-12-29) -- pre-2015 H1 and M15 timestamps appear one hour earlier than the 2015+ convention
+
+**Status: suspected, evidence below, NOT fixed, nothing re-run.** Owner approval is required before any fix or re-run.
+
+**What:** `data/*_H1.csv` (and `*_M15.csv`; `*_H4.csv` and `*_D1.csv` show no such pattern) for 2010-01 to about 2014-11 look one hour out relative to 2015-01 onward. Detected while reviewing weekly open and close hours after the history rewrite.
+
+**Evidence (read-only; `data/EURUSD_H1.csv`):**
+1. ECB EUR/USD reference rate (14:15 Berlin; `eurofxref-hist.csv` from the ECB, same check as `validate_clock` in `src/study27_asian_sweep.py`, high-low range, EU-DST server rule): the H1 bar that contains the rate is found at **shift -1 hour** in every year 2010-2014 (hit rate 1.000, 0.973, 0.992, 0.996, 0.969) and at **shift 0** from 2015 on (1.000, 1.000, 0.992, ... 1.000). At shift 0 in 2010-2014 the hit rate is only 0.53-0.57. Month by month the switch is 2014-11: the last days that need -1 are 2014-11-26 and the first that need 0 are 2014-11-27 (both hit on most days around it). The always-US-DST rule gives the same -1 shift (second best).
+2. Friday last-bar hour: 2010-2014 22:00 in 14-38 of 52 weeks a year, depending on the year; from 2015 on 23:00 except about three DST-mismatch weeks a year (last off-pattern ordinary week 2014-11-21).
+3. First-Friday (NFP) hour of maximum mean |return|: mostly 14 in 2010-2014 and 15 from 2015 (noisy: about 12 events a year).
+4. The weekly open hour is 00:00 in every year, so the pattern is NOT a simple constant relabelling of the whole week; the mechanism is unresolved. The H4 and D1 files do not show the change, so within one pair the H1 and the H4 and D1 timestamps may disagree by one hour before 2015-12.
+
+**Not yet established:** the cause; whether other pairs behave identically (the Friday-close pattern appears in all 15 FX H1 files, the ECB check was run on EURUSD only); the exact switch date; whether H1/H4/D1 merges in `SUPER_dataset` are affected.
+
+**Possibly affected (not re-run, not quantified):**
+- Studies built on `*_SUPER_dataset.csv`, which is built from H1, H4 and D1 files by `src/02_multiframe_feature_engineering.py` and contains the hour-of-day features `Hour_Sin`, `Hour_Cos` and the H4-to-H1 and D1-to-H1 merges: the execution study (Exp 1-5; `Hour_Sin`/`Hour_Cos` are in `CANDIDATE_FEATURES`; walk-forward windows from about 2011), Study 13b (`study13b_data.py`), the DRL and multi-timeframe scripts (`04`, `05`, `09`), and the deployed live models trained on those features.
+- `pairs_walkforward.py` reads H1 files but has no hour-of-day or session logic; both legs share the same offset.
+- NOT affected: Studies 17, 18, 21, 22, 23, 27, 29, 37 and the hurdle table (they use `data/study17_demo`, 2018 onward, validated by Study 27), the D1 and ETF trend studies, the carry studies, and `vol_forecast.py` (fetches the last 50,000 H1 bars, about 2018 onward; not verified from the loaded file).
+
+**Proposed next steps (awaiting approval):** run the ECB check on all pairs and on M15; locate the switch date; compare the H1 and H4/D1 alignment before and after the switch; then decide between a documented offset correction and a start-date restriction (2015-01 onward) for hour-dependent studies.
+
+**Class:** A clock or label convention that changes inside one data file; same family as Bug #22 and Bug #29.
