@@ -3,8 +3,9 @@
 *** RETIRED 2026-12-29 (Bug #31) -- DO NOT DEPLOY WITHOUT RETRAINING. ***
 The model this script trains/loads was fitted on SUPER-dataset rows whose H1 labels sit one hour earlier than the live clock
 before 2014-11-24 (mixed-clock training data: the hour-of-day features and the H4/D1 boundaries differ between the early and
-late part of the training sample).  The script now refuses to start unless AUDUSD_RETIRED_OVERRIDE=1 is set in the environment
-(for dry reproduction only).  Retraining on the corrected data (src/bug31_clock.py, data/bug31_corrected/) is required first.
+late part of the training sample).  The script now ALWAYS exits at start-up: there is no override, flag or environment variable
+that bypasses it.  A future AUDUSD model needs retraining on the corrected data (src/bug31_clock.py, data/bug31_corrected/) and a new
+pre-registered test; it is a new script, not a revival of this one.
 
 AUDUSD XGBoost Live Trader — MT5 / Prop-Firm Account
 
@@ -921,9 +922,8 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     live_guard.require_flag(__file__)      # refuses to run without --i-understand-this-trades (removes it from argv)
-    if os.environ.get("AUDUSD_RETIRED_OVERRIDE") != "1":
-        sys.exit("live_audusd_xgb.py is RETIRED (Bug #31: model trained on mixed-clock data). Retrain on the corrected data before any "
-                 "deployment; set AUDUSD_RETIRED_OVERRIDE=1 only for a dry reproduction.")
+    sys.exit("live_audusd_xgb.py is RETIRED (Bug #31: model trained on mixed-clock data) and cannot be run. A future AUDUSD model needs "
+             "retraining on the corrected data and a new pre-registered test.")
     parser = argparse.ArgumentParser(description="AUDUSD XGBoost Live Trader (MT5)")
     parser.add_argument("--no_retrain",     action="store_true",
                         help="Load existing model instead of retraining")
