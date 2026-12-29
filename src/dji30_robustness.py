@@ -124,7 +124,7 @@ OUT_DIR = "results/dji30_robustness"
 
 
 # ===========================================================================
-# IMPLEMENTATION (added after the constants were committed in 257214d)
+# IMPLEMENTATION (added after the constants were committed in 1af4523)
 # ===========================================================================
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -540,7 +540,7 @@ def render(r: dict) -> str:
     L = ["# DJI30 robustness study -- POST-HOC (auto-generated)", "",
          "**Label: POST-HOC.** Triggered by Exp 2b: DJI30 was the only ticker whose Sharpe-0.4 break-even exceeded its "
          "measured cost, found on a grid and ticker list extended after earlier results. Gates are constants at the top of "
-         "`src/dji30_robustness.py`, committed (257214d) before any number below existed. Every net Sharpe is the "
+         "`src/dji30_robustness.py`, committed (1af4523) before any number below existed. Every net Sharpe is the "
          f"**median across 30 seeds of the per-seed Sharpe** (not the ensemble's). Measured cost: {MEASURED_COST_PIPS['DJI30']:.0f} pips RT "
          "(1 pip = 0.01 index points). No number here is hand-entered.", "",
          "## Verdict", "",

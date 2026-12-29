@@ -1,6 +1,6 @@
 # Study 14: combined vol-forecast-sized trend + carry portfolio (auto-generated)
 
-Gates, sizing, cost, financing and the closing rule are constants at the top of `src/study14_combined.py`, committed (9b92e8f) before any number below existed. Evaluation sample 2008-03-03 .. 2026-08-11 (4808 trading days). All returns are EXCESS over USD cash, net of costs, financing and broker mark-up. Primary arm: **xgb** (XGB vol forecast); control: trailing 21-day vol; arms exposure-matched. Study 9 reproduction: carry net Sharpe 0.406 (required 0.406 +/- 0.02).
+Gates, sizing, cost, financing and the closing rule are constants at the top of `src/study14_combined.py`, committed (1b752dd) before any number below existed. Evaluation sample 2008-03-03 .. 2026-08-11 (4808 trading days). All returns are EXCESS over USD cash, net of costs, financing and broker mark-up. Primary arm: **xgb** (XGB vol forecast); control: trailing 21-day vol; arms exposure-matched. Study 9 reproduction: carry net Sharpe 0.406 (required 0.406 +/- 0.02).
 
 ## Verdict
 

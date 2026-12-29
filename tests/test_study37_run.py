@@ -106,6 +106,8 @@ def test_y_is_the_foreign_currency_return_and_costs_net_bp_alt_and_placebo():
 
 
 def test_costs_come_from_study27_cost_price_after_bug30():
+    if not os.path.exists(os.path.join(os.environ.get("AI_FOREX_DATA_DIR") or R.FX_DIR, "USDJPY_D1.csv")):
+        pytest.skip("D1 data (data/study17_demo, pulled on the second device) not available on this machine")
     os.environ.setdefault("AI_FOREX_DATA_DIR", R.FX_DIR)
     import bug30_recompute as b30
     import study17_candlestick as s17

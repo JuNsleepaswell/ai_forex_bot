@@ -841,7 +841,7 @@ if avg_close is not None:
 
 ### Stage 4 Phase 2 — Inline P&L loop assertions and cost label corrections (2026-08-18)
 
-**Inline loop cost assertions (commit 4a1b56e):**
+**Inline loop cost assertions (commit 4920921):**
 
 Exps 4, 4b, and 5 each contain an inline P&L loop that was unguarded — the same Bug #10 shape as `_backtest_scaled` before Bug #14. Substituting `_backtest_scaled` was unsafe (loops pre-compute log returns from aligned bar pairs; `_backtest_scaled` re-derives them from consecutive closes). Instead, the identical cost assertion was added to each function:
 
@@ -853,7 +853,7 @@ assert abs(_implied - PIPS_PER_SIDE) / PIPS_PER_SIDE < 0.05, ...
 
 Re-run confirmed: no numbers moved. Exp 4b SP1 delta = +0.157 (unchanged). Test: `tests/test_cost_accounting.py::TestInlineLoopCostAssertions` (3 tests, 12 total — all pass).
 
-**Cost label corrections (commit 4a1b56e):**
+**Cost label corrections (commit 4920921):**
 
 Labels corrected without changing logic (all errors were conservative):
 

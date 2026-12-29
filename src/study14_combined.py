@@ -153,7 +153,7 @@ GATES_THAT_CLOSE_PATH = ("G1", "G5", "G8", "G9")
 
 
 # ===========================================================================
-# IMPLEMENTATION (added after the constants were committed in 9b92e8f)
+# IMPLEMENTATION (added after the constants were committed in 1b752dd)
 # ===========================================================================
 # Amendments made after seeing results go BELOW this line, dated and labelled -- never in the
 # constants block above.
@@ -652,7 +652,7 @@ def render(r: dict) -> str:
     p, c = ev["primary"], ev["control"]
     L = [f"# {STUDY}: combined vol-forecast-sized trend + carry portfolio (auto-generated)", "",
          f"Gates, sizing, cost, financing and the closing rule are constants at the top of `src/study14_combined.py`, "
-         f"committed (9b92e8f) before any number below existed. Evaluation sample {p['start']} .. {p['end']} "
+         f"committed (1b752dd) before any number below existed. Evaluation sample {p['start']} .. {p['end']} "
          f"({p['n_days']} trading days). All returns are EXCESS over USD cash, net of costs, financing and broker mark-up. "
          f"Primary arm: **{PRIMARY_ARM}** (XGB vol forecast); control: trailing 21-day vol; arms exposure-matched. "
          f"Study 9 reproduction: carry net Sharpe {meta['carry_reproduced']:.3f} (required {CARRY_REPRODUCE_SHARPE} +/- {CARRY_REPRODUCE_TOL}).", "",
