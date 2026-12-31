@@ -3,7 +3,7 @@ bars.  A dry-run position is an order_check that was logged as DRYRUN_CHECK (S1,
 Each is closed at its rule's exit time by a DRYRUN_EXIT record: the exit quote, the 60 s window of ticks at the exit, and the modelled P&L in points, R, bp and pips, including $4 per lot round-turn commission and the
 broker swap if the position is held over a rollover.  MODEL, stated: entry at the logged quote (ask for a buy, bid for a sell), exit at the bid/ask of the exit moment, so the spread is paid; a stop or target is checked
 on H1 bars (S1, S1C) or M1 bars (X) highs and lows from the entry bar (bar prices are bids; the entry bar's first seconds are included; a stop and a target in one bar = the stop), filled at the worse of the level and the bar
-open for a stop; for a SHORT the stop is an ask-side order, so it triggers when bar high + spread_est >= stop and fills at max(stop, bar open) + spread_est (spread_est = the median 60 s window spread of that server hour from the SPREAD_SAMPLE records, else the Study 13a median; targets of shorts and both sides of longs use the bid bars unchanged); no slippage; swap in points when the swap mode is 1 (points), otherwise not modelled."""
+open for a stop; for a SHORT the stop is an ask-side order, so it triggers when bar high + spread_est >= stop and fills at max(stop, bar open + spread_est), i.e. in ask terms at the stop itself when there is no gap and at the open ask on a gap (spread_est = the median 60 s window spread of that server hour from the SPREAD_SAMPLE records, else the Study 13a median; targets of shorts and both sides of longs use the bid bars unchanged); no slippage; swap in points when the swap mode is 1 (points), otherwise not modelled."""
 import datetime as dt
 
 import numpy as np
@@ -141,7 +141,7 @@ def sltp_touch(mt5, e: dict, now, spreads: dict | None = None) -> dict | None:
         sl_hit = sl is not None and ((l <= sl) if side > 0 else (h + sp >= sl))
         tp_hit = tp is not None and ((h >= tp) if side > 0 else (l <= tp))
         if sl_hit:
-            return {"reason": "sl", "price": (min(o, sl) if side > 0 else max(o, sl) + sp), "bar": t, "both": bool(tp_hit), "basis": "M1" if fam == "X" else "H1",
+            return {"reason": "sl", "price": (min(o, sl) if side > 0 else max(sl, o + sp)), "bar": t, "both": bool(tp_hit), "basis": "M1" if fam == "X" else "H1",
                     "spread_est_points": (sp / pt if side < 0 else None), "spread_est_source": src}
         if tp_hit:
             return {"reason": "tp", "price": float(tp), "bar": t, "both": False, "basis": "M1" if fam == "X" else "H1", "spread_est_points": None, "spread_est_source": None}

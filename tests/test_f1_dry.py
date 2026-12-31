@@ -461,7 +461,7 @@ class TestQuoteSides:
 
 
 class TestShortStopSpread:
-    """A SHORT stop is an ask-side order: it triggers when bar high + spread_est >= stop and fills at max(stop, open) + spread_est; spread_est = that server hour's median 60 s window spread, else the 13a median."""
+    """A SHORT stop is an ask-side order: it triggers when bar high + spread_est >= stop and fills at max(stop, open + spread_est), i.e. exactly at the stop when there is no gap; spread_est = that server hour's median 60 s window spread, else the 13a median."""
 
     def _run(self, tmp_path, high, samples=(), side=-1, low=1.0990, sl=1.1010):
         sig, priv = logs(tmp_path)
@@ -477,15 +477,15 @@ class TestShortStopSpread:
     def test_13a_fallback_triggers_one_point_earlier_and_fills_above_the_stop(self, tmp_path):
         assert self._run(tmp_path / "a", high=1.10098)[0]["reason"] == "time_exit"                       # 1.10098 + 1e-5 < the stop
         x = self._run(tmp_path / "b", high=1.100995)[0]
-        assert x["reason"] == "sl" and x["exit_quote"] == pytest.approx(1.1010 + 1.00e-5) and x["stop_spread_est_source"] == "13a_median" and x["stop_spread_est_points"] == 1.00
+        assert x["reason"] == "sl" and x["exit_quote"] == pytest.approx(1.1010) and x["stop_spread_est_source"] == "13a_median" and x["stop_spread_est_points"] == 1.00
         assert x["exit_server"] == "2027-01-05 08:30:00"
         assert self._run(tmp_path / "c", high=1.10095)[0]["reason"] == "time_exit"                      # 1.10095 + 1e-5 < the stop: no trigger
 
     def test_the_hours_sample_median_is_used_and_other_hours_are_not(self, tmp_path):
         x = self._run(tmp_path / "a", high=1.1009, samples=((8, 5.0), (8, 15.0), (8, 10.0), (9, 100.0)))     # hour 8 median 10 points = 1e-4; hour 9 is ignored
         assert x[0]["reason"] == "sl" and x[0]["stop_spread_est_points"] == 10.0 and x[0]["stop_spread_est_source"] == "sample_hour_median n=3"
-        assert x[0]["exit_quote"] == pytest.approx(1.1010 + 1e-4)                                         # max(stop, open) + spread_est
-        assert x[0]["net_points"] == pytest.approx(x[0]["gross_points"] - x[0]["commission_points"]) and x[0]["gross_points"] == pytest.approx(-(1.1011 - 1.09995) / 1e-5)
+        assert x[0]["exit_quote"] == pytest.approx(1.1010)                                                # no gap: the stop itself (open 1.1000 + 1e-4 < stop), not stop + spread_est
+        assert x[0]["net_points"] == pytest.approx(x[0]["gross_points"] - x[0]["commission_points"]) and x[0]["gross_points"] == pytest.approx(-(1.1010 - 1.09995) / 1e-5)
         assert self._run(tmp_path / "b", high=1.1009, samples=((9, 100.0),))[0]["reason"] == "time_exit"       # only another hour has samples: the 13a fallback (1 point) does not reach the stop
 
     def test_a_gap_above_the_stop_fills_at_the_open_plus_the_spread(self, tmp_path):
@@ -495,7 +495,7 @@ class TestShortStopSpread:
         DRY.shadow_entry(m, priv, t0, key="K", strategy="X3", symbol="EURUSD", side=-1, sl=1.1010, r_price=0.001, exit_server=str(t0 + pd.Timedelta(minutes=45)))
         m.intraday[("EURUSD", "M1")] = pd.DataFrame({"open": [1.1000, 1.1030], "high": [1.1000, 1.1040], "low": [1.0995, 1.1020], "close": 1.1030}, index=pd.to_datetime(["2027-01-05 08:00", "2027-01-05 08:30"]))
         x = DRY.process_exits(m, sig, priv, pd.Timestamp("2027-01-05 09:00:00"), {"X3"})[0]
-        assert x["exit_quote"] == pytest.approx(1.1030 + 1e-5)
+        assert x["exit_quote"] == pytest.approx(1.1030 + 1e-5)             # gap: the open + spread_est (13a fallback 1 point)
 
     def test_longs_are_unchanged_by_the_spread_estimate(self, tmp_path):
         x = self._run(tmp_path, high=1.1000, side=1, low=1.0985, sl=1.0990, samples=((8, 50.0),))[0]       # a long stop triggers on the bid low and fills at min(stop, open), no spread added
