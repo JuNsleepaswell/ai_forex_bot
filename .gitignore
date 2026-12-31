@@ -62,3 +62,7 @@ forward_f1/private/
 # F1 cross-process log locks
 forward_f1/**/*.lock
 forward_f1/*.lock
+
+# F1 reports: only the weekly spread table (market data) is committed; monthly reports (live trade results) stay local
+forward_f1/reports/*
+!forward_f1/reports/spread_table.md

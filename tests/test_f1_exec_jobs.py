@@ -714,7 +714,7 @@ class TestSpreadSampleTask:
 
     def test_next_days_midnight_target_is_seen_from_2357(self, tmp_path):
         res, sig, priv, c = self._run(tmp_path, "2027-01-05 23:57:00")        # Tuesday 23:57 -> Wednesday 00:00:20
-        assert res["state"] == "SAMPLED" and res["sampled"] == ["SPREAD_H00"]
+        assert res["state"] == "SAMPLED" and res["sampled"] == ["SPREAD_H00", "SPREAD_H00M10", "SPREAD_H00M30"]       # 00:00:20 chains to the candidate times
 
     def test_nothing_when_early_late_or_at_the_weekend(self, tmp_path):
         for i, t in enumerate(["2027-01-05 22:57:00", "2027-01-05 05:00:00", "2027-01-08 23:57:00", "2027-01-09 02:57:00", "2027-01-10 23:57:00"]):
@@ -933,3 +933,152 @@ class TestHolidayExitDeferral:
     def test_report_lists_deferred_closes(self):
         priv = [{"kind": "CLOSE_DEFERRED", "payload": {"symbol": "EURUSD", "reason": "no_fresh_tick", "key": "k"}}]
         assert "Deferred closes" in RP.monthly_report(priv, [], "2027-01") and "EURUSD no_fresh_tick" in RP.monthly_report(priv, [], "2027-01")
+
+
+def tick_arr(rows):
+    import numpy as np
+    rec = np.zeros(len(rows), dtype=[("time", "i8"), ("bid", "f8"), ("ask", "f8"), ("flags", "u4")])
+    for i, (b, a) in enumerate(rows):
+        rec[i]["bid"], rec[i]["ask"] = b, a
+    return rec
+
+
+class TestSpreadMeasurement:
+    """2026-12-31: every sample records bid, ask, flags, the broker symbol spread and the 60 s window of ticks; ask == bid / spread 0 is INVALID."""
+
+    def _sample(self, tmp_path, mt5):
+        sig, priv = logs(tmp_path, start=False)
+        out = J.spread_sample(mt5, priv, pd.Timestamp("2027-01-05 01:00:20"), "SPREAD_H01")
+        return out, priv
+
+    def test_sample_records_every_source_and_the_window(self, tmp_path):
+        m = FakeMT5(all_bars(MON))
+        m.ticks = lambda s, a, b: tick_arr([(1.1, 1.1), (1.1, 1.1), (1.1, 1.10012), (1.1, 1.10016), (1.1, 1.10010)])    # 2 zero ticks, 3 valid (12, 16, 10 points)
+        out, priv = self._sample(tmp_path, m)
+        p = out[0]
+        assert p["bid"] and p["ask"] and p["tick_valid"] is True and p["symbol_spread_points"] == 6 and "tick_flags" in p
+        assert (p["win_n"], p["win_n_valid"], p["win_median_all"], p["win_median_valid"], p["win_s"]) == (5, 3, 10.0, 12.0, 60)
+        import datetime as dt
+        sym, a, b = m.tick_calls[0]
+        assert a.tzinfo is not None and b.tzinfo is not None and (b - a).total_seconds() == 60 and b.replace(tzinfo=None) == pd.Timestamp("2027-01-05 01:00:20").to_pydatetime()
+
+    def test_all_zero_window_has_no_valid_measure(self, tmp_path):
+        m = FakeMT5(all_bars(MON))
+        m.ticks = lambda s, a, b: tick_arr([(1.1, 1.1)] * 4)
+        out, _ = self._sample(tmp_path, m)
+        assert out[0]["win_n"] == 4 and out[0]["win_n_valid"] == 0 and out[0]["win_median_all"] == 0.0 and out[0]["win_median_valid"] is None
+
+    def test_missing_ticks_or_missing_function_never_breaks_the_sample(self, tmp_path):
+        for kind in (lambda s, a, b: None, lambda s, a, b: tick_arr([]), "absent"):
+            m = FakeMT5(all_bars(MON))
+            m.ticks = kind
+            out, _ = self._sample(tmp_path / str(id(kind)), m)
+            assert len(out) == 5 and out[0]["win_median_valid"] is None
+
+    def test_invalid_samples_are_excluded_and_duplicates_prefer_the_valid_one(self):
+        def rec(label, sym, day, win=None, last=None, closed=False):
+            p = {"label": label, "symbol": sym, "server_time": f"{day} 01:00:20", "spread_points": last, "market_closed": closed}
+            if win != "old":
+                p["win_median_valid"] = win
+            return {"kind": "SPREAD_SAMPLE", "payload": p}
+        recs = [rec("SPREAD_H01", "USDCAD", "2027-01-05", win="old", last=123.0), rec("ENTRY_01_00", "USDCAD", "2027-01-05", win="old", last=0.0),       # same instant: 123 and 0 -> 123 counts
+                rec("SPREAD_H02", "EURUSD", "2027-01-05", win="old", last=0.0),                                                                             # old format, 0 -> invalid
+                rec("SPREAD_H02", "GBPUSD", "2027-01-05", win=None, last=3.0),                                                                              # new format, no valid tick -> invalid
+                rec("SPREAD_H02", "USDJPY", "2027-01-05", win=7.5, last=0.0),                                                                               # new format: the 60 s median is used
+                rec("SPREAD_H02", "AUDUSD", "2027-01-05", win=9.0, last=9.0, closed=True)]
+        res = RP.spread_medians(recs)
+        assert res["table"][("SPREAD_H01", "USDCAD")]["median"] == 123.0 and ("SPREAD_H02", "EURUSD") not in res["table"] and ("SPREAD_H02", "GBPUSD") not in res["table"]
+        assert res["table"][("SPREAD_H02", "USDJPY")]["median"] == 7.5 and ("SPREAD_H02", "AUDUSD") not in res["table"]
+        assert res["excluded"]["invalid"] == 2 and res["excluded"]["market_closed"] == 1
+
+    def test_candidate_hours_are_tabled_but_do_not_change_the_clean_weekday_definition(self):
+        recs = []
+        for lab in RP.SPREAD_HOURS:
+            for sym in R.S1_PAIRS:
+                recs.append({"kind": "SPREAD_SAMPLE", "payload": {"label": lab, "symbol": sym, "server_time": "2027-01-05 01:00:20", "spread_points": 2.0, "win_median_valid": 2.0, "market_closed": False}})
+        assert RP.spread_medians(recs)["clean_weekdays"] == ["2027-01-05"]
+        recs += [{"kind": "SPREAD_SAMPLE", "payload": {"label": "SPREAD_H00M10", "symbol": "EURUSD", "server_time": "2027-01-05 00:10:20", "spread_points": 1.0, "win_median_valid": 1.5, "market_closed": False}}]
+        res = RP.spread_medians(recs)
+        assert res["clean_weekdays"] == ["2027-01-05"] and res["table"][("SPREAD_H00M10", "EURUSD")]["median"] == 1.5
+        assert "00:10:20 (candidate)" in RP.render_spread_table(res, {})
+
+    def test_sources_report_counts_disagreements(self):
+        def rec(last, sym_sp, allm, valid, n):
+            return {"kind": "SPREAD_SAMPLE", "payload": {"label": "SPREAD_H01", "symbol": "USDCAD", "server_time": "x", "spread_points": last, "symbol_spread_points": sym_sp, "win_median_all": allm, "win_median_valid": valid, "win_n": n, "market_closed": False}}
+        recs = [rec(0.0, 0, 0.0, 123.0, 9), rec(5.0, 5, 5.0, 5.0, 9), rec(0.0, 0, 0.0, None, 0), {"kind": "SPREAD_SAMPLE", "payload": {"label": "SPREAD_H01", "symbol": "X", "server_time": "x", "spread_points": 0.0, "market_closed": False}}]
+        r = RP.spread_sources(recs)
+        assert r["n_new"] == 3 and r["n_old"] == 1 and r["old_invalid"] == 1 and r["no_ticks_in_window"] == 1
+        assert r["invalid"] == {"A": 2, "B": 2, "C": 1, "D": 2} and r["disagree"] == {"A-B": 0, "A-C": 1, "B-C": 1, "D-C": 1}
+        assert "Disagree" in RP.render_spread_sources(r)
+
+
+class TestCandidateTimes:
+    def _run(self, tmp_path, t):
+        sig, priv = logs(tmp_path, start=False)
+        c = Clock(t)
+        res = J.spreads(FakeMT5(all_bars(MON)), sig, priv, False, c.now, c.wait, out=lambda *_: None)
+        return res, priv, c
+
+    def test_one_run_chains_00_00_20_then_00_10_20_then_00_30_20(self, tmp_path):
+        res, priv, c = self._run(tmp_path, "2027-01-05 23:57:00")
+        times = sorted({r["payload"]["server_time"][11:19] for r in priv.records() if r["kind"] == "SPREAD_SAMPLE"})
+        assert times == ["00:00:20", "00:10:20", "00:30:20"] and len([r for r in priv.records() if r["kind"] == "SPREAD_SAMPLE"]) == 15
+
+    def test_later_triggers_take_only_the_target_in_reach(self, tmp_path):
+        res, priv, c = self._run(tmp_path / "a", "2027-01-05 00:08:00")        # 140 s before 00:10:20 -> 00:10:20 and then 00:30:20 (20 min later, in reach)
+        assert res["sampled"] == ["SPREAD_H00M10", "SPREAD_H00M30"]
+        res, priv, c = self._run(tmp_path / "b", "2027-01-05 00:57:00")        # 00:30:20 is 27 min past: skipped; 01:00:20 taken, and nothing chains after it
+        assert res["sampled"] == ["SPREAD_H01"]
+
+    def test_no_chain_across_the_hour_gap(self, tmp_path):
+        res, priv, c = self._run(tmp_path, "2027-01-05 01:57:00")
+        assert res["sampled"] == ["SPREAD_H02"]
+
+
+class TestWeeklyCommit:
+    def _repo(self, tmp_path):
+        import subprocess
+        r = str(tmp_path / "repo")
+        os.makedirs(os.path.join(r, "forward_f1", "dryrun"))
+        os.makedirs(os.path.join(r, "forward_f1", "reports"))
+        g = lambda *a: subprocess.run(["git", "-C", r, *a], capture_output=True, text=True)
+        g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "t")
+        sig = L.ChainLog(os.path.join(r, "forward_f1", "dryrun", "signals.jsonl"), rules_sha="r" * 64, head="h")
+        sig.append("RUN", {"key": "k0", "job": "entry"})
+        open(os.path.join(r, "other.txt"), "w").write("a")
+        g("add", "-A"); g("commit", "-q", "-m", "base")
+        return r, sig, g
+
+    def _run(self, r, **kw):
+        import f1_weekly as W
+        return W.weekly(r, push=False, refresh=False, **kw)
+
+    def test_commits_only_the_two_paths_without_a_trailer(self, tmp_path):
+        r, sig, g = self._repo(tmp_path)
+        sig.append("RUN", {"key": "k1", "job": "entry"})
+        open(os.path.join(r, "forward_f1", "reports", "spread_table.md"), "w").write("| t |\n")
+        open(os.path.join(r, "other.txt"), "w").write("changed")              # an unrelated dirty file must NOT be committed
+        open(os.path.join(r, "forward_f1", "reports", "2027-01.md"), "w").write("live results")      # nor a monthly report
+        res = self._run(r, today="2027-01-04")                                  # a Monday
+        assert res["state"] == "COMMITTED"
+        files = g("show", "--name-only", "--format=", "HEAD").stdout.split()
+        assert sorted(files) == ["forward_f1/dryrun/signals.jsonl", "forward_f1/reports/spread_table.md"]
+        assert "Co-Authored" not in g("log", "-1", "--format=%B").stdout
+        assert " M other.txt" in g("status", "--porcelain").stdout
+
+    def test_not_monday_nothing_to_commit_and_broken_chain(self, tmp_path):
+        r, sig, g = self._repo(tmp_path)
+        assert self._run(r, today="2027-01-05")["state"] == "NOT_MONDAY"
+        assert self._run(r, today="2027-01-04")["state"] == "NOTHING_TO_COMMIT"
+        p = os.path.join(r, "forward_f1", "dryrun", "signals.jsonl")
+        open(p, "ab").write(b"}\n")                                           # a stray line: the chain is broken, nothing is committed, a fault is recorded
+        assert self._run(r, today="2027-01-04")["state"] == "LOG_FAULT"
+        assert "weekly" in open(os.path.join(r, "forward_f1", "faults.jsonl")).read()
+        assert g("log", "--oneline").stdout.count("\n") == 1
+
+    def test_push_failure_is_a_recorded_fault_not_a_crash(self, tmp_path):
+        import f1_weekly as W
+        r, sig, g = self._repo(tmp_path)
+        sig.append("RUN", {"key": "k2", "job": "entry"})
+        res = W.weekly(r, push=True, refresh=False, today="2027-01-04")        # no remote 'origin'
+        assert res["state"] == "PUSH_FAILED" and "push failed" in open(os.path.join(r, "forward_f1", "faults.jsonl")).read()

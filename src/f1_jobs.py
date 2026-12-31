@@ -2,6 +2,7 @@
 """Scheduled jobs for forward test F1:  daily (exits) | entry (S1/S3 entries, Amendment 1) | s2 | diag | start | verify | report.   Orders are sent ONLY if the signal log holds a START record AND the job is given --orders; otherwise every order is an order_check (dry run).
 
 Requires the live_guard confirm flag; refuses anything but the FusionMarkets-Demo DEMO account; never reads or prints the login number.  Idempotent (a signal key already in the log is skipped)."""
+import datetime as dt
 import json
 import os
 import sys
@@ -172,9 +173,36 @@ def close_due(mt5, sig, priv, eng, res, now, in_a: bool = False, s3_late: bool =
             res["phase_b"].append((p.symbol, "s3_exit", r["state"]))
 
 
+SPREAD_WINDOW_S = 60                    # the spread measure of a sample: the median over the ticks of the 60 seconds ending at the sample time
+
+
+def tick_window_stats(mt5, pair: str, now, pt) -> dict:
+    """LOGGING ONLY.  The ticks of the SPREAD_WINDOW_S seconds ending at `now` (server clock; copy_ticks_range reads a datetime as server time, which is how MT5 stamps ticks).  A tick is VALID only if ask > bid;
+    ask == bid (spread 0) is INVALID.  win_median_all = median over ALL ticks (zeros included), win_median_valid = median over the VALID ticks only, which is the measure used in the tables (None if there is none)."""
+    out = {"win_s": SPREAD_WINDOW_S, "win_n": None, "win_n_valid": None, "win_median_all": None, "win_median_valid": None}
+    try:
+        end = pd.Timestamp(now).to_pydatetime().replace(tzinfo=dt.timezone.utc)
+        ticks = mt5.copy_ticks_range(pair, end - dt.timedelta(seconds=SPREAD_WINDOW_S), end, mt5.COPY_TICKS_ALL)
+    except Exception:
+        return out
+    if ticks is None or not pt:
+        return out
+    bid, ask = np.asarray(ticks["bid"], dtype=float), np.asarray(ticks["ask"], dtype=float)
+    sp = (ask - bid) / pt
+    valid = (ask > bid) & (bid > 0) & (sp > 0)
+    out["win_n"], out["win_n_valid"] = int(len(sp)), int(valid.sum())
+    if len(sp):
+        out["win_median_all"] = round(float(np.median(sp)), 1)
+    if valid.any():
+        out["win_median_valid"] = round(float(np.median(sp[valid])), 1)
+    return out
+
+
 def spread_sample(mt5, priv, now, label: str) -> list:
     """LOGGING ONLY (dry run): the spread of every F1 pair at this moment, with or without a position, to see whether the 23:55 exit check is clean.  Market data, no account data.
-    Each sample carries tick_age_s (server clock minus the last tick's time) and market_closed (no tick, or the last tick is older than EX.TICK_FRESH_S = 10 minutes): such samples are EXCLUDED from the medians.  Returns the payloads."""
+    Each sample carries tick_age_s (server clock minus the last tick's time) and market_closed (no tick, or the last tick is older than EX.TICK_FRESH_S = 10 minutes): such samples are EXCLUDED from the medians.
+    Spread sources recorded side by side (2026-12-31): spread_points (last tick, as before), bid, ask, tick_flags, tick_time_msc, symbol_spread_points (the broker-reported symbol spread), tick_valid (ask > bid),
+    and the 60-second window of ticks (tick_window_stats).  Returns the payloads."""
     out = []
     for pair in R.S1_PAIRS:
         tick, info = mt5.symbol_info_tick(pair), mt5.symbol_info(pair)
@@ -182,9 +210,13 @@ def spread_sample(mt5, priv, now, label: str) -> list:
         ok = tick is not None and pt
         age = EX.tick_age_s(tick, now)
         closed = age is not None and age > EX.TICK_FRESH_S
+        bid, ask = (float(tick.bid), float(tick.ask)) if tick is not None else (None, None)
         pl = {"key": f"SPREAD-{label}-{pair}-{pd.Timestamp(now).strftime('%Y%m%dT%H%M')}", "label": label, "symbol": pair, "server_time": str(now),
               "spread_points": round(float(tick.ask - tick.bid) / pt, 1) if ok else None, "tick_time": getattr(tick, "time", None) if tick is not None else None,
-              "tick_age_s": (None if age is None or age == float("inf") else round(age, 1)), "market_closed": bool(closed)}
+              "tick_age_s": (None if age is None or age == float("inf") else round(age, 1)), "market_closed": bool(closed),
+              "bid": bid, "ask": ask, "tick_flags": getattr(tick, "flags", None) if tick is not None else None, "tick_time_msc": getattr(tick, "time_msc", None) if tick is not None else None,
+              "symbol_spread_points": getattr(info, "spread", None), "tick_valid": (ask > bid) if ok else None}
+        pl.update(tick_window_stats(mt5, pair, now, pt))
         priv.append("SPREAD_SAMPLE", pl)
         out.append(pl)
     return out
@@ -193,6 +225,8 @@ def spread_sample(mt5, priv, now, label: str) -> list:
 SPREAD_HOURS = (0, 1, 2, 3, 4)          # server hours sampled by the F1_SpreadSample task, at hh:00:20 (logging only, dry run only)
 SPREAD_DELAY_S = 20
 SPREAD_WAIT_MAX_S = 600                  # a trigger may wait at most 10 minutes for its target time
+SPREAD_CHAIN_MAX_S = 1500             # after a sample, the same run may wait this long for the next target (00:00:20 -> 00:10:20 -> 00:30:20 in one process)
+SPREAD_EXTRA = ((0, 10), (0, 30))        # candidate entry times 00:10:20 and 00:30:20 server (logging only, 2026-12-31); NOT a rule
 SPREAD_LATE_S = 60                       # a target passed by more than a minute is skipped (a late sample would not be a sample of that time)
 
 
@@ -204,20 +238,23 @@ def spreads(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out
     now = now_fn()
     res = {"state": "NOT_YET", "sampled": []}
     day0 = now.normalize()
-    targets = [d + pd.Timedelta(hours=h, seconds=SPREAD_DELAY_S) for d in (day0, day0 + pd.Timedelta(days=1)) for h in SPREAD_HOURS if d.weekday() < 5]
+    hm = sorted([(h, 0) for h in SPREAD_HOURS] + list(SPREAD_EXTRA))
+    targets = sorted(d + pd.Timedelta(hours=h, minutes=mi, seconds=SPREAD_DELAY_S) for d in (day0, day0 + pd.Timedelta(days=1)) for (h, mi) in hm if d.weekday() < 5)
     for t in targets:
         ahead = (t - now).total_seconds()
-        if -SPREAD_LATE_S <= ahead <= SPREAD_WAIT_MAX_S:
+        if -SPREAD_LATE_S <= ahead <= (SPREAD_CHAIN_MAX_S if res["sampled"] else SPREAD_WAIT_MAX_S):
             if ahead > 0:
                 wait_fn(ahead)
                 now = now_fn()
-            label = f"SPREAD_H{t.hour:02d}"
+            label = f"SPREAD_H{t.hour:02d}" + (f"M{t.minute:02d}" if t.minute else "")
             if priv.has_key(f"SPREAD-{label}-{R.S1_PAIRS[0]}-{pd.Timestamp(now).strftime('%Y%m%dT%H%M')}"):
-                res["state"] = "ALREADY_DONE"
-                return res
+                if not res["sampled"]:
+                    res["state"] = "ALREADY_DONE"
+                    return res
+                continue
             spread_sample(mt5, priv, now, label)
-            res["state"], res["sampled"] = "SAMPLED", [label]
-            return res
+            res["state"] = "SAMPLED"
+            res["sampled"].append(label)
     return res
 
 
@@ -567,7 +604,7 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
             sig.append("START", {"key": "START", "start_utc": pd.Timestamp.utcnow().tz_localize(None).isoformat(), "rules_sha": R.rules_sha()})
             return 0
         if cmd == "spreadtable":                     # read-only: median spread per hour and pair (holidays and market-closed samples excluded) vs Study 13a and as % of 1R
-            txt = RP.render_spread_table(RP.spread_medians(priv.records(), one_r_points(mt5)), MEDIANS_13A)
+            txt = RP.render_spread_table(RP.spread_medians(priv.records(), one_r_points(mt5)), MEDIANS_13A, sources=RP.spread_sources(priv.records()))
             os.makedirs(os.path.join(DIR, "reports"), exist_ok=True)
             open(os.path.join(DIR, "reports", "spread_table.md"), "w", encoding="utf-8").write(txt + "\n")
             print(txt)

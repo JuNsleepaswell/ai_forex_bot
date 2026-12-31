@@ -123,55 +123,115 @@ def backtest_expectations(root: str = R.REPO) -> dict:
 
 # ---------------------------------------------------------------------------------------------------------------------------- spread samples (dry run)
 HOLIDAY_DATES = frozenset({"2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01"})       # server dates of thin-liquidity samples (user decision 2026-12-24); excluded from the medians
-SPREAD_HOURS = ("S1_EXIT_CHECK", "SPREAD_H00", "SPREAD_H01", "SPREAD_H02", "SPREAD_H03", "SPREAD_H04")
+SPREAD_HOURS = ("S1_EXIT_CHECK", "SPREAD_H00", "SPREAD_H01", "SPREAD_H02", "SPREAD_H03", "SPREAD_H04")      # the 6 hours that define a clean weekday
+CANDIDATE_HOURS = ("SPREAD_H00M10", "SPREAD_H00M30")           # candidate entry times 00:10:20 and 00:30:20 (logging only, from 2026-12-31): tabled, but not part of the clean-weekday definition
+TABLE_ROWS = ("S1_EXIT_CHECK", "SPREAD_H00", "SPREAD_H00M10", "SPREAD_H00M30", "SPREAD_H01", "SPREAD_H02", "SPREAD_H03", "SPREAD_H04")
 SPREAD_LABEL_ALIAS = {"ENTRY_01_00": "SPREAD_H01"}          # the entry job's 01:00:20 sample is the same instant as SPREAD_H01
-HOUR_LABEL = {"S1_EXIT_CHECK": "23:55", "SPREAD_H00": "00:00:20", "SPREAD_H01": "01:00:20", "SPREAD_H02": "02:00:20", "SPREAD_H03": "03:00:20", "SPREAD_H04": "04:00:20"}
+HOUR_LABEL = {"S1_EXIT_CHECK": "23:55", "SPREAD_H00": "00:00:20", "SPREAD_H00M10": "00:10:20 (candidate)", "SPREAD_H00M30": "00:30:20 (candidate)", "SPREAD_H01": "01:00:20", "SPREAD_H02": "02:00:20", "SPREAD_H03": "03:00:20", "SPREAD_H04": "04:00:20"}
+DISAGREE_TOL = 0.5                                             # points: two spread sources disagree if one is INVALID (0 / missing) and the other not, or both are valid and differ by more than this
+
+
+def sample_value(p: dict):
+    """The spread (points) of one sample and why it has none.  From 2026-12-31 the measure is win_median_valid: the median over the VALID ticks (ask > bid) of the 60 seconds ending at the sample time.
+    Older samples only have the last-tick spread_points.  A spread of 0 (ask == bid) is INVALID in both formats."""
+    if "win_median_valid" in p:
+        v = p.get("win_median_valid")
+    else:
+        v = p.get("spread_points")
+        if v is None:
+            return None, "no_spread"
+    return (float(v), None) if v is not None and v > 0 else (None, "invalid")
 
 
 def spread_medians(priv_records: list, one_r_points: dict | None = None, holidays=HOLIDAY_DATES) -> dict:
-    """Median spread (points) per hour and pair from SPREAD_SAMPLE records.  EXCLUDED automatically: HOLIDAY server dates, samples flagged market_closed, samples with no spread.  One value per (date, hour, pair).
-    clean_weekdays = non-holiday server weekdays with ALL 6 hours x 5 pairs present (a closed-market sample counts as present but never enters a median)."""
-    seen, cells, excl = {}, {}, {"holiday": 0, "market_closed": 0, "no_spread": 0}
+    """Median spread (points) per hour and pair from SPREAD_SAMPLE records.  EXCLUDED automatically: HOLIDAY server dates, samples flagged market_closed, samples with no spread, INVALID samples (spread 0 / ask == bid,
+    or no valid tick in the 60-second window).  One value per (date, hour, pair): the first VALID of the duplicates (the entry job's ENTRY_01_00 is the same instant as SPREAD_H01), else the first.
+    clean_weekdays = non-holiday server weekdays with ALL 6 hours x 5 pairs present (a closed-market or invalid sample counts as present but never enters a median)."""
+    seen, cells, excl = {}, {}, {"holiday": 0, "market_closed": 0, "no_spread": 0, "invalid": 0}
     for r in priv_records:
         if r["kind"] != "SPREAD_SAMPLE":
             continue
         p = r["payload"]
         label = SPREAD_LABEL_ALIAS.get(p["label"], p["label"])
-        date = p["server_time"][:10]
-        key = (date, label, p["symbol"])
-        if label not in SPREAD_HOURS or key in seen:
+        if label not in TABLE_ROWS:
             continue
-        seen[key] = p
+        key = (p["server_time"][:10], label, p["symbol"])
+        cur = seen.get(key)
+        if cur is None or (sample_value(cur)[0] is None and sample_value(p)[0] is not None and not p.get("market_closed")):
+            seen[key] = p
     for (date, label, sym), p in seen.items():
+        v, why = sample_value(p)
         if date in holidays:
             excl["holiday"] += 1
         elif p.get("market_closed"):
             excl["market_closed"] += 1
-        elif p.get("spread_points") is None:
-            excl["no_spread"] += 1
+        elif v is None:
+            excl[why] += 1
         else:
-            cells.setdefault((label, sym), []).append(float(p["spread_points"]))
+            cells.setdefault((label, sym), []).append(v)
     table = {}
     for (label, sym), v in cells.items():
         m = float(np.median(v))
         table[(label, sym)] = {"median": m, "n": len(v), "pct_1r": (100.0 * m / one_r_points[sym]) if one_r_points and sym in one_r_points else None}
     days = {}
     for (date, label, sym) in seen:
-        days.setdefault(date, set()).add((label, sym))
+        if label in SPREAD_HOURS:
+            days.setdefault(date, set()).add((label, sym))
     clean = sorted(d for d, got in days.items() if d not in holidays and pd.Timestamp(d).weekday() < 5 and len(got) == len(SPREAD_HOURS) * 5 and len({s for (_, s) in got}) == 5)
     return {"table": table, "clean_weekdays": clean, "excluded": excl}
 
 
-def render_spread_table(res: dict, medians13a: dict, pairs=("EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD")) -> str:
+def spread_sources(priv_records: list) -> dict:
+    """How often the spread sources disagree (all non-market-closed samples).  Sources: A = last tick (ask - bid), B = broker symbol spread, C = median of the VALID ticks in the 60 s window, D = median of ALL ticks in
+    the window (zeros included).  A value of 0 or None is INVALID.  Samples taken before 2026-12-31 only have source A."""
+    def val(x):
+        return float(x) if x is not None and x > 0 else None
+
+    def differ(a, b):
+        return (a is None) != (b is None) or (a is not None and b is not None and abs(a - b) > DISAGREE_TOL)
+    out = {"n_old": 0, "old_invalid": 0, "n_new": 0, "invalid": {"A": 0, "B": 0, "C": 0, "D": 0}, "disagree": {"A-B": 0, "A-C": 0, "B-C": 0, "D-C": 0}, "no_ticks_in_window": 0}
+    for r in priv_records:
+        if r["kind"] != "SPREAD_SAMPLE" or r["payload"].get("market_closed"):
+            continue
+        p = r["payload"]
+        a = val(p.get("spread_points"))
+        if "win_median_valid" not in p:
+            out["n_old"] += 1
+            out["old_invalid"] += a is None
+            continue
+        out["n_new"] += 1
+        s = {"A": a, "B": val(p.get("symbol_spread_points")), "C": val(p.get("win_median_valid")), "D": val(p.get("win_median_all"))}
+        for k, v in s.items():
+            out["invalid"][k] += v is None
+        out["no_ticks_in_window"] += not p.get("win_n")
+        for pair in out["disagree"]:
+            x, y = pair.split("-")
+            out["disagree"][pair] += differ(s[x], s[y])
+    return out
+
+
+def render_spread_sources(res: dict) -> str:
+    n, d = res["n_new"], res["disagree"]
+    lines = [f"Spread sources (non-closed samples): before 2026-12-31 {res['n_old']} samples with the last-tick spread only ({res['old_invalid']} of them 0 = INVALID); since then {n} samples with all sources."]
+    if n:
+        iv = res["invalid"]
+        lines.append(f"  INVALID (0 or none) of {n}: A last tick {iv['A']}, B broker symbol spread {iv['B']}, C valid-tick median of the 60 s window {iv['C']}, D all-tick median of the window {iv['D']}; samples with no tick in the window: {res['no_ticks_in_window']}.")
+        lines.append(f"  Disagree (one invalid and the other not, or differ by more than {DISAGREE_TOL} points) of {n}: " + ", ".join(f"{k} {v}" for k, v in d.items()) + ".")
+    return "\n".join(lines)
+
+
+def render_spread_table(res: dict, medians13a: dict, pairs=("EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD"), sources: dict | None = None) -> str:
     lines = ["| Hour (server) | " + " | ".join(pairs) + " |", "|---|" + "---|" * len(pairs), "| Study 13a median | " + " | ".join(f"{medians13a.get(p, float('nan')):.2f}" for p in pairs) + " |"]
-    for lab in SPREAD_HOURS:
+    for lab in TABLE_ROWS:
         cells = []
         for p in pairs:
             c = res["table"].get((lab, p))
             cells.append("n/a" if not c else f"{c['median']:.1f}" + (f" ({c['pct_1r']:.2f}% 1R)" if c["pct_1r"] is not None else "") + f" n={c['n']}")
         lines.append(f"| {HOUR_LABEL[lab]} | " + " | ".join(cells) + " |")
     ex = res["excluded"]
-    lines += ["", f"Clean weekdays (all 6 hours x 5 pairs, non-holiday): {len(res['clean_weekdays'])} ({', '.join(res['clean_weekdays']) or 'none'}).  Excluded samples: holiday {ex['holiday']}, market closed {ex['market_closed']}, no spread {ex['no_spread']}."]
+    lines += ["", f"Clean weekdays (all 6 hours x 5 pairs, non-holiday): {len(res['clean_weekdays'])} ({', '.join(res['clean_weekdays']) or 'none'}).  Excluded samples: holiday {ex['holiday']}, market closed {ex['market_closed']}, no spread {ex['no_spread']}, invalid (spread 0) {ex['invalid']}."]
+    if sources is not None:
+        lines += ["", render_spread_sources(sources)]
     return "\n".join(lines)
 
 

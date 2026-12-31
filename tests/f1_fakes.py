@@ -23,6 +23,7 @@ class FakeMT5:
     ORDER_TIME_GTC = 0
     ORDER_FILLING_FOK, ORDER_FILLING_IOC, ORDER_FILLING_RETURN = 0, 1, 2
     TIMEFRAME_D1 = 16408
+    COPY_TICKS_ALL = -1
     POSITION_TYPE_BUY, POSITION_TYPE_SELL = 0, 1
     DEAL_ENTRY_IN, DEAL_ENTRY_OUT = 0, 1
 
@@ -36,6 +37,9 @@ class FakeMT5:
         self.LOGIN = 987654321
         self.tick_time = None          # None (age unknown), an int epoch, or a callable returning one
         self.closed_retcode = False    # order_send answers 10018 (market closed)
+        self.ticks = None              # None: three ordinary ticks; a callable (symbol, from, to) -> structured array / None; the string 'absent' removes copy_ticks_range
+        self.tick_calls = []
+        self.symbol_spread = 6         # the broker-reported symbol spread
 
     # account / symbols
     def account_info(self):
@@ -48,12 +52,23 @@ class FakeMT5:
         pass
 
     def symbol_info(self, symbol):
-        return NS(filling_mode=1, point=1e-5, digits=5, volume_min=0.01, trade_contract_size=100000.0, spread=6)
+        return NS(filling_mode=1, point=1e-5, digits=5, volume_min=0.01, trade_contract_size=100000.0, spread=self.symbol_spread)
 
     def symbol_info_tick(self, symbol):
         px = self.quote.get(symbol) or float(self.bars[symbol]["close"].iloc[-1])
         t = self.tick_time() if callable(self.tick_time) else self.tick_time
         return NS(ask=px + 0.00005, bid=px - 0.00005, time=t)
+
+    def copy_ticks_range(self, symbol, a, b, flags):
+        if self.ticks == "absent":
+            raise AttributeError("copy_ticks_range")
+        self.tick_calls.append((symbol, a, b))
+        if callable(self.ticks):
+            return self.ticks(symbol, a, b)
+        px = self.quote.get(symbol) or float(self.bars[symbol]["close"].iloc[-1])
+        rec = np.zeros(3, dtype=[("time", "i8"), ("bid", "f8"), ("ask", "f8"), ("flags", "u4")])
+        rec["bid"], rec["ask"] = px - 0.00005, px + 0.00005
+        return rec
 
     def copy_rates_from_pos(self, symbol, tf, pos, n):
         df = self.bars[symbol].tail(n)
