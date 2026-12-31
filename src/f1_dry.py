@@ -3,18 +3,20 @@ bars.  A dry-run position is an order_check that was logged as DRYRUN_CHECK (S1,
 Each is closed at its rule's exit time by a DRYRUN_EXIT record: the exit quote, the 60 s window of ticks at the exit, and the modelled P&L in points, R, bp and pips, including $4 per lot round-turn commission and the
 broker swap if the position is held over a rollover.  MODEL, stated: entry at the logged quote (ask for a buy, bid for a sell), exit at the bid/ask of the exit moment, so the spread is paid; a stop or target is checked
 on H1 bars (S1, S1C) or M1 bars (X) highs and lows from the entry bar (bar prices are bids; the entry bar's first seconds are included; a stop and a target in one bar = the stop), filled at the worse of the level and the bar
-open for a stop; no slippage; swap in points when the swap mode is 1 (points), otherwise not modelled."""
+open for a stop; for a SHORT the stop is an ask-side order, so it triggers when bar high + spread_est >= stop and fills at max(stop, bar open) + spread_est (spread_est = the median 60 s window spread of that server hour from the SPREAD_SAMPLE records, else the Study 13a median; targets of shorts and both sides of longs use the bid bars unchanged); no slippage; swap in points when the swap mode is 1 (points), otherwise not modelled."""
 import datetime as dt
 
 import numpy as np
 import pandas as pd
 
 import f1_exec as EX
+import f1_report as RP
 import f1_rules as R
 import f1_signals as SG
 
 SHADOW_ENTRY, DRYRUN_EXIT = "SHADOW_ENTRY", "DRYRUN_EXIT"
 FAMILY = {"S1C": "S1", "X2": "X", "X3": "X"}        # the exit rule a strategy label follows
+MEDIANS_13A = {"EURUSD": 1.00, "GBPUSD": 1.87, "USDJPY": 1.33, "AUDUSD": 1.72, "USDCAD": 3.72}      # results/broker_costs/FINDINGS.md (session-weighted, points); the fallback spread estimate
 POINTS_PER_PIP = 10.0
 X_LATE_S = 60.0                                      # an X exit more than a minute after its time is flagged LATE_EXIT
 X_VOID_MIN = 30.0                                    # more than 30 minutes late: the window is gone, the position is VOID (no P&L)
@@ -94,7 +96,27 @@ def model_pnl(e: dict, exit_px: float, exit_server) -> dict:
             "r_price": r_price, "net_r": (net_price / r_price if r_price else None), "net_bp": 1e4 * net_price / ep, "net_pips": net / POINTS_PER_PIP, "positive": net > 0}
 
 
-def sltp_touch(mt5, e: dict, now) -> dict | None:
+def hour_spreads(priv_records: list, symbol: str) -> dict:
+    """{server hour: (median of the 60 s window medians in points, n samples)} of the symbol's SPREAD_SAMPLE records (market closed, holiday and no-tick samples left out; legacy one-tick samples count as a window of one)."""
+    by = {}
+    for r in priv_records:
+        p = r["payload"]
+        if r["kind"] != "SPREAD_SAMPLE" or p.get("symbol") != symbol or p.get("market_closed") or str(p.get("server_time", ""))[:10] in RP.HOLIDAY_DATES:
+            continue
+        st = RP.sample_stats(p)[0]
+        if st is not None:
+            by.setdefault(pd.Timestamp(p["server_time"]).hour, []).append(st["median"])
+    return {h: (float(np.median(v)), len(v)) for h, v in by.items()}
+
+
+def spread_est(table: dict, symbol: str, hour: int) -> tuple:
+    """(spread in points, source): the hour's median 60 s window spread from the samples, else the Study 13a median."""
+    if hour in table:
+        return table[hour][0], f"sample_hour_median n={table[hour][1]}"
+    return MEDIANS_13A.get(symbol, 0.0), "13a_median"
+
+
+def sltp_touch(mt5, e: dict, now, spreads: dict | None = None) -> dict | None:
     """The first bar (H1 for S1 and S1C, M1 for X) from the entry bar on whose range touches the stop or target.  None if neither level exists, no bars are available, or nothing was touched."""
     sl, tp = e.get("sl"), e.get("tp")
     if sl is None and tp is None:
@@ -110,16 +132,19 @@ def sltp_touch(mt5, e: dict, now) -> dict | None:
         return None
     if arr is None or len(arr) == 0:
         return None
-    side = int(e["side"])
+    side, pt = int(e["side"]), float(e["point"])
     for row in arr:
         o, h, l = float(row["open"]), float(row["high"]), float(row["low"])
         t = pd.Timestamp(int(row["time"]), unit="s")
-        sl_hit = sl is not None and ((l <= sl) if side > 0 else (h >= sl))
+        sp, src = (spread_est(spreads or {}, e["symbol"], t.hour) if side < 0 else (0.0, None))
+        sp *= pt                                                       # a SHORT's stop is an ask-side order: bar highs are bids, so the ask is high + spread_est
+        sl_hit = sl is not None and ((l <= sl) if side > 0 else (h + sp >= sl))
         tp_hit = tp is not None and ((h >= tp) if side > 0 else (l <= tp))
         if sl_hit:
-            return {"reason": "sl", "price": (min(o, sl) if side > 0 else max(o, sl)), "bar": t, "both": bool(tp_hit), "basis": "M1" if fam == "X" else "H1"}
+            return {"reason": "sl", "price": (min(o, sl) if side > 0 else max(o, sl) + sp), "bar": t, "both": bool(tp_hit), "basis": "M1" if fam == "X" else "H1",
+                    "spread_est_points": (sp / pt if side < 0 else None), "spread_est_source": src}
         if tp_hit:
-            return {"reason": "tp", "price": float(tp), "bar": t, "both": False, "basis": "M1" if fam == "X" else "H1"}
+            return {"reason": "tp", "price": float(tp), "bar": t, "both": False, "basis": "M1" if fam == "X" else "H1", "spread_est_points": None, "spread_est_source": None}
     return None
 
 
@@ -153,11 +178,15 @@ def process_exits(mt5, sig, priv, now, strategies, d1_fn=None, in_a: bool = Fals
     """Write DRYRUN_EXIT for every open dry-run/shadow entry of `strategies` whose exit is due at `now`, or whose stop/target was touched.  include_traded=False skips the DRYRUN_CHECK entries (a live job:
     the real positions are closed by the order path; only shadows are modelled).  A stale tick (market closed) leaves the position open until a run with a fresh tick.  Returns the exit payloads."""
     now, out = pd.Timestamp(now), []
-    for e in open_entries(priv.records()):
+    recs = priv.records()
+    spr = {}
+    for e in open_entries(recs):
         if e["strategy"] not in strategies or (e["_kind"] == "DRYRUN_CHECK" and not include_traded):
             continue
         fam = family(e["strategy"])
-        hit = sltp_touch(mt5, e, now)
+        if e["side"] < 0 and e["symbol"] not in spr:
+            spr[e["symbol"]] = hour_spreads(recs, e["symbol"])
+        hit = sltp_touch(mt5, e, now, spr.get(e["symbol"]))
         if hit:
             px, why, when, late, due_t, win_x, basis = hit["price"], hit["reason"], hit["bar"], False, None, {}, hit["basis"]
             bid = ask = None
@@ -183,7 +212,7 @@ def process_exits(mt5, sig, priv, now, strategies, d1_fn=None, in_a: bool = Fals
         pl = {"key": e["key"], "strategy": e["strategy"], "group": e.get("group", e["strategy"]), "symbol": e["symbol"], "side": e["side"], "volume": e.get("volume", R.LOTS), "reason": why, "void": False,
               "late": bool(late), "flag": "LATE_EXIT" if late else "", "late_min": late_min, "entry_server": e["entry_server"], "due_server": (str(due_t) if due_t is not None else None),
               "exit_server": str(when), "recorded_server": str(now), "entry_quote": e["quote"], "exit_quote": px, "exit_bid": bid, "exit_ask": ask, "stop_target_basis": basis,
-              "stop_and_target_in_one_bar": (hit or {}).get("both"), **_win(e, "entry_"), **_win(win_x, "exit_"), **m}
+              "stop_and_target_in_one_bar": (hit or {}).get("both"), "stop_spread_est_points": (hit or {}).get("spread_est_points"), "stop_spread_est_source": (hit or {}).get("spread_est_source"), **_win(e, "entry_"), **_win(win_x, "exit_"), **m}
         priv.append(DRYRUN_EXIT, pl)
         out.append(pl)
     return out

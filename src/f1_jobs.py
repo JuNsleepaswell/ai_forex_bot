@@ -511,7 +511,7 @@ def connect(mt5_mod=None, timeout_s: float = CONNECT_TIMEOUT_S):
     return mt5
 
 
-MEDIANS_13A = {"EURUSD": 1.00, "GBPUSD": 1.87, "USDJPY": 1.33, "AUDUSD": 1.72, "USDCAD": 3.72}      # results/broker_costs/FINDINGS.md (session-weighted, points; expired prop-firm account)
+MEDIANS_13A = DRY.MEDIANS_13A      # results/broker_costs/FINDINGS.md (session-weighted, points; expired prop-firm account)
 
 
 def one_r_points(mt5, bars: int = 250) -> dict:
