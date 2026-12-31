@@ -225,6 +225,40 @@ def spread_sample(mt5, priv, now, label: str) -> list:
     return out
 
 
+def swap_info(mt5, pair: str) -> dict:
+    """The broker's swap settings of a pair as the terminal reports them (symbol_info): swap_long, swap_short (in the units of swap_mode), swap_mode and the triple-swap day.  Market data, no account data."""
+    info = mt5.symbol_info(pair)
+    return {"swap_long": getattr(info, "swap_long", None), "swap_short": getattr(info, "swap_short", None), "swap_mode": getattr(info, "swap_mode", None),
+            "swap_rollover3days": getattr(info, "swap_rollover3days", None)}
+
+
+def swap_sample(mt5, priv, now, day: str) -> list:
+    """LOGGING ONLY: the broker's actual swap long / short of ALL five pairs at each S1 entry check (once per server date and pair), whether or not a signal is due.  SWAP_SAMPLE goes to the private log."""
+    out = []
+    for pair in R.S1_PAIRS:
+        key = f"SWAP-{pair}-{day}"
+        if priv.has_key(key):
+            continue
+        pl = {"key": key, "symbol": pair, "server_time": str(now), **swap_info(mt5, pair)}
+        priv.append("SWAP_SAMPLE", pl)
+        out.append(pl)
+    return out
+
+
+def shadow_s1c(mt5, sig, pair: str, s: dict, base: dict, key: str) -> str | None:
+    """SHADOW VARIANT S1C (report-only, never traded, not a gated strategy): every S1 signal whose direction has a POSITIVE swap at the entry check (swap_long for a long, swap_short for a short, the broker's own value).
+    Written as a SHADOW_SIGNAL with strategy S1C and tag SHADOW_S1C (the kind that is never traded); idempotent by its own key.  Returns the state, or None if the direction's swap is not positive / unknown."""
+    sw = swap_info(mt5, pair)
+    v = sw["swap_long"] if s["direction"] > 0 else sw["swap_short"]
+    if v is None or not v > 0:
+        return None
+    k = "S1C-" + key[3:]
+    if sig.has_key(k):
+        return "ALREADY_DONE"
+    sig.append("SHADOW_SIGNAL", {**base, "key": k, "strategy": "S1C", "tag": "SHADOW_S1C", "s1_key": key, **sw, "swap_direction": float(v)})
+    return "SHADOW_S1C"
+
+
 SPREAD_HOURS = (0, 1, 2, 3, 4)          # server hours sampled by the F1_SpreadSample task, at hh:00:20 (logging only, dry run only)
 SPREAD_DELAY_S = 20
 SPREAD_WAIT_MAX_S = 600                  # a trigger may wait at most 10 minutes for its target time
@@ -322,6 +356,7 @@ def entry(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
     day = str(today.date())
     if not orders:                                 # LOGGING ONLY (dry run): spreads of all pairs at 01:00:20, even if no entry is due
         spread_sample(mt5, priv, now, "ENTRY_01_00")
+    swap_sample(mt5, priv, now, day)               # LOGGING ONLY (dry run and live): the broker's actual swap long / short of all pairs at every S1 entry check
     close_due(mt5, sig, priv, eng, res, now, s3_late=late)           # S3 exits at 01:00:20 (Amendment 2) and any S1 exit still due (never skipped)
     for pair in R.S1_PAIRS:
         done, _ = SG.split_forming(load_d1(mt5, pair), now)
@@ -337,6 +372,9 @@ def entry(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
             continue
         base = {"key": key, "strategy": "S1", "pair": pair, "direction": s["direction"], "signal_bar": s["bar"], "entry_bar": str(today), "atr": s["atr"], "sd": s["sd"],
                 "ret12w": s["ret"], "block": day[:7], "entry_target_server": str(t_entry)}
+        shadow = shadow_s1c(mt5, sig, pair, s, base, key)      # report-only shadow variant S1C, independent of what S1 does below (late, open slot, cost, stop)
+        if shadow == "SHADOW_S1C":
+            res["phase_b"].append((pair, "S1C", "SHADOW_S1C"))
         if late:
             sig.append("MISSED", {**base, "late_min": (now - t_entry).total_seconds() / 60.0})
             res["phase_b"].append((pair, "S1", "MISSED"))

@@ -261,6 +261,27 @@ def render_spread_table(res: dict, medians13a: dict, pairs=("EURUSD", "GBPUSD", 
     return "\n".join(lines)
 
 
+def s1c_section(priv_records: list, sig_records: list, month: str) -> list:
+    """REPORT-ONLY shadow variant S1C = the S1 signals whose direction has a POSITIVE broker swap at the entry check (SHADOW_SIGNAL, strategy S1C, tag SHADOW_S1C).  Never traded, not gated, no outcome scoring.
+    It came from a post-hoc look at the backtest trades, so the backtest cannot judge it; only these forward records can, and only descriptively."""
+    s1 = {r["payload"]["key"] for r in sig_records if r["payload"].get("strategy") == "S1" and r["kind"] in ("SIGNAL", "SHADOW_SIGNAL", "MISSED", "IGNORED_OPEN", "REJECTED_COST", "REJECTED_NO_TICK")
+          and str(r["payload"].get("block", "")) == month}
+    c = [r["payload"] for r in sig_records if r["kind"] == "SHADOW_SIGNAL" and r["payload"].get("tag") == "SHADOW_S1C" and str(r["payload"].get("block", "")) == month]
+    lines = ["## S1C shadow variant (REPORT-ONLY: S1 signals with a positive broker swap in their direction; never traded)", "",
+             f"- S1 signals this month: {len(s1)}; of them S1C (direction swap > 0 at the entry check): {len(c)}",
+             "- it came from a post-hoc analysis of the backtest trades and cannot be judged on that data; no outcome scoring is implemented, so this is a count and a list, not a result"]
+    lines += [f"- {p['pair']} {'long' if p['direction'] > 0 else 'short'} (signal bar {str(p['signal_bar'])[:10]}): swap long {p.get('swap_long')}, swap short {p.get('swap_short')}, mode {p.get('swap_mode')}" for p in c]
+    sw = {}
+    for r in priv_records:
+        if r["kind"] == "SWAP_SAMPLE" and r["payload"]["server_time"].startswith(month):
+            sw.setdefault(r["payload"]["symbol"], []).append(r["payload"])
+    lines += ["", f"Broker swap at the S1 entry checks this month (median over {max((len(v) for v in sw.values()), default=0)} checks; units of the broker's swap mode):"] if sw else ["", "Broker swap at the S1 entry checks: no samples this month."]
+    for sym, v in sorted(sw.items()):
+        lo, sh = [x["swap_long"] for x in v if x.get("swap_long") is not None], [x["swap_short"] for x in v if x.get("swap_short") is not None]
+        lines.append(f"- {sym}: swap long {np.median(lo):+.2f}, swap short {np.median(sh):+.2f}" if lo and sh else f"- {sym}: no swap fields reported")
+    return lines + [""]
+
+
 def monthly_report(priv_records: list, sig_records: list, month: str, now=None, faults=None) -> str:
     trades = closed_trades(priv_records, sig_records)
     bt = backtest_expectations()
@@ -295,4 +316,5 @@ def monthly_report(priv_records: list, sig_records: list, month: str, now=None, 
                   f"- exit-rule status: {'ACTIVE' if status['active'] and not e['stopped'] else 'STOPPED: ' + (e['stopped'] or status['reason'])}",
                   f"- bootstrap p {e['p']:.4f}, Holm p {e['holm_p']:.4f}, MDE {e['mde']:.3f}, label {e['label']}" if e["p"] is not None else "- bootstrap: no trades",
                   f"- backtest expectation: {bt[st]}", ""]
+    lines += s1c_section(priv_records, sig_records, month)
     return "\n".join(lines)

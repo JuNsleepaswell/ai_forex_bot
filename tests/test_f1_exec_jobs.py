@@ -1106,3 +1106,70 @@ class TestWeeklyCommit:
         sig.append("RUN", {"key": "k2", "job": "entry"})
         res = W.weekly(r, push=True, refresh=False, today="2027-01-04")        # no remote 'origin'
         assert res["state"] == "PUSH_FAILED" and "push failed" in open(os.path.join(r, "forward_f1", "faults.jsonl")).read()
+
+
+class TestShadowS1C:
+    """2026-12-31 logging only: S1C = S1 signals whose direction has a POSITIVE broker swap at the entry check; SHADOW_SIGNAL with tag SHADOW_S1C; never traded; the swaps of all pairs are logged at every entry check."""
+    SW = {"EURUSD": (2.0, -5.0, 1), "GBPUSD": (-1.0, 1.5, 1), "USDJPY": (4.0, -9.0, 1), "AUDUSD": (0.0, 0.0, 1), "USDCAD": (3.0, -6.0, 1)}
+
+    def _run(self, tmp_path, swaps, orders=False, start=False, clock="2027-01-04 00:55:00"):
+        sig, priv = logs(tmp_path, start)
+        m = FakeMT5(all_bars(MON))
+        m.swaps = swaps
+        c = Clock(clock)
+        res = J.entry(m, sig, priv, orders=orders, now_fn=c.now, wait_fn=c.wait, out=lambda *_: None)
+        return m, sig, priv, res
+
+    def _dirs(self, sig):
+        return {r["payload"]["pair"]: r["payload"]["direction"] for r in sig.records() if r["kind"] == "SIGNAL" or (r["kind"] == "SHADOW_SIGNAL" and r["payload"]["strategy"] == "S1")}
+
+    def test_only_signals_with_a_positive_direction_swap_become_s1c(self, tmp_path):
+        m, sig, priv, res = self._run(tmp_path, self.SW)
+        d = self._dirs(sig)
+        s1c = {r["payload"]["pair"]: r["payload"] for r in sig.records() if r["kind"] == "SHADOW_SIGNAL" and r["payload"].get("tag") == "SHADOW_S1C"}
+        want = {p for p, (lg, sh, _) in self.SW.items() if (lg if d[p] > 0 else sh) > 0}
+        assert set(s1c) == want and want and len(want) < 5
+        for p, rec in s1c.items():
+            assert rec["strategy"] == "S1C" and rec["key"].startswith("S1C-" + p) and rec["s1_key"].startswith("S1-" + p) and rec["direction"] == d[p]
+            assert rec["swap_long"] == self.SW[p][0] and rec["swap_short"] == self.SW[p][1] and rec["swap_direction"] > 0
+
+    def test_s1c_never_trades_and_leaves_s1_unchanged(self, tmp_path):
+        m, sig, priv, res = self._run(tmp_path, self.SW, orders=True, start=True)
+        assert all(q["magic"] == R.MAGIC["S1"] for q in m.sent) and len(m.sent) == 5
+        assert [r["kind"] for r in sig.records()].count("SIGNAL") == 5                 # the five S1 signals, none for S1C
+        m2, sig2, priv2, res2 = self._run(tmp_path / "plain", {}, orders=True, start=True)
+        assert [q["symbol"] for q in m.sent] == [q["symbol"] for q in m2.sent] and not [r for r in sig2.records() if r["payload"].get("tag") == "SHADOW_S1C"]
+
+    def test_no_swap_fields_or_zero_swap_gives_no_s1c(self, tmp_path):
+        m, sig, priv, res = self._run(tmp_path, {})
+        assert not [r for r in sig.records() if r["payload"].get("tag") == "SHADOW_S1C"]
+        sw = [r["payload"] for r in priv.records() if r["kind"] == "SWAP_SAMPLE"]
+        assert len(sw) == 5 and all(x["swap_long"] is None for x in sw)
+
+    def test_swap_of_all_pairs_is_logged_at_every_entry_check_once_per_day(self, tmp_path):
+        m, sig, priv, res = self._run(tmp_path, self.SW, clock="2027-01-05 00:55:00")      # a Tuesday: no S1 signal due, the swaps are still recorded
+        sw = [r["payload"] for r in priv.records() if r["kind"] == "SWAP_SAMPLE"]
+        assert {x["symbol"] for x in sw} == set(R.S1_PAIRS) and {x["server_time"][:10] for x in sw} == {"2027-01-05"}
+        assert all(x["swap_long"] == self.SW[x["symbol"]][0] and x["swap_short"] == self.SW[x["symbol"]][1] and x["swap_mode"] == 1 for x in sw)
+        assert not [r for r in sig.records() if r["payload"].get("tag") == "SHADOW_S1C"]
+        c = Clock("2027-01-05 00:55:00")
+        J.entry(m, sig, priv, orders=False, now_fn=c.now, wait_fn=c.wait, out=lambda *_: None)
+        assert len([r for r in priv.records() if r["kind"] == "SWAP_SAMPLE"]) == 5          # idempotent
+
+    def test_second_run_writes_no_second_s1c(self, tmp_path):
+        m, sig, priv, res = self._run(tmp_path, self.SW)
+        n = len([r for r in sig.records() if r["payload"].get("tag") == "SHADOW_S1C"])
+        c = Clock("2027-01-04 00:55:00")
+        J.entry(m, sig, priv, orders=False, now_fn=c.now, wait_fn=c.wait, out=lambda *_: None)
+        assert n > 0 and len([r for r in sig.records() if r["payload"].get("tag") == "SHADOW_S1C"]) == n
+
+    def test_s1c_is_written_even_if_s1_is_missed(self, tmp_path):
+        m, sig, priv, res = self._run(tmp_path, self.SW, clock="2027-01-04 02:30:00")        # far too late: S1 is MISSED, the shadow is still recorded
+        assert [r for r in sig.records() if r["kind"] == "MISSED"] and [r for r in sig.records() if r["payload"].get("tag") == "SHADOW_S1C"]
+
+    def test_monthly_report_lists_s1c_as_report_only(self, tmp_path):
+        m, sig, priv, res = self._run(tmp_path, self.SW)
+        txt = RP.monthly_report(priv.records(), sig.records(), "2027-01")
+        assert "S1C shadow variant (REPORT-ONLY" in txt and "cannot be judged on that data" in txt and "swap long +2.00, swap short -5.00" in txt
+        assert "S1 signals this month: 5; of them S1C" in txt
+        assert "S1C" not in txt.split("## S1 (")[1].split("## S2")[0]                       # the S1 section itself is unchanged

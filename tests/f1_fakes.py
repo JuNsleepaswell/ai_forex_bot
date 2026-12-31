@@ -40,6 +40,7 @@ class FakeMT5:
         self.ticks = None              # None: three ordinary ticks; a callable (symbol, from, to) -> structured array / None; the string 'absent' removes copy_ticks_range
         self.tick_calls = []
         self.symbol_spread = 6         # the broker-reported symbol spread
+        self.swaps = {}                # pair -> (swap_long, swap_short, swap_mode); a pair without an entry reports no swap fields
 
     # account / symbols
     def account_info(self):
@@ -52,7 +53,9 @@ class FakeMT5:
         pass
 
     def symbol_info(self, symbol):
-        return NS(filling_mode=1, point=1e-5, digits=5, volume_min=0.01, trade_contract_size=100000.0, spread=self.symbol_spread)
+        sw = self.swaps.get(symbol)
+        extra = dict(swap_long=sw[0], swap_short=sw[1], swap_mode=sw[2], swap_rollover3days=3) if sw else {}
+        return NS(filling_mode=1, point=1e-5, digits=5, volume_min=0.01, trade_contract_size=100000.0, spread=self.symbol_spread, **extra)
 
     def symbol_info_tick(self, symbol):
         px = self.quote.get(symbol) or float(self.bars[symbol]["close"].iloc[-1])
