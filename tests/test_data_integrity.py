@@ -309,7 +309,7 @@ class TestGapMasking:
 # ---------------------------------------------------------------------------
 
 def _load_h1(pair: str) -> pd.DataFrame:
-    path = os.path.join(REPO, "data", f"{pair}_H1.csv")
+    path = os.path.join(os.environ.get("AI_FOREX_RAW_DIR", os.path.join(REPO, "data")), f"{pair}_H1.csv")
     assert os.path.exists(path), f"H1 file missing: {path}"
     df = pd.read_csv(path, parse_dates=["time"])
     df = df.sort_values("time").reset_index(drop=True)

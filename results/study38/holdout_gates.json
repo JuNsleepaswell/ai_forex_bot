@@ -1,0 +1,56 @@
+{
+ "gates": {
+  "B_short": {
+   "hyp": "B_short",
+   "n": 169,
+   "mean_net": -0.31183431952656365,
+   "mean_gross": 0.18816568047343635,
+   "mean_cost": 0.5,
+   "p": 0.5693,
+   "mde": 4.320565792308753,
+   "mean_net_2x": -0.8118343195265637,
+   "half1": -1.1729411764705036,
+   "half2": 0.5595238095238516,
+   "stops": 4,
+   "win": 0.514792899408284,
+   "weeks": 36,
+   "p_holm": 1.0,
+   "G1": false,
+   "G4": false,
+   "verdict": "KILLED"
+  },
+  "B_long": {
+   "hyp": "B_long",
+   "n": 166,
+   "mean_net": -0.7042168674698128,
+   "mean_gross": -0.20421686746981285,
+   "mean_cost": 0.5,
+   "p": 0.6365,
+   "mde": 4.966187687159108,
+   "mean_net_2x": -1.2042168674698128,
+   "half1": 0.35542168674700064,
+   "half2": -1.7638554216866265,
+   "stops": 11,
+   "win": 0.45180722891566266,
+   "weeks": 36,
+   "p_holm": 1.0,
+   "G1": false,
+   "G4": false,
+   "verdict": "KILLED"
+  }
+ },
+ "overlap": {
+  "bars": 50064,
+  "mismatches": 0,
+  "same_labels": true,
+  "pass": true
+ },
+ "clock": {
+  "n": 171,
+  "hit": 1.0,
+  "hit_m1h": 0.7660818713450293,
+  "hit_p1h": 0.5614035087719298,
+  "pass": true
+ },
+ "window_pin_ok": true
+}
