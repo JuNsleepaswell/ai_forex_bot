@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.join(REPO, "src"))
 import study38_flow as F  # noqa: E402
 import study38_holdout as H  # noqa: E402
 
-GATES_COMMIT = "PENDING"
+GATES_COMMIT = "7719c1a"
 KEY = "# PRE-COMMITTED CONSTANTS AND GATES"
 IMPL_MARK = "# IMPLEMENTATION (added after"
 
