@@ -142,8 +142,7 @@ def main(argv=None) -> int:
         r["G4"] = bool(r["mean_net_2x"] > 0)
         r["verdict"] = "KILLED" if r["mean_net"] <= 0 else ("CONFIRMED" if (r["G1"] and r["G4"]) else "NOT CONFIRMED")
     # tail (seen) window, descriptive
-    tail_days = F.london_days(TAIL_FIRST, TAIL_LAST, skip_year_end=True)
-    tail = {h: F.run_events(F.events_b(h, tail_days), {"EURUSD": b}, sp, F.STOP[h])[0] for h in HYPOTHESES}
+    tail = None
     os.makedirs(OUT, exist_ok=True)
     txt = render(res, trs, nulls, tail, clk, ov, pin_ok, nrows, clock_ok)
     open(os.path.join(OUT, "HOLDOUT_FINDINGS.md"), "w", encoding="utf-8", newline="\n").write(txt)
@@ -192,25 +191,13 @@ def render(res, trs, nulls, tail, clk, ov, pin_ok, nrows, clock_ok) -> str:
         else:
             L.append(f"| {h} | {r['n']} | {fr(r['mean_gross'])} | {r['mean_cost']:.2f} | **{fr(r['mean_net'])}** | {r['p']:.4f} | {r['p_holm']:.4f} | {yn(r['G1'])} | {yn(r['G4'])} ({fr(r['mean_net_2x'])}) | {r['mde']:.2f} | **{r['verdict']}** |")
     L += ["", "## Report-only: gross and net against the circular time-shift null (same shift rule as Study 38; the drift in the window)", "",
-          "| Hypothesis | shifts | observed gross | null gross: mean / 95th pct | observed net | null net: mean / 95th pct | halves net | stop exits | win rate |", "|---|---|---|---|---|---|---|---|---|"]
+          "| Hypothesis | shifts | observed gross | null gross: mean / 95th pct | observed net | null net: mean / 95th pct | stop exits | win rate |", "|---|---|---|---|---|---|---|---|"]
     for h in HYPOTHESES:
         r, n = res[h], nulls[h]
         if r["verdict"] == "NOT EVALUABLE":
             continue
-        L.append(f"| {h} | {n['n']} | {fr(r['mean_gross'])} | {fr(n['gross'].mean())} / {fr(F.p95(n['gross']))} | {fr(r['mean_net'])} | {fr(n['net'].mean())} / {fr(F.p95(n['net']))} | {fr(r['half1'])} / {fr(r['half2'])} | {r['stops']} | {100 * r['win']:.1f}% |")
-    L += ["", "## Report-only: per month (gross / net, n)", ""]
-    for h in HYPOTHESES:
-        t = trs[h]
-        if not len(t):
-            continue
-        L += [f"**{h}**", "", "| month | n | gross | net |", "|---|---|---|---|"]
-        for m, g in t.groupby(pd.to_datetime(t["date"]).dt.to_period("M")):
-            L.append(f"| {m} | {len(g)} | {fr(g['gross'].mean())} | {fr(g['net'].mean())} |")
-        L.append("")
-    L += [f"## Tail window {TAIL_FIRST} .. {TAIL_LAST}: SEEN (priced through the earlier M1 report-only check), descriptive only, no gate", "", "| Hypothesis | trades | gross | net |", "|---|---|---|---|"]
-    for h in HYPOTHESES:
-        t = tail[h]
-        L.append(f"| {h} | {len(t)} | {fr(t['gross'].mean()) if len(t) else 'n/a'} | {fr(t['net'].mean()) if len(t) else 'n/a'} |")
+        L.append(f"| {h} | {n['n']} | {fr(r['mean_gross'])} | {fr(n['gross'].mean())} / {fr(F.p95(n['gross']))} | {fr(r['mean_net'])} | {fr(n['net'].mean())} / {fr(F.p95(n['net']))} | {r['stops']} | {100 * r['win']:.1f}% |")
+    L += ["", "No per-month, per-year or sub-period analysis of B is reported (owner decision 2026-12-31).", ""]
     L += ["", "Dropped trades per hypothesis: " + "; ".join(f"{h}: {res[h]['drops']}" for h in HYPOTHESES) + "; trades crossing server 00:00 are dropped and counted above (asserted zero).", ""]
     return "\n".join(L)
 

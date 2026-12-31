@@ -128,6 +128,7 @@ AMENDMENTS = [   # dated, POST-RESULT; the frozen verdicts stay the official one
 ]   # dated post-result decisions go here, outside the constants block
 NOTES = [   # dated implementation notes (nothing in the frozen rules changed)
     ("2026-12-31", "The frozen block's parenthetical shift counts (B_short 18, B_long 15, C 86) are one too high for B_short and C: its own rule (the window must stay inside [00:00, 24:00) with the last exit label <= 24:00 minus one grid step) gives B_short 17, B_long 15, C 85; the rule is what is implemented, the counts are what the run reports."),
+    ("2026-12-31", "STUDY CLOSED (owner decision): the frozen verdicts are official; Amendment 1's B-short CONFIRMED is post-result and superseded by the pre-registered holdout (src/study38_holdout.py: B-short and B-long both KILLED).  No per-year or sub-period analysis of B is reported; the B per-year tables were removed from FINDINGS."),
     ("2026-12-31", "A calendar year with fewer than 20 ECB reference-rate days on the data (the 2026 stub) is pooled with the previous year for the per-year clock check."),
 ]
 
