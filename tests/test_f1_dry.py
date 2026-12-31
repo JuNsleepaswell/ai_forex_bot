@@ -403,3 +403,58 @@ class TestReport:
         assert J.main(["shadowx", "--i-understand-this-trades", "--orders"]) == 0
         runs = [r["payload"] for r in L.ChainLog(str(tmp_path / "dsig.jsonl")).records() if r["kind"] == "RUN"]
         assert len(runs) == 1 and runs[0]["job"] == "shadowx" and runs[0]["result"] == "NOT_YET" and not (tmp_path / "sig.jsonl").exists() and m.sent == []
+
+
+class TestQuoteSides:
+    """With a NON-zero spread (the fake quotes bid = px - 5e-5, ask = px + 5e-5): longs enter at the ask and leave at the bid, shorts enter at the bid and leave at the ask, so an unchanged market costs exactly the spread."""
+    SPREAD_PTS = 10.0                        # 1e-4 in the fake's 1e-5 points
+
+    @staticmethod
+    def _px(m, sym):
+        return float(m.bars[sym]["close"].iloc[-1])
+
+    def test_dry_run_entries_and_exits_s2_both_directions(self, tmp_path):
+        dates = pd.bdate_range("2026-12-01", "2027-01-28")
+
+        def tiingo(sym, start, end):
+            s = pd.Series(100.0, index=dates)
+            if sym == "SPY":
+                s[dates > pd.Timestamp("2026-12-31")] = 105.0
+            return s[(s.index >= pd.Timestamp(start)) & (s.index <= pd.Timestamp(end))]
+        sig, priv = logs(tmp_path)
+        m = FakeMT5(all_bars("2027-01-29"))
+        c = Clock("2027-01-29 16:45:00")
+        J.s2(m, sig, priv, orders=False, now_fn=c.now, wait_fn=c.wait, tiingo=tiingo, out=lambda *_: None)
+        chk = {r["payload"]["symbol"]: r["payload"] for r in priv.records() if r["kind"] == "DRYRUN_CHECK"}
+        ex = {x["symbol"]: x for x in exits(priv)}
+        assert {x["side"] for x in ex.values()} == {1, -1}                       # the run has longs and shorts
+        for sym, e in chk.items():
+            px = self._px(m, sym)
+            x = ex[sym]
+            assert e["quote"] == pytest.approx(px + 5e-5 if e["side"] > 0 else px - 5e-5)            # long: ask, short: bid
+            assert x["entry_quote"] == e["quote"] and x["exit_quote"] == pytest.approx(px - 5e-5 if x["side"] > 0 else px + 5e-5)      # exit: the reverse
+            assert x["exit_bid"] == pytest.approx(px - 5e-5) and x["exit_ask"] == pytest.approx(px + 5e-5)
+            assert x["gross_points"] == pytest.approx(-self.SPREAD_PTS)                              # unchanged market: the whole spread is lost
+
+    def test_shadow_entry_and_exit_sides_and_the_stop_is_measured_from_the_paid_quote(self, tmp_path):
+        sig, priv = logs(tmp_path)
+        m = x_mt5()
+        t0 = pd.Timestamp("2027-01-05 07:00:02")
+        for side, key in ((1, "SH-L"), (-1, "SH-S")):
+            e = DRY.shadow_entry(m, priv, t0, key=key, strategy="X3", symbol="EURUSD", side=side, exit_server=str(t0 + pd.Timedelta(hours=1)))
+            assert e["quote"] == pytest.approx(1.1000 + 5e-5 if side > 0 else 1.1000 - 5e-5)
+        out = {x["key"]: x for x in DRY.process_exits(m, sig, priv, t0 + pd.Timedelta(hours=1), {"X3"})}
+        assert out["SH-L"]["exit_quote"] == pytest.approx(1.1000 - 5e-5) and out["SH-S"]["exit_quote"] == pytest.approx(1.1000 + 5e-5)
+        assert out["SH-L"]["gross_points"] == pytest.approx(-10.0) and out["SH-S"]["gross_points"] == pytest.approx(-10.0)
+        sig2, priv2 = logs(tmp_path / "x")
+        c = Clock(SG.server_from_utc(pd.Timestamp("2027-01-04 22:58:00")))
+        X.x_job(x_mt5(), sig2, priv2, c.now, c.wait)
+        a1 = next(r["payload"] for r in priv2.records() if r["kind"] == "SHADOW_ENTRY")
+        assert a1["side"] == 1 and a1["quote"] == pytest.approx(150.00005) and a1["sl"] == pytest.approx(150.00005 - 0.25)      # X2 long: ask, stop 25 pips below it
+
+    def test_without_bars_no_stop_is_assumed(self, tmp_path):
+        """Stop and target exits are filled at the level (a bar price, exit_bid and exit_ask are None); with no bars nothing is assumed."""
+        m, sig, priv, full, tw = s1_month(tmp_path)
+        e = next(r["payload"] for r in priv.records() if r["kind"] == "DRYRUN_CHECK" and r["payload"]["symbol"] == "EURUSD")
+        hit = DRY.sltp_touch(m, e, pd.Timestamp(f"{MON} 12:00:00"))
+        assert hit is None                                                           # no bars in the fake: nothing is assumed
