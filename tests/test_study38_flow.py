@@ -10,7 +10,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "src"))
 import study38_flow as m  # noqa: E402
 
-GATES_COMMIT = "PENDING"
+GATES_COMMIT = "cce1836"
 KEY = "# PRE-COMMITTED CONSTANTS AND GATES"
 IMPL_MARK = "# IMPLEMENTATION (added after"
 
