@@ -9,6 +9,10 @@ price_trades).  Outputs go to results/inspection/ (excluded from git: the bars a
   python src/trade_inspection.py 27          # Study 27 CSV + HTML + summary
   python src/trade_inspection.py 18          # Study 18 (EURUSD, last test window, XGBoost seed 0) CSV + HTML + summary
   python src/trade_inspection.py 18 --verify # also re-derive the whole fleet for that window and compare with results/study18/daily_returns.csv
+  python src/trade_inspection.py f1-s1       # F1 S1 = Study 33 C3 weekly momentum (DEV + HOLDOUT, 5 FX pairs): CSV, MT5 CSV, HTML viewer, summary, check against the published tables
+  python src/trade_inspection.py f1-s2       # F1 S2 = Study 37 sign rule at the month-end London 4pm fix (5 pairs)
+  python src/trade_inspection.py f1-s3       # F1 S3 = Study 36 always-long-USD placebo trades (EURUSD short / USDJPY long, 5-day hold)
+  python src/trade_inspection.py f1          # all three (each in its own process: Studies 36/37 patch the cost model in-process)
 """
 import gc
 import json
@@ -45,7 +49,7 @@ def plain_stats(tr: pd.DataFrame) -> dict:
             "longest_losing_streak": int(best)}
 
 
-def plain_text(name: str, s: dict, with_fin: bool) -> str:
+def plain_text(name: str, s: dict, with_fin: bool, unit: str = "pips") -> str:
     fin = f", financing {s['avg_fin']:+.2f} pips" if with_fin else ""
     return "\n".join([
         f"### {name}", "",
@@ -55,7 +59,7 @@ def plain_text(name: str, s: dict, with_fin: bool) -> str:
         f"- Average cost per trade: {s['avg_cost']:.2f} pips{fin}",
         f"- Best trade: {s['best']:+.1f} pips ({s['best_when']}); worst trade: {s['worst']:+.1f} pips ({s['worst_when']})",
         f"- Longest losing streak: {s['longest_losing_streak']} trades in a row (chronological by open time)", "",
-        f"**On average each trade made {s['avg_gross']:+.2f} pips before cost and {s['avg_net']:+.2f} pips after cost.**", ""])
+        f"**On average each trade made {s['avg_gross']:+.2f} pips before cost and {s['avg_net']:+.2f} pips after cost.**", ""]).replace(" pips", " " + unit).replace("(pips)", "(" + unit + ")")
 
 
 # ===================================================================== HTML viewer =====================================================================
@@ -71,7 +75,7 @@ td{padding:2px 5px;border-bottom:1px solid #eceff4;white-space:nowrap}tr.row{cur
 #detail{font-size:12.5px;line-height:1.5}#detail b{display:inline-block;min-width:190px;color:#455}details{margin-top:6px}pre{white-space:pre-wrap;font-size:12px;margin:4px 0}
 .small{color:#667;font-size:11.5px}.legend span{margin-right:12px}svg text{font-family:system-ui,Arial,sans-serif}
 </style></head><body><header><h1>__TITLE__</h1><p>__SUBTITLE__</p><p>Pick a row (or use the Prev / Next buttons, or the Up/Down arrow keys) to draw that trade. Green = win after cost, red = loss after cost.
-Triangle = entry (up = long, down = short), circle = exit. Dashed red = stop-loss, dashed green = take-profit, dotted blue = the opposite edge of the range the rule used (the near edge is the take-profit line). Candles are green when close &ge; open.</p></header>
+Triangle = entry (up = long, down = short), circle = exit. Dashed red = stop-loss, dashed green = take-profit, dotted blue (Study 27 only) = the opposite edge of the range the rule used. S2 and S3 have no stop or target, so only entry and exit are drawn. Candles are green when close &ge; open.</p></header>
 <div id="wrap"><div id="left"><div class="card"><div class="filters" id="filters"></div><div class="small" id="count"></div><div id="tbl"><table><thead><tr id="thead"></tr></thead><tbody id="tbody"></tbody></table></div>
 <div class="filters" style="margin-top:6px"><button id="prevpage">&laquo; page</button><button id="nextpage">page &raquo;</button><span id="pageinfo" class="small"></span>
 &nbsp; Go to trade # <input id="goto" size="6"><button id="gobtn">go</button></div></div>
@@ -112,9 +116,9 @@ function draw(t){const W=960,H=460,ml=76,mr=24,mt=34,mb=46;const n=t.bars.length
  const cw=Math.max(2,0.62*(W-ml-mr)/n);bs.forEach((b,k)=>{const x=X(k+.5),up=b.c>=b.o,c=up?'#2f9e63':'#d9534f';s+=`<line x1="${x}" x2="${x}" y1="${Y(b.h)}" y2="${Y(b.l)}" stroke="${c}"/><rect x="${x-cw/2}" y="${Y(Math.max(b.o,b.c))}" width="${cw}" height="${Math.max(1,Math.abs(Y(b.o)-Y(b.c)))}" fill="${c}"/>`});
  const ey=Y(t.entry_i),xy=Y(t.exit_i),tri=t.dir>0?`${x0},${ey-2} ${x0-8},${ey+12} ${x0+8},${ey+12}`:`${x0},${ey+2} ${x0-8},${ey-12} ${x0+8},${ey-12}`;
  s+=`<polygon points="${tri}" fill="${col}" stroke="#fff" stroke-width="1.5"/><circle cx="${x1}" cy="${xy}" r="6.5" fill="${col}" stroke="#fff" stroke-width="1.5"/>`;
- s+=`<text x="${ml}" y="20" font-size="13" font-weight="600" fill="#1c2330">#${t.id} ${t.symbol} ${t.dir>0?'LONG':'SHORT'} &mdash; ${win?'WIN':'LOSS'} ${t.net.toFixed(2)} pips after cost (${t.reason})</text>`;
+ s+=`<text x="${ml}" y="20" font-size="13" font-weight="600" fill="#1c2330">#${t.id} ${t.symbol} ${t.dir>0?'LONG':'SHORT'} &mdash; ${win?'WIN':'LOSS'} ${t.net.toFixed(2)} ${D.unit||'pips'} after cost (${t.reason})</text>`;
  document.getElementById('chart').innerHTML=s;
- const rows=[['Symbol / test',t.symbol+' / '+t.test],['Direction',t.dir>0?'long':'short'],['Open time',t.open_disp],['Close time',t.close_disp+(t.exit_note?' ('+t.exit_note+')':'')],['Holding time',t.hold],['Entry',f(t.entry_i)],['Stop-loss',t.sl_i==null?'none (no stop in this study)':f(t.sl_i)],['Take-profit',t.tp_i==null?'none (no target in this study)':f(t.tp_i)],['Exit price',f(t.exit_i)],['Exit reason',t.reason],['Gross / cost / financing',t.gross.toFixed(2)+' / '+t.cost.toFixed(2)+' / '+t.fin.toFixed(2)+' pips'],['Net',t.net.toFixed(2)+' pips'],['Period',t.period]];
+ const rows=[['Symbol / test',t.symbol+' / '+t.test],['Direction',t.dir>0?'long':'short'],['Open time',t.open_disp],['Close time',t.close_disp+(t.exit_note?' ('+t.exit_note+')':'')],['Holding time',t.hold],['Entry',f(t.entry_i)],['Stop-loss',t.sl_i==null?'none (no stop in this study)':f(t.sl_i)],['Take-profit',t.tp_i==null?'none (no target in this study)':f(t.tp_i)],['Exit price',f(t.exit_i)],['Exit reason',t.reason],['Gross / cost / financing',t.gross.toFixed(2)+' / '+t.cost.toFixed(2)+' / '+t.fin.toFixed(2)+' '+(D.unit||'pips')],['Net',t.net.toFixed(2)+' '+(D.unit||'pips')],['Period',t.period]];
  if(t.extra)rows.push(...t.extra);document.getElementById('detail').innerHTML=rows.map(r=>`<div><b>${r[0]}</b>${r[1]}</div>`).join('')}
 document.getElementById('prev').onclick=()=>move(-1);document.getElementById('next').onclick=()=>move(1);
 document.getElementById('prevpage').onclick=()=>{page=Math.max(0,page-1);render()};document.getElementById('nextpage').onclick=()=>{page++;render()};
@@ -125,8 +129,8 @@ buildFilters();buildHead();apply();if(F.length)select(F[0]);
 </script></body></html>"""
 
 
-def write_html(path: str, title: str, subtitle: str, summary: str, trades: list, cols: list, filters: list, day_only: bool, range_label: str) -> None:
-    data = {"trades": trades, "cols": cols, "filters": filters, "dayOnly": day_only, "rangeLabel": range_label}
+def write_html(path: str, title: str, subtitle: str, summary: str, trades: list, cols: list, filters: list, day_only: bool, range_label: str, unit: str = "pips") -> None:
+    data = {"trades": trades, "cols": cols, "filters": filters, "dayOnly": day_only, "rangeLabel": range_label, "unit": unit}
     html = (HTML.replace("__TITLE__", title).replace("__SUBTITLE__", subtitle).replace("__SUMMARY__", summary.replace("&", "&amp;").replace("<", "&lt;"))
             .replace("__DATA__", json.dumps(data, separators=(",", ":"))))
     with open(path, "w", encoding="utf-8", newline="\n") as f:
@@ -385,11 +389,319 @@ def verify_fleet(s18, carry_sig, mk, k, tdir) -> None:
     assert diff.max() < 1e-9 + 1e-6 * ref.abs().max(), "regenerated trades do NOT reproduce the saved study output"
 
 
+# ===================================================================== F1 strategies: S1 (Study 33 C3), S2 (Study 37), S3 (Study 36 placebo) =====================================================================
+F1_PAIRS = ("EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD")
+MT5_COLS = ["time", "symbol", "direction", "entry", "sl", "tp", "exit", "exit_time", "strategy", "id", "net_pips", "reason"]
+
+
+def pip_of(tk: str) -> float:
+    return 0.01 if tk == "USDJPY" else 0.0001
+
+
+def digits_of(tk: str) -> int:
+    return 3 if tk == "USDJPY" else 5
+
+
+def mt5_time(ts) -> str:
+    return pd.Timestamp(ts).strftime("%Y.%m.%d %H:%M")
+
+
+def mt5_frame(rows: list) -> pd.DataFrame:
+    """rows: dicts with the keys of MT5_COLS (times are BROKER SERVER times as pandas Timestamps; sl / tp = 0 where the strategy has none).  The CSV is what mql5/F1_DrawTrades.mq5 reads."""
+    df = pd.DataFrame(rows)[MT5_COLS].copy()
+    df["time"], df["exit_time"] = df["time"].map(mt5_time), df["exit_time"].map(mt5_time)
+    return df
+
+
+def write_mt5_csv(df: pd.DataFrame, path: str) -> None:
+    out = df.copy()
+    for c in ("entry", "sl", "tp", "exit"):
+        out[c] = [("%.3f" if s == "USDJPY" else "%.5f") % v for s, v in zip(out["symbol"], out[c])]
+    out["net_pips"] = out["net_pips"].map(lambda v: "%.2f" % v)
+    out.to_csv(path, index=False, lineterminator="\n")
+
+
+class Checks:
+    """Collects 'regenerated == published' comparisons; the report is written whatever the outcome and a failed check raises at the end."""
+
+    def __init__(self, title: str):
+        self.title, self.lines, self.bad = title, [], 0
+
+    def eq(self, what: str, got, want, rtol: float = 1e-9, atol: float = 1e-12) -> bool:
+        ok = bool(np.isclose(float(got), float(want), rtol=rtol, atol=atol, equal_nan=True))
+        self.bad += not ok
+        self.lines.append(f"| {what} | {got} | {want} | {'OK' if ok else '**MISMATCH**'} |")
+        return ok
+
+    def text(self) -> str:
+        return "\n".join([f"## {self.title}", "", "| check | regenerated | published | result |", "|---|---|---|---|"] + self.lines + ["", f"**{len(self.lines) - self.bad} of {len(self.lines)} checks match**" + ("" if not self.bad else f" -- {self.bad} MISMATCH(ES)"), ""])
+
+
+def bp_frame(df: pd.DataFrame, gross: str, cost: str, fin: str, net: str) -> pd.DataFrame:
+    """plain_stats() reads the columns gross_pips / cost_pips / financing_pips / net_pips: for the basis-point summaries of S2 and S3 those columns carry basis points of notional (the unit is passed to plain_text)."""
+    out = df.copy()
+    out["gross_pips"], out["cost_pips"], out["financing_pips"], out["net_pips"] = df[gross], df[cost], df[fin], df[net]
+    return out
+
+
+def pair_table(df: pd.DataFrame, gcol: str, ccol: str, ncol: str, unit: str) -> list:
+    lines = [f"| pair | trades | win rate | avg gross {unit} | avg cost {unit} | avg net {unit} |", "|---|---|---|---|---|---|"]
+    for sym, g in df.groupby("symbol"):
+        lines.append(f"| {sym} | {len(g)} | {100 * (g[ncol] > 0).mean():.1f}% | {g[gcol].mean():+.2f} | {g[ccol].mean():.2f} | {g[ncol].mean():+.2f} |")
+    return lines + [""]
+
+
+def finish_f1(tag: str, title: str, subtitle: str, summary: str, recs: list, html_trades: list, mt5_rows: list, checks: Checks, cols: list, filters: list, range_label: str = "range") -> None:
+    os.makedirs(OUT, exist_ok=True)
+    pd.DataFrame(recs).drop(columns=["open_sort", "close_sort"]).to_csv(os.path.join(OUT, f"f1_{tag}_trades.csv"), index=False)
+    m = mt5_frame(mt5_rows)
+    write_mt5_csv(m, os.path.join(OUT, f"f1_{tag}_mt5.csv"))
+    text = summary + "\n" + checks.text()
+    open(os.path.join(OUT, f"f1_{tag}_summary.md"), "w", encoding="utf-8", newline="\n").write(text)
+    open(os.path.join(OUT, f"f1_{tag}_verification.md"), "w", encoding="utf-8", newline="\n").write(checks.text())
+    write_html(os.path.join(OUT, f"f1_{tag}_trade_viewer.html"), title, subtitle, text, html_trades, cols, filters, tag != "s2", range_label)
+    print(text)
+    print({"trades": len(recs), "html_mb": round(os.path.getsize(os.path.join(OUT, f'f1_{tag}_trade_viewer.html')) / 1e6, 1), "checks_failed": checks.bad})
+    if checks.bad:
+        raise SystemExit(f"{checks.bad} regenerated number(s) do NOT match the published FINDINGS (see results/inspection/f1_{tag}_verification.md)")
+
+
+def html_trade(tid, tk, test, d, open_d, close_d, entry, px, reason, gross, cost, fin, net, hold, period, note, sl, tp, entry_p, exit_p, df, disp_idx, a, b, extra) -> dict:
+    point = 1e-3 if tk == "USDJPY" else 1e-5
+    dg = digits_of(tk)
+    pk = pack_bars(df, disp_idx, a, b, point)
+    return {"id": tid, "test": test, "symbol": tk, "dir": int(d), "open": open_d, "close": close_d, "open_disp": open_d, "close_disp": close_d, "entry": round(entry, dg), "exit": round(px, dg),
+            "reason": reason, "gross": gross, "cost": cost, "fin": fin, "net": net, "hold": hold, "period": period, "exit_note": note, "pt": point, "dg": dg,
+            "entry_i": int(round(entry / point)), "exit_i": int(round(px / point)), "sl_i": None if sl is None else int(round(sl / point)), "tp_i": None if tp is None else int(round(tp / point)),
+            "rh_i": None, "rl_i": None, "entry_p": float(entry_p), "exit_p": float(exit_p), **pk, "extra": extra}
+
+
+def f1_s1() -> None:
+    """F1 S1 = Study 33 candidate C3 (weekly momentum), DEV 2010-2019 and HOLDOUT 2020-2026, five FX pairs: the frozen Study 33 code, called unchanged, is checked against results/study33/*_tables.csv and *_rejections.csv."""
+    import study33_data as sd
+    import study33_swing_search as s33
+    os.chdir(REPO)
+    frames, ctx = sd.load_all(), s33.load_ctx()
+    preps = {t: s33.prep(frames[t]) for t in sd.FX_PAIRS}
+    chk = Checks("S1 = Study 33 C3 weekly momentum: regenerated vs published (results/study33)")
+    recs, mt5, html, parts = [], [], [], []
+    for window, tab, rejf in (("DEV", "dev_tables.csv", "dev_rejections.csv"), ("HOLDOUT", "holdout_tables.csv", "holdout_rejections.csv")):
+        df, rej = s33.pooled_trades("C3", sd.FX_PAIRS, preps, window, ctx)
+        stats = s33.describe(df)
+        row = pd.read_csv(os.path.join(REPO, "results", "study33", tab)).query("candidate == 'C3'").iloc[0]
+        for k, v in stats.items():
+            if k in row.index:
+                chk.eq(f"{window} {k}", v, row[k], rtol=1e-8, atol=1e-10)
+        pub = pd.read_csv(os.path.join(REPO, "results", "study33", rejf)).query("candidate == 'C3'")
+        chk.eq(f"{window} rejections (all reasons, total count)", sum(rej.values()), pub["count"].sum())
+        for _, r in df.iterrows():
+            tk = r["ticker"]
+            P, bars = preps[tk], frames[tk]
+            k, xb, d = int(r["k"]), int(r["xb"]), int(r["d"])
+            entry, px, sdv, pip = float(r["entry"]), float(r["exit"]), float(r["sd"]), float(r["pip"])
+            sl, tp = entry - d * sdv, entry + d * s33.TP_R_MULT * sdv
+            gross_p, cost_p, fin_p = d * (px - entry) / pip, float(r["sc"]) / pip, float(r["fin"]) / pip
+            net_p = gross_p - cost_p + fin_p
+            assert abs(net_p - r["net"] / pip) < 1e-6
+            why = {"stop": "SL", "target": "TP", "time": "time"}[r["reason"]]
+            idx = P.idx
+            exit_srv = idx[xb] + pd.Timedelta(days=1) if r["reason"] == "time" else idx[xb]
+            note = "exact: close of the 20th daily bar" if r["reason"] == "time" else "daily bar in which it was hit; intra-day time unknown"
+            a, b = max(0, k - 8), min(len(idx) - 1, xb + 2)
+            recs.append({"window": window, "symbol": tk, "direction": "long" if d > 0 else "short", "open_time_server": idx[k], "close_time_server": exit_srv, "entry": entry, "stop_loss": sl, "take_profit": tp,
+                         "exit_price": px, "exit_reason": why, "days_held": int(r["days"]), "stop_distance_pips": sdv / pip, "gross_pips": gross_p, "cost_pips": cost_p, "financing_pips": fin_p, "net_pips": net_p,
+                         "R": float(r["R"]), "open_sort": idx[k], "close_sort": exit_srv})
+            mt5.append({"time": idx[k], "symbol": tk, "direction": "long" if d > 0 else "short", "entry": entry, "sl": sl, "tp": tp, "exit": px, "exit_time": exit_srv, "strategy": "S1", "id": 0, "net_pips": net_p, "reason": why})
+            html.append((tk, idx[k], dict(tid=0, tk=tk, test="S1 " + window, d=d, open_d=f"{idx[k]:%Y-%m-%d} (server day)", close_d=f"{exit_srv:%Y-%m-%d} (server day)", entry=entry, px=px, reason=why, gross=gross_p, cost=cost_p, fin=fin_p,
+                                          net=net_p, hold=hold_text(idx[k], exit_srv), period=window, note=note, sl=sl, tp=tp, entry_p=k - a, exit_p=(xb - a + 1.0) if r["reason"] == "time" else (xb - a + 0.5), df=bars, disp_idx=idx, a=a, b=b,
+                                          extra=[["Stop distance (1.5 x ATR14)", f"{sdv / pip:.1f} pips"], ["Result in R", f"{float(r['R']):+.3f} R"], ["Days held", str(int(r["days"]))], ["Window", window]]), window))
+    order = sorted(range(len(recs)), key=lambda i: (recs[i]["open_time_server"], recs[i]["symbol"]))
+    recs = [recs[i] for i in order]
+    mt5 = [mt5[i] for i in order]
+    html = [html[i] for i in order]
+    for n, (r, m, h) in enumerate(zip(recs, mt5, html), 1):
+        r["trade_id"], m["id"] = n, n
+    html_trades = []
+    for n, (tk, t0, kw, window) in enumerate(html, 1):
+        kw["tid"] = n
+        ht = html_trade(**kw)
+        ht["year"], ht["window"] = str(t0.year), window
+        html_trades.append(ht)
+    df = pd.DataFrame(recs)
+    parts = ["# F1 S1 = Study 33 C3 weekly momentum -- trade inspection (plain language)", "",
+             "S1 trades the sign of the 12-week return at each Friday close: long if it is positive, short if negative, entry at the next daily open, stop 1.5 x ATR14, target 2R, time exit at the close of the 20th daily bar, one position per pair. "
+             "Costs are the Study 33 costs (Study 13a spread, $4/lot commission, financing model B). Every trade below is the frozen Study 33 code's own trade, regenerated and checked against the published tables. 1 pip = 10 broker points.", ""]
+    for nm, sub in (("DEV 2010-2019 (descriptive window)", df[df.window == "DEV"]), ("HOLDOUT 2020-2026 (the opened-once window)", df[df.window == "HOLDOUT"]), ("DEV + HOLDOUT together", df)):
+        parts.append(plain_text(f"S1 {nm}, five pairs pooled", plain_stats(sub), True))
+        parts += pair_table(sub, "gross_pips", "cost_pips", "net_pips", "pips")
+        by = sub.groupby("exit_reason")["net_pips"].agg(["count", "mean"])
+        parts += ["By exit reason: " + "; ".join(f"{k}: {int(v['count'])} trades, avg net {v['mean']:+.2f} pips" for k, v in by.iterrows()), ""]
+    cols = [["id", "#"], ["window", "window"], ["symbol", "pair"], ["open", "open"], ["close", "close"], ["dir", "dir (+1 long)"], ["entry", "entry"], ["exit", "exit price"], ["reason", "exit why"], ["net", "net pips", "pips"], ["net", "result", "res"]]
+    finish_f1("s1", "F1 S1 trade viewer -- Study 33 C3 weekly momentum", "Five FX pairs, 2010-2026, MetaQuotes-Demo D1 bars (server days). Stop = 1.5 x ATR14, target = 2R, time exit after 20 bars. Local use only; not committed.",
+              "\n".join(parts), recs, html_trades, mt5, chk, cols, ["window", "symbol", "year", "reason"])
+
+
+def read_h1(pair: str, directory: str) -> pd.DataFrame:
+    h = pd.read_csv(os.path.join(directory, pair + "_H1.csv"), parse_dates=["time"]).drop_duplicates("time").sort_values("time").set_index("time").iloc[:-1]
+    return h[["Open", "High", "Low", "Close"]].astype(float)
+
+
+def f1_s2() -> None:
+    """F1 S2 = Study 37 sign rule: on the last SPY trading day of each month, at 15:00 London go long the FOREIGN currency if x < 0 (foreign minus US relative equity return) and short it if x > 0; exit at 16:00 London."""
+    import study37_month_end_fix as C37
+    import study37_run as R37
+    os.chdir(REPO)
+    eq, d1, opens, cost_fn = R37.load_inputs()                  # also applies the Bug #30 'fixed' cost model in this process, exactly as the Study 37 run did
+    ev = C37.event_days(eq[C37.US_PROXY].index)
+    obs, dropped = C37.build_observations(ev, eq, d1, opens, cost_fn, mode="local")
+    pub = pd.read_csv(os.path.join(REPO, "results", "study37", "trades.csv")).query("set == 'primary'")
+    chk = Checks("S2 = Study 37 sign rule: regenerated vs published (results/study37)")
+    chk.eq("months (events)", len(ev), 107)
+    chk.eq("pair-observations (trades)", len(obs), len(pub))
+    h1 = {p: read_h1(p, R37.FX_DIR) for p in C37.PAIRS}
+    lon = {p: C37.london_naive(h1[p].index) for p in C37.PAIRS}
+    pos = {}
+    for p in C37.PAIRS:
+        d_ = {}
+        for i, ts in enumerate(lon[p]):
+            d_.setdefault(ts, i)
+        pos[p] = d_
+    pubk = {(r.pair, r.date): r for r in pub.itertuples()}
+    bad = 0
+    recs, mt5, html = [], [], []
+    for o in obs:
+        p, day = o["pair"], pd.Timestamp(o["date"])
+        o15, o16 = opens[p][day]
+        i0, i1 = pos[p][day + pd.Timedelta(hours=15)], pos[p][day + pd.Timedelta(hours=16)]
+        pr = pubk.get((p, o["date"]))
+        if pr is None or not (np.isclose(pr.net_bp, o["net_bp"], rtol=1e-9, atol=1e-12) and np.isclose(pr.gross, o["gross"], rtol=1e-9, atol=1e-12) and np.isclose(pr.x, o["x"], rtol=1e-9, atol=1e-12)):
+            bad += 1
+        pip, d = pip_of(p), int(o["direction"])
+        gross_p, cost_p = o["gross"] / pip, (o["spread"] + o["commission"]) / pip
+        net_p = gross_p - cost_p
+        srv = h1[p].index
+        t_in, t_out = srv[i0], srv[i1]
+        recs.append({"symbol": p, "month": o["month"], "direction": "long" if d > 0 else "short", "signal_x_pp": o["x"], "open_time_server": t_in, "close_time_server": t_out, "open_time_london": lon[p][i0], "close_time_london": lon[p][i1],
+                     "entry": o15, "exit_price": o16, "gross_pips": gross_p, "cost_pips": cost_p, "financing_pips": 0.0, "net_pips": net_p, "gross_bp": 1e4 * o["gross"] / o15, "cost_bp": 1e4 * (o["spread"] + o["commission"]) / o15,
+                     "financing_bp": 0.0, "net_bp": o["net_bp"], "open_sort": t_in, "close_sort": t_out})
+        mt5.append({"time": t_in, "symbol": p, "direction": "long" if d > 0 else "short", "entry": o15, "sl": 0.0, "tp": 0.0, "exit": o16, "exit_time": t_out, "strategy": "S2", "id": 0, "net_pips": net_p, "reason": "time"})
+        html.append(dict(tid=0, tk=p, test="S2", d=d, open_d=f"{lon[p][i0]:%Y-%m-%d %H:%M} London", close_d=f"{lon[p][i1]:%Y-%m-%d %H:%M} London", entry=o15, px=o16, reason="time", gross=gross_p, cost=cost_p, fin=0.0, net=net_p,
+                         hold="1.0 h", period=o["month"][:4], note="exact: open of the 16:00 London bar", sl=None, tp=None, entry_p=i0 - max(0, i0 - 9), exit_p=i1 - max(0, i0 - 9), df=h1[p], disp_idx=lon[p], a=max(0, i0 - 9), b=min(len(srv) - 1, i1 + 3),
+                         extra=[["Signal x (foreign minus US, pp)", f"{o['x']:+.3f}"], ["Rule", "x < 0: long the foreign currency; x > 0: short it"], ["Net in basis points of notional", f"{o['net_bp']:+.2f} bp"], ["Month", o["month"]]]))
+    chk.eq("per-trade (net bp, gross, signal x) mismatches vs results/study37/trades.csv", bad, 0)
+    order = sorted(range(len(recs)), key=lambda i: (recs[i]["open_time_server"], recs[i]["symbol"]))
+    recs, mt5, html = [recs[i] for i in order], [mt5[i] for i in order], [html[i] for i in order]
+    html_trades = []
+    for n, (r, m, h) in enumerate(zip(recs, mt5, html), 1):
+        r["trade_id"], m["id"], h["tid"] = n, n, n
+        ht = html_trade(**h)
+        ht["year"], ht["window"] = str(r["open_time_server"].year), "screen"
+        html_trades.append(ht)
+    df = pd.DataFrame(recs)
+    chk.eq("mean net bp (published FINDINGS: -0.21)", round(df["net_bp"].mean(), 2), -0.21)
+    parts = ["# F1 S2 = Study 37 sign rule at the month-end London 4pm fix -- trade inspection (plain language)", "",
+             "S2 trades the last SPY trading day of each month, 2018-01 to 2026-11 (107 months x 5 pairs). The signal x is the foreign minus US month-to-date equity return in percentage points; x < 0 means US equities outperformed, so the rule goes LONG the foreign currency "
+             "against the USD at 15:00 London and exits at 16:00 London (one hour; no stop, no target, no financing). Costs are the Study 13a spread + $4/lot commission (Bug #30 corrected). "
+             "Each trade is the frozen Study 37 code's own trade, regenerated and checked against the published trades. The primary unit of the study is basis points of notional; pips are shown per pair.", ""]
+    b = bp_frame(df, "gross_bp", "cost_bp", "financing_bp", "net_bp")
+    parts.append(plain_text("S2 -- five pairs pooled, basis points of notional", plain_stats(b), False, unit="bp"))
+    parts += pair_table(df, "gross_pips", "cost_pips", "net_pips", "pips")
+    cols = [["id", "#"], ["symbol", "pair"], ["open", "open (London)"], ["close", "close (London)"], ["dir", "dir (+1 long)"], ["entry", "entry"], ["exit", "exit price"], ["net", "net pips", "pips"], ["net", "result", "res"]]
+    finish_f1("s2", "F1 S2 trade viewer -- Study 37 month-end London 4pm fix", "107 month-ends x 5 pairs, MetaQuotes-Demo H1 bars shown in London time (server minus 2 h, the frozen clock rule). Entry = open of the 15:00 bar, exit = open of the 16:00 bar. Local use only; not committed.",
+              "\n".join(parts), recs, html_trades, mt5, chk, cols, ["symbol", "year"])
+
+
+def f1_s3() -> None:
+    """F1 S3 = Study 36 always-long-USD placebo trades (short EURUSD / long USDJPY, entry at the first D1 open after each FOMC decision, exit at the open of the 5th bar after entry), every scored event."""
+    import study33_data as sd
+    import study36_fomc_drift as C36
+    import study36_run as R36
+    os.chdir(REPO)
+    ev, frames, carry_fn, cost_fn = R36.load_inputs()           # also applies the Bug #30 'fixed' cost model in this process, as the Study 36 run did
+    trades, used, excl = R36.build_trades(ev, frames, carry_fn, cost_fn, "ME")
+    h = 5
+    frozen = {(t["event"], t["pair"]): t for t in trades[h]}
+    pub = pd.read_csv(os.path.join(REPO, "results", "study36", "trades.csv")).query("`set` == 'primary_ME' and horizon == 5")
+    chk = Checks("S3 = Study 36 always-long-USD placebo trades, 5-day hold: regenerated vs published (results/study36)")
+    chk.eq("events used", used, 142)
+    chk.eq("trades (5-day horizon, 2 pairs per event)", len(frozen), len(pub))
+    bars = {p: sd.load_d1(p) for p in R36.PAIRS}
+    recs, mt5, html, bad = [], [], [], 0
+    pubk = {(r.event, r.pair): r for r in pub.itertuples()}
+    for ci, e in enumerate(ev):
+        if float(e["ME"]) == 0 or any(C36.locate(frames[p][0], e["date"], 5) is None for p in R36.PAIRS):
+            continue
+        sign = 1 if float(e["ME"]) > 0 else -1
+        for p in R36.PAIRS:
+            dates, opens_ = frames[p]
+            ie, ix = C36.locate(dates, e["date"], h)
+            _, spread, comm = cost_fn(p, float(opens_[ie]))
+            cy, missing = carry_fn(p, dates[ie])
+            pl = C36.trade(p, 1, e["date"], h, dates, opens_, spread=spread, commission=comm, carry_pa=cy, markup_pa=carry_fn.markup)       # the always-long-USD placebo = the hawkish trade
+            fr, pr = frozen[(ci, p)], pubk[(ci, p)]
+            if not (np.isclose(pl["net_bp"], fr["placebo_bp"], rtol=1e-9, atol=1e-12) and np.isclose(pl["gross"], fr["placebo_gross"], rtol=1e-9, atol=1e-12) and np.isclose(pl["net_bp"], pr.placebo_bp, rtol=1e-9, atol=1e-12)):
+                bad += 1
+            pip, d = pip_of(p), int(pl["direction"])
+            idx = bars[p].index
+            assert idx[ie].date().isoformat() == pl["entry_date"] and idx[ix].date().isoformat() == pl["exit_date"]
+            gross_p, cost_p, fin_p = pl["gross"] / pip, (pl["spread"] + pl["commission"]) / pip, pl["fin"] / pip
+            net_p = pl["net"] / pip
+            a, b = max(0, ie - 8), min(len(idx) - 1, ix + 3)
+            recs.append({"symbol": p, "event": ci, "decision_date": e["date"], "surprise_sign": sign, "direction": "long" if d > 0 else "short", "open_time_server": idx[ie], "close_time_server": idx[ix], "entry": pl["entry"], "exit_price": pl["exit"],
+                         "days_held": pl["days_held"], "gross_pips": gross_p, "cost_pips": cost_p, "financing_pips": fin_p, "net_pips": net_p, "gross_bp": 1e4 * pl["gross"] / pl["entry"], "cost_bp": 1e4 * (pl["spread"] + pl["commission"]) / pl["entry"],
+                         "financing_bp": 1e4 * pl["fin"] / pl["entry"], "net_bp": pl["net_bp"], "open_sort": idx[ie], "close_sort": idx[ix]})
+            mt5.append({"time": idx[ie], "symbol": p, "direction": "long" if d > 0 else "short", "entry": pl["entry"], "sl": 0.0, "tp": 0.0, "exit": pl["exit"], "exit_time": idx[ix], "strategy": "S3", "id": 0, "net_pips": net_p, "reason": "time"})
+            html.append(dict(tid=0, tk=p, test="S3", d=d, open_d=f"{idx[ie]:%Y-%m-%d} (server day, open)", close_d=f"{idx[ix]:%Y-%m-%d} (server day, open)", entry=pl["entry"], px=pl["exit"], reason="time", gross=gross_p, cost=cost_p, fin=fin_p, net=net_p,
+                             hold=hold_text(idx[ie], idx[ix]), period=e["date"][:4], note="exact: open of the 5th daily bar after entry", sl=None, tp=None, entry_p=ie - a, exit_p=ix - a, df=bars[p], disp_idx=idx, a=a, b=b,
+                             extra=[["FOMC decision date", e["date"]], ["Surprise sign (ME)", "hawkish (+)" if sign > 0 else "dovish (-)"], ["Rule", "always long USD, whatever the surprise (the placebo)"], ["Net in basis points of notional", f"{pl['net_bp']:+.2f} bp"]]))
+    chk.eq("per-trade placebo (net bp, gross) mismatches vs build_trades and results/study36/trades.csv", bad, 0)
+    order = sorted(range(len(recs)), key=lambda i: (recs[i]["open_time_server"], recs[i]["symbol"]))
+    recs, mt5, html = [recs[i] for i in order], [mt5[i] for i in order], [html[i] for i in order]
+    html_trades = []
+    for n, (r, m, hh) in enumerate(zip(recs, mt5, html), 1):
+        r["trade_id"], m["id"], hh["tid"] = n, n, n
+        ht = html_trade(**hh)
+        ht["year"], ht["window"] = str(r["open_time_server"].year), "screen"
+        html_trades.append(ht)
+    df = pd.DataFrame(recs)
+    chk.eq("mean placebo net bp (published FINDINGS 5d G2: +17.41)", round(df["net_bp"].mean(), 2), 17.41)
+    parts = ["# F1 S3 = Study 36 always-long-USD placebo trades -- trade inspection (plain language)", "",
+             "S3 goes long the USD after every FOMC decision from 2010 to 2026-11 (142 events), whatever the surprise: SHORT EURUSD and LONG USDJPY at the first daily open after the decision, exit at the open of the 5th daily bar after entry (no stop, no target). "
+             "These are the 'placebo' trades of Study 36, so each trade is the frozen Study 36 code's own trade, regenerated and checked against the published trades. Costs: Study 13a spread, $4/lot commission, financing model B (Bug #30 corrected). "
+             "The primary unit is basis points of notional; pips are shown per pair.", ""]
+    b = bp_frame(df, "gross_bp", "cost_bp", "financing_bp", "net_bp")
+    parts.append(plain_text("S3 -- both pairs pooled, basis points of notional", plain_stats(b), True, unit="bp"))
+    parts += pair_table(df, "gross_pips", "cost_pips", "net_pips", "pips")
+    cols = [["id", "#"], ["symbol", "pair"], ["open", "entry day"], ["close", "exit day"], ["dir", "dir (+1 long)"], ["entry", "entry"], ["exit", "exit price"], ["net", "net pips", "pips"], ["net", "result", "res"]]
+    finish_f1("s3", "F1 S3 trade viewer -- Study 36 always-long-USD placebo, 5-day hold", "142 FOMC decisions x EURUSD short / USDJPY long, MetaQuotes-Demo D1 bars (server days). Entry and exit at the daily open. Local use only; not committed.",
+              "\n".join(parts), recs, html_trades, mt5, chk, cols, ["symbol", "year"])
+
+
+def f1_all() -> None:
+    import subprocess
+    for w in ("f1-s1", "f1-s2", "f1-s3"):
+        r = subprocess.run([sys.executable, "-u", os.path.abspath(__file__), w])
+        if r.returncode:
+            raise SystemExit(f"{w} failed with exit code {r.returncode}")
+    frames = [pd.read_csv(os.path.join(OUT, f"f1_{t}_mt5.csv")) for t in ("s1", "s2", "s3")]
+    allm = pd.concat(frames).sort_values(["time", "symbol"], kind="stable")
+    allm.to_csv(os.path.join(OUT, "f1_all_mt5.csv"), index=False, lineterminator="\n")
+    print("combined MT5 CSV:", len(allm), "rows ->", os.path.join(OUT, "f1_all_mt5.csv"))
+
+
 if __name__ == "__main__":
     which = sys.argv[1] if len(sys.argv) > 1 else ""
     if which == "27":
         study27()
     elif which == "18":
         study18("--verify" in sys.argv)
+    elif which == "f1-s1":
+        f1_s1()
+    elif which == "f1-s2":
+        f1_s2()
+    elif which == "f1-s3":
+        f1_s3()
+    elif which == "f1":
+        f1_all()
     else:
         raise SystemExit(__doc__)
