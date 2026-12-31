@@ -23,6 +23,7 @@ class FakeMT5:
     ORDER_TIME_GTC = 0
     ORDER_FILLING_FOK, ORDER_FILLING_IOC, ORDER_FILLING_RETURN = 0, 1, 2
     TIMEFRAME_D1 = 16408
+    TIMEFRAME_H1, TIMEFRAME_M1 = 16385, 1
     COPY_TICKS_ALL = -1
     POSITION_TYPE_BUY, POSITION_TYPE_SELL = 0, 1
     DEAL_ENTRY_IN, DEAL_ENTRY_OUT = 0, 1
@@ -40,6 +41,7 @@ class FakeMT5:
         self.ticks = None              # None: three ordinary ticks; a callable (symbol, from, to) -> structured array / None; the string 'absent' removes copy_ticks_range
         self.tick_calls = []
         self.symbol_spread = 6         # the broker-reported symbol spread
+        self.intraday = {}             # (symbol, "H1"/"M1") -> DataFrame (open, high, low, close) indexed by the bar open (server naive); absent = no bars
         self.swaps = {}                # pair -> (swap_long, swap_short, swap_mode); a pair without an entry reports no swap fields
 
     # account / symbols
@@ -71,6 +73,18 @@ class FakeMT5:
         px = self.quote.get(symbol) or float(self.bars[symbol]["close"].iloc[-1])
         rec = np.zeros(3, dtype=[("time", "i8"), ("bid", "f8"), ("ask", "f8"), ("flags", "u4")])
         rec["bid"], rec["ask"] = px - 0.00005, px + 0.00005
+        return rec
+
+    def copy_rates_range(self, symbol, tf, a, b):
+        df = self.intraday.get((symbol, "H1" if tf == self.TIMEFRAME_H1 else "M1"))
+        if df is None:
+            return None
+        a, b = pd.Timestamp(a).tz_localize(None), pd.Timestamp(b).tz_localize(None)
+        df = df[(df.index >= a) & (df.index <= b)]
+        rec = np.zeros(len(df), dtype=[("time", "i8"), ("open", "f8"), ("high", "f8"), ("low", "f8"), ("close", "f8")])
+        rec["time"] = (df.index.astype("int64") // 10**9).to_numpy()
+        for c in ("open", "high", "low", "close"):
+            rec[c] = df[c].to_numpy()
         return rec
 
     def copy_rates_from_pos(self, symbol, tf, pos, n):

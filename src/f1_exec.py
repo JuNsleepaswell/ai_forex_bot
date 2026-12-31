@@ -1,6 +1,9 @@
 """Order path for forward test F1: demo-only guard, signal-before-order check, single-shot orders, reconciliation, broker-cost capture.  The MetaTrader5 module is passed in (tests pass a fake).
 
 Nothing here reads or prints the login number.  There is no bypass flag and no environment override."""
+import datetime as dt
+
+import numpy as np
 import pandas as pd
 
 import live_guard as LG
@@ -49,6 +52,65 @@ def tick_age_s(tick, now):
     if not t:
         return float("inf")
     return (pd.Timestamp(now) - pd.Timestamp(int(t), unit="s")).total_seconds()
+
+
+SPREAD_WINDOW_S = 60                    # the spread measure of a sample: the ticks of the 60 seconds ending at the sample time
+
+
+def tick_window_stats(mt5, pair: str, now, pt) -> dict:
+    """LOGGING ONLY.  The ticks of the SPREAD_WINDOW_S seconds ending at `now` (server clock; copy_ticks_range reads a datetime as server time, which is how MT5 stamps ticks).
+    CORRECTION 2026-12-31: on a raw-spread account ask == bid (spread 0) is a REAL zero spread (the cost is the commission), so it is VALID.  Only ask < bid (or bid <= 0) ticks are bad and are left out (win_n_bad).
+    Over the good ticks: win_n (count), win_mean_all (the expected cost of a market order), win_median_all, win_p90_all, win_share_pos (share of ticks with spread > 0) and, REPORT-ONLY for comparison,
+    win_median_pos (median over the ticks with spread > 0).  No ticks (or no data) leaves the fields None: the sample has no window measure."""
+    out = {"win_s": SPREAD_WINDOW_S, "win_n": None, "win_n_bad": None, "win_n_pos": None, "win_mean_all": None, "win_median_all": None, "win_p90_all": None, "win_share_pos": None, "win_median_pos": None}
+    try:
+        end = pd.Timestamp(now).to_pydatetime().replace(tzinfo=dt.timezone.utc)
+        ticks = mt5.copy_ticks_range(pair, end - dt.timedelta(seconds=SPREAD_WINDOW_S), end, mt5.COPY_TICKS_ALL)
+    except Exception:
+        return out
+    if ticks is None or not pt:
+        return out
+    bid, ask = np.asarray(ticks["bid"], dtype=float), np.asarray(ticks["ask"], dtype=float)
+    good = (ask >= bid) & (bid > 0)
+    sp = ((ask - bid) / pt)[good]
+    out["win_n"], out["win_n_bad"], out["win_n_pos"] = int(len(sp)), int((~good).sum()), int((sp > 0).sum())
+    if len(sp):
+        out["win_mean_all"], out["win_median_all"] = round(float(np.mean(sp)), 3), round(float(np.median(sp)), 3)
+        out["win_p90_all"], out["win_share_pos"] = round(float(np.percentile(sp, 90)), 3), round(float((sp > 0).mean()), 4)
+    if (sp > 0).any():
+        out["win_median_pos"] = round(float(np.median(sp[sp > 0])), 3)
+    return out
+
+
+def swap_info(mt5, pair: str) -> dict:
+    """The broker's swap settings of a pair as the terminal reports them (symbol_info): swap_long, swap_short (in the units of swap_mode; mode 1 = points) and the triple-swap day.  Market data, no account data."""
+    info = mt5.symbol_info(pair)
+    return {"swap_long": getattr(info, "swap_long", None), "swap_short": getattr(info, "swap_short", None), "swap_mode": getattr(info, "swap_mode", None),
+            "swap_rollover3days": getattr(info, "swap_rollover3days", None)}
+
+
+def entry_snapshot(mt5, symbol: str, now) -> dict:
+    """What a dry-run or shadow entry stores about the moment it is taken (market data only): the server time, the symbol's point, the 60 s window of ticks ending now and the broker swaps."""
+    pt = getattr(mt5.symbol_info(symbol), "point", None)
+    return {"entry_server": str(pd.Timestamp(now)), "point": pt, **tick_window_stats(mt5, symbol, now, pt), **swap_info(mt5, symbol)}
+
+
+def spread_sample_pair(mt5, priv, now, label: str, pair: str) -> dict:
+    """LOGGING ONLY: one SPREAD_SAMPLE (private log) of one pair at this moment: bid, ask, tick age and market_closed (the last tick older than TICK_FRESH_S), the broker symbol spread and the 60 s window of ticks."""
+    tick, info = mt5.symbol_info_tick(pair), mt5.symbol_info(pair)
+    pt = getattr(info, "point", None)
+    ok = tick is not None and pt
+    age = tick_age_s(tick, now)
+    closed = age is not None and age > TICK_FRESH_S
+    bid, ask = (float(tick.bid), float(tick.ask)) if tick is not None else (None, None)
+    pl = {"key": f"SPREAD-{label}-{pair}-{pd.Timestamp(now).strftime('%Y%m%dT%H%M')}", "label": label, "symbol": pair, "server_time": str(now),
+          "spread_points": round(float(tick.ask - tick.bid) / pt, 1) if ok else None, "tick_time": getattr(tick, "time", None) if tick is not None else None,
+          "tick_age_s": (None if age is None or age == float("inf") else round(age, 1)), "market_closed": bool(closed),
+          "bid": bid, "ask": ask, "tick_flags": getattr(tick, "flags", None) if tick is not None else None, "tick_time_msc": getattr(tick, "time_msc", None) if tick is not None else None,
+          "symbol_spread_points": getattr(info, "spread", None), "tick_valid": (ask >= bid and bid > 0) if ok else None}
+    pl.update(tick_window_stats(mt5, pair, now, pt))
+    priv.append("SPREAD_SAMPLE", pl)
+    return pl
 
 
 class Engine:
@@ -101,7 +163,8 @@ class Engine:
         base = {"key": key, "symbol": symbol, "side": side, "volume": volume, "quote": float(price), "spread": spread, "spread_points": (round(spread / pt, 1) if pt else None),
                 "tick_time": getattr(tick, "time", None), "sl": sl, "tp": tp, "check_retcode": getattr(chk, "retcode", None)}
         if not self.orders:
-            self.priv.append("DRYRUN_CHECK", {**base, "check_comment": getattr(chk, "comment", None), **(extra or {})})
+            snap = entry_snapshot(m, symbol, self.now_fn()) if self.now_fn else {}          # the 60 s window of ticks at the check, logged directly (2026-12-31)
+            self.priv.append("DRYRUN_CHECK", {**base, "check_comment": getattr(chk, "comment", None), **snap, **(extra or {})})
             return {"state": "dryrun", "check_retcode": base["check_retcode"]}
         known = self._known(symbol, magic)
         res = m.order_send(req)                                   # sent ONCE, never resent

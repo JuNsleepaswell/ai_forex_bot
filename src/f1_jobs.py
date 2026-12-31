@@ -12,12 +12,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+import f1_dry as DRY  # noqa: E402
 import f1_exec as EX  # noqa: E402
 import f1_log as LOG  # noqa: E402
 import f1_pin  # noqa: E402
 import f1_report as RP  # noqa: E402
 import f1_rules as R  # noqa: E402
 import f1_signals as SG  # noqa: E402
+import f1_x as X  # noqa: E402
 import live_guard as LG  # noqa: E402
 
 DIR = os.path.join(R.REPO, "forward_f1")
@@ -52,23 +54,7 @@ def load_d1(mt5, symbol: str, n: int = D1_BARS) -> pd.DataFrame:
     return df[["open", "high", "low", "close"]].astype(float)
 
 
-def _last_sunday(year: int, month: int):
-    d = pd.Timestamp(year=year, month=month, day=1) + pd.offsets.MonthEnd(0)
-    return d - pd.Timedelta(days=(d.weekday() + 1) % 7)
-
-
-def uk_bst(utc) -> bool:
-    """UK summer time: from the last Sunday of March 01:00 UTC to the last Sunday of October 01:00 UTC."""
-    u = pd.Timestamp(utc)
-    a = _last_sunday(u.year, 3) + pd.Timedelta(hours=1)
-    b = _last_sunday(u.year, 10) + pd.Timedelta(hours=1)
-    return a <= u < b
-
-
-def server_from_utc(utc) -> pd.Timestamp:
-    """Server wall clock = London + 2 hours, always (Study 27 'always_eu') = UTC + 2 (winter) / + 3 (BST)."""
-    u = pd.Timestamp(utc)
-    return u + pd.Timedelta(hours=2 + (1 if uk_bst(u) else 0))
+uk_bst, server_from_utc = SG.uk_bst, SG.server_from_utc          # the clock helpers live in f1_signals (f1_dry and f1_x use them too)
 
 
 def server_now(mt5=None, symbol: str = "EURUSD", utc_fn=None) -> pd.Timestamp:
@@ -173,32 +159,7 @@ def close_due(mt5, sig, priv, eng, res, now, in_a: bool = False, s3_late: bool =
             res["phase_b"].append((p.symbol, "s3_exit", r["state"]))
 
 
-SPREAD_WINDOW_S = 60                    # the spread measure of a sample: the median over the ticks of the 60 seconds ending at the sample time
-
-
-def tick_window_stats(mt5, pair: str, now, pt) -> dict:
-    """LOGGING ONLY.  The ticks of the SPREAD_WINDOW_S seconds ending at `now` (server clock; copy_ticks_range reads a datetime as server time, which is how MT5 stamps ticks).
-    CORRECTION 2026-12-31: on a raw-spread account ask == bid (spread 0) is a REAL zero spread (the cost is the commission), so it is VALID.  Only ask < bid (or bid <= 0) ticks are bad and are left out (win_n_bad).
-    Over the good ticks: win_n (count), win_mean_all (the expected cost of a market order), win_median_all, win_p90_all, win_share_pos (share of ticks with spread > 0) and, REPORT-ONLY for comparison,
-    win_median_pos (median over the ticks with spread > 0).  No ticks (or no data) leaves the fields None: the sample has no window measure."""
-    out = {"win_s": SPREAD_WINDOW_S, "win_n": None, "win_n_bad": None, "win_n_pos": None, "win_mean_all": None, "win_median_all": None, "win_p90_all": None, "win_share_pos": None, "win_median_pos": None}
-    try:
-        end = pd.Timestamp(now).to_pydatetime().replace(tzinfo=dt.timezone.utc)
-        ticks = mt5.copy_ticks_range(pair, end - dt.timedelta(seconds=SPREAD_WINDOW_S), end, mt5.COPY_TICKS_ALL)
-    except Exception:
-        return out
-    if ticks is None or not pt:
-        return out
-    bid, ask = np.asarray(ticks["bid"], dtype=float), np.asarray(ticks["ask"], dtype=float)
-    good = (ask >= bid) & (bid > 0)
-    sp = ((ask - bid) / pt)[good]
-    out["win_n"], out["win_n_bad"], out["win_n_pos"] = int(len(sp)), int((~good).sum()), int((sp > 0).sum())
-    if len(sp):
-        out["win_mean_all"], out["win_median_all"] = round(float(np.mean(sp)), 3), round(float(np.median(sp)), 3)
-        out["win_p90_all"], out["win_share_pos"] = round(float(np.percentile(sp, 90)), 3), round(float((sp > 0).mean()), 4)
-    if (sp > 0).any():
-        out["win_median_pos"] = round(float(np.median(sp[sp > 0])), 3)
-    return out
+SPREAD_WINDOW_S, tick_window_stats, swap_info, spread_sample_pair = EX.SPREAD_WINDOW_S, EX.tick_window_stats, EX.swap_info, EX.spread_sample_pair          # moved to f1_exec (the order path logs the window at every dry-run check)
 
 
 def spread_sample(mt5, priv, now, label: str) -> list:
@@ -206,30 +167,7 @@ def spread_sample(mt5, priv, now, label: str) -> list:
     Each sample carries tick_age_s (server clock minus the last tick's time) and market_closed (no tick, or the last tick is older than EX.TICK_FRESH_S = 10 minutes): such samples are EXCLUDED from the medians.
     Spread sources recorded side by side (2026-12-31): spread_points (last tick, as before), bid, ask, tick_flags, tick_time_msc, symbol_spread_points (the broker-reported symbol spread), tick_valid (ask >= bid: a zero spread is VALID),
     and the 60-second window of ticks (tick_window_stats).  Returns the payloads."""
-    out = []
-    for pair in R.S1_PAIRS:
-        tick, info = mt5.symbol_info_tick(pair), mt5.symbol_info(pair)
-        pt = getattr(info, "point", None)
-        ok = tick is not None and pt
-        age = EX.tick_age_s(tick, now)
-        closed = age is not None and age > EX.TICK_FRESH_S
-        bid, ask = (float(tick.bid), float(tick.ask)) if tick is not None else (None, None)
-        pl = {"key": f"SPREAD-{label}-{pair}-{pd.Timestamp(now).strftime('%Y%m%dT%H%M')}", "label": label, "symbol": pair, "server_time": str(now),
-              "spread_points": round(float(tick.ask - tick.bid) / pt, 1) if ok else None, "tick_time": getattr(tick, "time", None) if tick is not None else None,
-              "tick_age_s": (None if age is None or age == float("inf") else round(age, 1)), "market_closed": bool(closed),
-              "bid": bid, "ask": ask, "tick_flags": getattr(tick, "flags", None) if tick is not None else None, "tick_time_msc": getattr(tick, "time_msc", None) if tick is not None else None,
-              "symbol_spread_points": getattr(info, "spread", None), "tick_valid": (ask >= bid and bid > 0) if ok else None}
-        pl.update(tick_window_stats(mt5, pair, now, pt))
-        priv.append("SPREAD_SAMPLE", pl)
-        out.append(pl)
-    return out
-
-
-def swap_info(mt5, pair: str) -> dict:
-    """The broker's swap settings of a pair as the terminal reports them (symbol_info): swap_long, swap_short (in the units of swap_mode), swap_mode and the triple-swap day.  Market data, no account data."""
-    info = mt5.symbol_info(pair)
-    return {"swap_long": getattr(info, "swap_long", None), "swap_short": getattr(info, "swap_short", None), "swap_mode": getattr(info, "swap_mode", None),
-            "swap_rollover3days": getattr(info, "swap_rollover3days", None)}
+    return [spread_sample_pair(mt5, priv, now, label, pair) for pair in R.S1_PAIRS]
 
 
 def swap_sample(mt5, priv, now, day: str) -> list:
@@ -245,7 +183,7 @@ def swap_sample(mt5, priv, now, day: str) -> list:
     return out
 
 
-def shadow_s1c(mt5, sig, pair: str, s: dict, base: dict, key: str) -> str | None:
+def shadow_s1c(mt5, sig, pair: str, s: dict, base: dict, key: str, priv=None, now=None) -> str | None:
     """SHADOW VARIANT S1C (report-only, never traded, not a gated strategy): every S1 signal whose direction has a POSITIVE swap at the entry check (swap_long for a long, swap_short for a short, the broker's own value).
     Written as a SHADOW_SIGNAL with strategy S1C and tag SHADOW_S1C (the kind that is never traded); idempotent by its own key.  Returns the state, or None if the direction's swap is not positive / unknown."""
     sw = swap_info(mt5, pair)
@@ -256,6 +194,11 @@ def shadow_s1c(mt5, sig, pair: str, s: dict, base: dict, key: str) -> str | None
     if sig.has_key(k):
         return "ALREADY_DONE"
     sig.append("SHADOW_SIGNAL", {**base, "key": k, "strategy": "S1C", "tag": "SHADOW_S1C", "s1_key": key, **sw, "swap_direction": float(v)})
+    if priv is not None and now is not None:                 # the shadow position is entered at the same moment and under the same rule as S1 (quote, SL 1 sd, TP 2 sd, 20th bar), and scored when it exits
+        tick = mt5.symbol_info_tick(pair)
+        if tick is not None:
+            sl, tp = SG.sl_tp(s["direction"], float(tick.ask if s["direction"] > 0 else tick.bid), s["sd"])
+            DRY.shadow_entry(mt5, priv, now, key=k, strategy="S1C", symbol=pair, side=s["direction"], sl=sl, tp=tp, r_price=s["sd"], entry_bar=base["entry_bar"], s1_key=key)
     return "SHADOW_S1C"
 
 
@@ -307,6 +250,7 @@ def daily(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
     if in_a and not eng.orders:
         spread_sample(mt5, priv, now, "S1_EXIT_CHECK")
     close_due(mt5, sig, priv, eng, res, now, in_a=in_a, s3=False)
+    DRY.process_exits(mt5, sig, priv, now, {"S1", "S1C", "S2"}, d1_fn=load_d1, in_a=in_a, include_traded=not eng.orders)       # modelled exits of the dry-run / shadow positions
     for p in open_positions(mt5, "S2"):
         if SG.server_to_london(now) >= SG.server_to_london(now).normalize() + pd.Timedelta(hours=16, minutes=R.MISSED_MIN_S2):
             key = fill_for(priv, p.ticket).get("key", "")
@@ -327,6 +271,7 @@ def daily(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
         return res
     late = minutes_late(now, now.normalize()) > R.MISSED_MIN_DAILY
     close_due(mt5, sig, priv, eng, res, now, s3_late=late, s3=False)
+    DRY.process_exits(mt5, sig, priv, now, {"S1", "S1C", "S2"}, d1_fn=load_d1, in_a=False, include_traded=not eng.orders)
     return res
 
 
@@ -358,6 +303,7 @@ def entry(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
         spread_sample(mt5, priv, now, "ENTRY_01_00")
     swap_sample(mt5, priv, now, day)               # LOGGING ONLY (dry run and live): the broker's actual swap long / short of all pairs at every S1 entry check
     close_due(mt5, sig, priv, eng, res, now, s3_late=late)           # S3 exits at 01:00:20 (Amendment 2) and any S1 exit still due (never skipped)
+    DRY.process_exits(mt5, sig, priv, now, {"S1", "S1C", "S3"}, d1_fn=load_d1, in_a=False, include_traded=not eng.orders)       # modelled exits of the dry-run / shadow positions (S3 at 01:00:20, overdue S1)
     for pair in R.S1_PAIRS:
         done, _ = SG.split_forming(load_d1(mt5, pair), now)
         s, why = SG.s1_signal(done, today)
@@ -372,7 +318,7 @@ def entry(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
             continue
         base = {"key": key, "strategy": "S1", "pair": pair, "direction": s["direction"], "signal_bar": s["bar"], "entry_bar": str(today), "atr": s["atr"], "sd": s["sd"],
                 "ret12w": s["ret"], "block": day[:7], "entry_target_server": str(t_entry)}
-        shadow = shadow_s1c(mt5, sig, pair, s, base, key)      # report-only shadow variant S1C, independent of what S1 does below (late, open slot, cost, stop)
+        shadow = shadow_s1c(mt5, sig, pair, s, base, key, priv, now)      # report-only shadow variant S1C, independent of what S1 does below (late, open slot, cost, stop)
         if shadow == "SHADOW_S1C":
             res["phase_b"].append((pair, "S1C", "SHADOW_S1C"))
         if late:
@@ -394,11 +340,13 @@ def entry(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
             continue
         if not active("S1", sig, priv, now):
             sig.append("SHADOW_SIGNAL", base)
+            sl, tp = SG.sl_tp(s["direction"], float(tick.ask if s["direction"] > 0 else tick.bid), s["sd"])
+            DRY.shadow_entry(mt5, priv, now, key=key, strategy="S1", symbol=pair, side=s["direction"], sl=sl, tp=tp, r_price=s["sd"], entry_bar=str(today))
             res["phase_b"].append((pair, "S1", "SHADOW"))
             continue
         sig.append("SIGNAL", base)
         r = eng.open_position("S1", pair, s["direction"], key, sl_fn=lambda q, dr=s["direction"], sd=s["sd"]: SG.sl_tp(dr, q, sd),
-                              extra={"sd": s["sd"], "strategy": "S1", "block": base["block"]})
+                              extra={"sd": s["sd"], "strategy": "S1", "block": base["block"], "entry_bar": str(today), "r_price": s["sd"]})
         res["phase_b"].append((pair, "S1", r["state"]))
     # S3 entries (first D1 bar strictly after an FOMC decision date; the order is placed at the entry time of that bar)
     d1 = load_d1(mt5, "EURUSD")
@@ -416,11 +364,15 @@ def entry(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, out=p
                 if not LG.position_slot_free(mt5, pair, R.MAGIC["S3"]):
                     sig.append("IGNORED_OPEN", base)
                     continue
+                d1p = SG.split_forming(load_d1(mt5, pair), now)[0]
+                a14 = SG.atr(d1p)
+                r_price = R.SL_ATR_MULT * a14 if a14 else None        # hypothetical 1R of S3 (report-only): 1.5 x ATR14 of the last completed bar
                 if not active("S3", sig, priv, now):
                     sig.append("SHADOW_SIGNAL", base)
+                    DRY.shadow_entry(mt5, priv, now, key=key, strategy="S3", symbol=pair, side=dr, r_price=r_price, entry_bar=str(today))
                     continue
                 sig.append("SIGNAL", base)
-                r = eng.open_position("S3", pair, dr, key, extra={"strategy": "S3", "block": D})
+                r = eng.open_position("S3", pair, dr, key, extra={"strategy": "S3", "block": D, "entry_bar": str(today), "r_price": r_price})
                 res["phase_b"].append((pair, "S3", r["state"]))
     return res
 
@@ -473,12 +425,14 @@ def s2(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, tiingo=N
     for pair, (key, base, s) in plan.items():
         if not any(r["kind"] == "SIGNAL" for r in sig.find(key)):
             res["pairs"][pair] = "SHADOW"
+            if late_min <= R.MISSED_MIN_S2:
+                DRY.shadow_entry(mt5, priv, now, key=key, strategy="S2", symbol=pair, side=s["direction"], exit_server=str(SG.london_to_server(t_exit)))
             continue
         if late_min > R.MISSED_MIN_S2:
             sig.append("MISSED", {**base, "late_min": late_min})
             res["pairs"][pair] = "MISSED"
             continue
-        r = eng.open_position("S2", pair, s["direction"], key, extra={"strategy": "S2", "block": base["block"]})
+        r = eng.open_position("S2", pair, s["direction"], key, extra={"strategy": "S2", "block": base["block"], "exit_server": str(SG.london_to_server(t_exit))})
         res["pairs"][pair] = r["state"]
         if r["state"] == "filled":
             opened.append((pair, r["ticket"], key))
@@ -487,6 +441,8 @@ def s2(mt5, sig, priv, orders: bool = False, now_fn=None, wait_fn=None, tiingo=N
         late = (SG.server_to_london(now_fn()) - t_exit).total_seconds() / 60.0 > R.MISSED_MIN_S2
         r = eng.close_position("S2", pair, ticket, key, "time_exit", late=late)
         res["pairs"][pair] += ">" + r["state"]
+    for x in DRY.process_exits(mt5, sig, priv, now_fn(), {"S2"}, include_traded=not eng.orders):          # the dry-run / shadow S2 positions leave at 16:00 London
+        res["pairs"][x["symbol"]] = res["pairs"].get(x["symbol"], "") + ">" + ("dry_exit" if not x.get("void") else "void")
     return res
 
 
@@ -511,7 +467,7 @@ def diag(mt5, out=print) -> dict:
     return res
 
 # ------------------------------------------------------------------------------------------------------------------------------ CLI
-ACT_KINDS = {"CLOSE_DEFERRED", "SIGNAL", "SHADOW_SIGNAL", "NO_SIGNAL", "IGNORED_OPEN", "REJECTED_COST", "REJECTED_NO_TICK", "DRYRUN_CHECK", "FILL", "CLOSED", "REJECTED", "CLOSE_REJECTED", "AMBIGUOUS", "STOP"}
+ACT_KINDS = {"CLOSE_DEFERRED", "SIGNAL", "SHADOW_SIGNAL", "NO_SIGNAL", "IGNORED_OPEN", "REJECTED_COST", "REJECTED_NO_TICK", "DRYRUN_CHECK", "FILL", "CLOSED", "REJECTED", "CLOSE_REJECTED", "AMBIGUOUS", "STOP", "SHADOW_ENTRY", "DRYRUN_EXIT"}
 
 
 def run_result(new_kinds) -> str:
@@ -602,15 +558,15 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
         for f in check_logs(cmd, [sig, priv]):
             print("LOG_FAULT:", f, file=sys.stderr)
         return 0
-    if cmd in ("spreads", "spreadtable") or (cmd in ("daily", "entry", "s2") and not (orders and any(r["kind"] == "START" for r in sig.records()))):
+    if cmd in ("spreads", "spreadtable", "shadowx") or (cmd in ("daily", "entry", "s2") and not (orders and any(r["kind"] == "START" for r in sig.records()))):
         sig, priv = LOG.ChainLog(DRY_SIG_PATH), LOG.ChainLog(DRY_PRIV_PATH)       # dry run: separate logs, order_check only
-        orders = False                                # spreads is ALWAYS dry-run: it never trades, whatever flags are given
+        orders = False                                # spreads and shadowx are ALWAYS dry-run: they never trade, whatever flags are given
     if cmd == "report" and "--dry" in argv:
         sig, priv = LOG.ChainLog(DRY_SIG_PATH), LOG.ChainLog(DRY_PRIV_PATH)
     if cmd == "verify":
         print(sig.verify(), priv.verify())
         return 0
-    if cmd in ("daily", "entry", "s2", "spreads", "spreadtable", "start", "report"):       # EVERY job verifies the chain of each log it uses BEFORE connecting to MT5; a bad log means no orders and a clean exit
+    if cmd in ("daily", "entry", "s2", "spreads", "shadowx", "spreadtable", "start", "report"):       # EVERY job verifies the chain of each log it uses BEFORE connecting to MT5; a bad log means no orders and a clean exit
         faults = check_logs(cmd, [sig, priv])
         if faults:
             for f in faults:
@@ -626,7 +582,7 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
         return 0
     trig_utc = pd.Timestamp.now(tz="UTC").tz_localize(None)
     trig_server = server_from_utc(trig_utc)
-    scheduled = cmd in ("daily", "entry", "s2", "spreads")
+    scheduled = cmd in ("daily", "entry", "s2", "spreads", "shadowx")
     try:
         mt5 = connect(mt5_mod, CONNECT_TIMEOUT_S if timeout_s is None else timeout_s)
     except ConnectStalled as e:                   # logged in the log this job would have used (diag uses the dry-run log), then a CLEAN exit; the report counts it as a missed run
@@ -645,7 +601,9 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
             sig.append("START", {"key": "START", "start_utc": pd.Timestamp.utcnow().tz_localize(None).isoformat(), "rules_sha": R.rules_sha()})
             return 0
         if cmd == "spreadtable":                     # read-only: median spread per hour and pair (holidays and market-closed samples excluded) vs Study 13a and as % of 1R
-            txt = RP.render_spread_table(RP.spread_medians(priv.records(), one_r_points(mt5)), MEDIANS_13A, sources=RP.spread_sources(priv.records()))
+            recs, one_r = priv.records(), one_r_points(mt5)
+            txt = RP.render_spread_table(RP.spread_medians(recs, one_r), MEDIANS_13A, sources=RP.spread_sources(recs))
+            txt += "\n" + RP.render_decision(RP.decide_entry_time(recs, MEDIANS_13A, one_r), MEDIANS_13A) + "\n" + RP.render_x_spreads(recs, MEDIANS_13A)
             os.makedirs(os.path.join(DIR, "reports"), exist_ok=True)
             open(os.path.join(DIR, "reports", "spread_table.md"), "w", encoding="utf-8").write(txt + "\n")
             print(txt)
@@ -653,7 +611,8 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
             diag(mt5)
         elif scheduled:
             n_sig, n_priv = len(sig.records()), len(priv.records())
-            fn = {"daily": daily, "entry": entry, "s2": s2, "spreads": spreads}[cmd]
+            fn = {"daily": daily, "entry": entry, "s2": s2, "spreads": spreads,
+                  "shadowx": lambda m, sg, pv, od: X.x_job(m, sg, pv, lambda: server_now(m), time.sleep)}[cmd]
             try:
                 res = fn(mt5, sig, priv, orders)
             except EX.StopAndReport as e:
@@ -663,18 +622,18 @@ def main(argv=None, mt5_mod=None, timeout_s=None):
             new = [r["kind"] for r in sig.records()[n_sig:]] + [r["kind"] for r in new_priv]
             smp = [r["payload"] for r in new_priv if r["kind"] == "SPREAD_SAMPLE"]
             n_closed = sum(1 for x in smp if x.get("market_closed"))
-            result = ("ACTED" if res.get("sampled") else "NOT_YET") if cmd == "spreads" else run_result(new)
+            result = ("ACTED" if res.get("sampled") else "NOT_YET") if cmd == "spreads" else (("ACTED" if res.get("state") == "ok" else "NOT_YET") if cmd == "shadowx" else run_result(new))
             detail = res.get("state") if isinstance(res, dict) else None
             if smp and n_closed == len(smp):                                  # every pair's last tick is stale: the market is closed
                 detail = "MARKET_CLOSED"
-                if cmd == "spreads":
+                if cmd in ("spreads", "shadowx"):
                     result = "NOT_YET"
             elif n_closed:
                 detail = f"{detail}; MARKET_CLOSED {n_closed}/{len(smp)} pairs"
             write_run(sig, cmd, trig_utc, trig_server, result, detail)
             print(res)
         else:
-            print("usage: f1_jobs.py daily|entry|s2|spreads|spreadtable|diag|start|verify|report [--orders] --i-understand-this-trades")
+            print("usage: f1_jobs.py daily|entry|s2|spreads|shadowx|spreadtable|diag|start|verify|report [--orders] --i-understand-this-trades")
             return 2
     except EX.StopAndReport as e:
         print("STOP AND REPORT:", e, file=sys.stderr)

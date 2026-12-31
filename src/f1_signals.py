@@ -18,6 +18,36 @@ def london_to_server(t):
     return pd.Timestamp(t) - pd.Timedelta(hours=R.LONDON_MINUS_SERVER_H)
 
 
+def _last_sunday(year: int, month: int):
+    d = pd.Timestamp(year=year, month=month, day=1) + pd.offsets.MonthEnd(0)
+    return d - pd.Timedelta(days=(d.weekday() + 1) % 7)
+
+
+def uk_bst(utc) -> bool:
+    """UK summer time: from the last Sunday of March 01:00 UTC to the last Sunday of October 01:00 UTC."""
+    u = pd.Timestamp(utc)
+    a = _last_sunday(u.year, 3) + pd.Timedelta(hours=1)
+    b = _last_sunday(u.year, 10) + pd.Timedelta(hours=1)
+    return a <= u < b
+
+
+def server_from_utc(utc) -> pd.Timestamp:
+    """Server wall clock = London + 2 hours, always (Study 27 'always_eu') = UTC + 2 (winter) / + 3 (BST)."""
+    u = pd.Timestamp(utc)
+    return u + pd.Timedelta(hours=2 + (1 if uk_bst(u) else 0))
+
+
+def utc_from_server(server) -> pd.Timestamp:
+    """Inverse of server_from_utc (the two hours around the clock changes are never traded)."""
+    s = pd.Timestamp(server)
+    u3 = s - pd.Timedelta(hours=3)
+    return u3 if uk_bst(u3) else s - pd.Timedelta(hours=2)
+
+
+def london_to_utc(london) -> pd.Timestamp:
+    return utc_from_server(london_to_server(london))
+
+
 def split_forming(bars: pd.DataFrame, server_now) -> tuple:
     """(completed, forming): the bar dated the server's current date is still forming (or absent)."""
     today = pd.Timestamp(server_now).normalize()

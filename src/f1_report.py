@@ -127,7 +127,7 @@ SPREAD_HOURS = ("S1_EXIT_CHECK", "SPREAD_H00", "SPREAD_H01", "SPREAD_H02", "SPRE
 CANDIDATE_HOURS = ("SPREAD_H00M10", "SPREAD_H00M30")           # candidate entry times 00:10:20 and 00:30:20 (logging only, from 2026-12-31): tabled, but not part of the clean-weekday definition
 TABLE_ROWS = ("S1_EXIT_CHECK", "SPREAD_H00", "SPREAD_H00M10", "SPREAD_H00M30", "SPREAD_H01", "SPREAD_H02", "SPREAD_H03", "SPREAD_H04")
 SPREAD_LABEL_ALIAS = {"ENTRY_01_00": "SPREAD_H01"}          # the entry job's 01:00:20 sample is the same instant as SPREAD_H01
-HOUR_LABEL = {"S1_EXIT_CHECK": "23:55", "SPREAD_H00": "00:00:20", "SPREAD_H00M10": "00:10:20 (candidate)", "SPREAD_H00M30": "00:30:20 (candidate)", "SPREAD_H01": "01:00:20", "SPREAD_H02": "02:00:20", "SPREAD_H03": "03:00:20", "SPREAD_H04": "04:00:20"}
+HOUR_LABEL = {"S1_EXIT_CHECK": "23:55", "SPREAD_H00": "00:00:20", "SPREAD_H00M10": "00:10:20 (candidate)", "SPREAD_H00M30": "00:30:20 (candidate)", "SPREAD_H01": "01:00:20 (current)", "SPREAD_H02": "02:00:20 (candidate)", "SPREAD_H03": "03:00:20", "SPREAD_H04": "04:00:20"}
 DISAGREE_TOL = 0.5                                             # points: two spread sources disagree if both are present and differ by more than this
 
 
@@ -261,6 +261,119 @@ def render_spread_table(res: dict, medians13a: dict, pairs=("EURUSD", "GBPUSD", 
     return "\n".join(lines)
 
 
+# ---------------------------------------------------------------------------------------------------------------------------- the frozen entry-time decision (NOTES, 2026-12-31)
+DECISION_CANDIDATES = (("SPREAD_H00M10", "00:10:20"), ("SPREAD_H00M30", "00:30:20"), ("SPREAD_H01", "01:00:20"), ("SPREAD_H02", "02:00:20"))
+DECISION_WINDOW = ("2027-01-04", "2027-01-08")
+DECISION_MEDIAN_MULT, DECISION_P90_MULT, DECISION_MIN_CLEAN_DAYS, DECISION_TARGET_CLEAN_DAYS = 2.0, 4.0, 3, 5
+DECISION_EPS = 1e-9                  # float tolerance only: "<= 2 x" and "<= 4 x" are inclusive
+
+
+def decide_entry_time(priv_records: list, medians13a: dict, one_r_points: dict, window=DECISION_WINDOW, holidays=HOLIDAY_DATES, pairs=R.S1_PAIRS) -> dict:
+    """The decision rule frozen in the NOTES of 2026-12-31 (report-only; it never edits a rule).  Data: 60 s window samples (win_n present) of the four candidates on the weekdays window[0]..window[1]; a clean day has all
+    4 candidates x 5 pairs valid (not holiday, not market closed, win_n > 0).  Cell = the mean over the clean days of the daily window mean / median / p90 (points).  A candidate qualifies iff for every pair cell median <=
+    2 x and cell p90 <= 4 x the pair's 13a median.  Decision = the earliest qualifying candidate; if none qualifies, the lowest sum over the pairs of cell mean / 1R (1R in points); ties go to the earlier candidate.
+    Fewer than 3 clean days = NO_DECISION."""
+    labels = [lab for lab, _ in DECISION_CANDIDATES]
+    seen = {}
+    for r in priv_records:
+        if r["kind"] != "SPREAD_SAMPLE":
+            continue
+        p = r["payload"]
+        lab = SPREAD_LABEL_ALIAS.get(p["label"], p["label"])
+        d = p["server_time"][:10]
+        if lab not in labels or not (window[0] <= d <= window[1]) or "win_n" not in p:
+            continue
+        st = None if (d in holidays or p.get("market_closed")) else sample_stats(p)[0]
+        cur = seen.get((d, lab, p["symbol"]), "absent")
+        if cur == "absent" or (cur is None and st is not None):
+            seen[(d, lab, p["symbol"])] = st
+    days = sorted({d for (d, _, _) in seen})
+    clean = [d for d in days if pd.Timestamp(d).weekday() < 5 and all(seen.get((d, lab, s)) is not None for lab in labels for s in pairs)]
+    out = {"window": window, "clean_days": clean, "n_clean": len(clean), "cells": {}, "qualifies": {}, "cost_r": {}, "decision": None, "status": "NO_DECISION", "reason": ""}
+    if len(clean) < DECISION_MIN_CLEAN_DAYS:
+        out["reason"] = f"{len(clean)} clean day(s) of the {DECISION_MIN_CLEAN_DAYS} needed (target {DECISION_TARGET_CLEAN_DAYS})"
+        return out
+    for lab in labels:
+        ok, cost = True, 0.0
+        for s in pairs:
+            c = {k: float(np.mean([seen[(d, lab, s)][k] for d in clean])) for k in ("mean", "median", "p90")}
+            c["pass"] = bool(c["median"] <= DECISION_MEDIAN_MULT * medians13a[s] + DECISION_EPS and c["p90"] <= DECISION_P90_MULT * medians13a[s] + DECISION_EPS)
+            out["cells"][(lab, s)] = c
+            ok &= c["pass"]
+            cost += c["mean"] / one_r_points[s]
+        out["qualifies"][lab], out["cost_r"][lab] = ok, cost
+    q = [lab for lab in labels if out["qualifies"][lab]]
+    if q:
+        out["decision"], out["status"] = q[0], "EARLIEST_QUALIFYING"
+    else:
+        out["decision"], out["status"] = min(labels, key=lambda lab: (out["cost_r"][lab], labels.index(lab))), "LOWEST_COST_IN_R"
+    out["reason"] = f"{len(clean)} clean day(s)" + ("" if len(clean) >= DECISION_TARGET_CLEAN_DAYS else f" (target {DECISION_TARGET_CLEAN_DAYS}: stated with the result)")
+    return out
+
+
+def render_decision(res: dict, medians13a: dict, pairs=R.S1_PAIRS) -> str:
+    name = dict(DECISION_CANDIDATES)
+    lines = ["", "**ENTRY-TIME DECISION (rule frozen in the NOTES of 2026-12-31; report-only, a change is Amendment 3 with the user's approval; window " + f"{res['window'][0]} .. {res['window'][1]})**", "",
+             f"Clean days: {res['n_clean']} ({', '.join(res['clean_days']) or 'none'}); {res['reason']}."]
+    if res["status"] == "NO_DECISION":
+        return "\n".join(lines + ["Result: NO DECISION (fewer clean days than the rule needs); nothing changes."])
+    lines += ["", "| Candidate (server) | " + " | ".join(f"{p} median / p90 (limit {DECISION_MEDIAN_MULT:g}x / {DECISION_P90_MULT:g}x of {medians13a[p]:.2f})" for p in pairs) + " | qualifies | sum of mean spread in R |", "|---|" + "---|" * (len(pairs) + 2)]
+    for lab, hh in DECISION_CANDIDATES:
+        cells = [f"{res['cells'][(lab, p)]['median']:.2f} / {res['cells'][(lab, p)]['p90']:.2f}" + ("" if res["cells"][(lab, p)]["pass"] else " X") for p in pairs]
+        lines.append(f"| {hh} | " + " | ".join(cells) + f" | {'yes' if res['qualifies'][lab] else 'no'} | {res['cost_r'][lab]:.5f} |")
+    lines += ["", f"Result: {name[res['decision']]} ({res['status']})" + ("; this is the current entry time, nothing changes." if res["decision"] == "SPREAD_H01" else "; this is NOT the current entry time 01:00:20: it would be Amendment 3, before START, on the user's approval.")]
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------------------------------------------------------- X shadow spread samples and dry-run / shadow trades
+X_SAMPLE_LABELS = (("SPREAD_X_UTC2300", "USDJPY", "23:00 UTC"), ("SPREAD_X_UTC0055", "USDJPY", "00:55 UTC"), ("SPREAD_X_UTC0130", "USDJPY", "01:30 UTC"),
+                   ("SPREAD_X_LON0700", "EURUSD", "07:00 London"), ("SPREAD_X_LON1300", "EURUSD", "13:00 London"), ("SPREAD_X_LON2045", "EURUSD", "20:45 London"))
+
+
+def render_x_spreads(priv_records: list, medians13a: dict, holidays=HOLIDAY_DATES) -> str:
+    """60 s window spreads at the X2 / X3 rule times (points; mean of the daily window mean / median / p90 over the valid days; market closed and holiday samples excluded)."""
+    cells = {}
+    for r in priv_records:
+        if r["kind"] != "SPREAD_SAMPLE" or not r["payload"]["label"].startswith("SPREAD_X_"):
+            continue
+        p = r["payload"]
+        st = None if (p["server_time"][:10] in holidays or p.get("market_closed")) else sample_stats(p)[0]
+        if st is not None:
+            cells.setdefault(p["label"], {})[p["server_time"][:10]] = st
+    lines = ["", "**X2 / X3 rule times: 60 s window spread (points; mean over the days of the daily mean / median / p90; n days)**", "", "| Time | Pair | mean | median | p90 | n | Study 13a median |", "|---|---|---|---|---|---|---|"]
+    for lab, pair, hh in X_SAMPLE_LABELS:
+        v = list(cells.get(lab, {}).values())
+        lines.append(f"| {hh} | {pair} | " + (" | ".join(f"{np.mean([x[k] for x in v]):.2f}" for k in ("mean", "median", "p90")) + f" | {len(v)} |" if v else "n/a | n/a | n/a | 0 |") + f" {medians13a.get(pair, float('nan')):.2f} |")
+    return "\n".join(lines)
+
+
+GROUP_UNIT = {"S1": ("net_r", "R"), "S1C": ("net_r", "R"), "S2": ("net_bp", "bp"), "S3": ("net_bp", "bp"), "X2": ("net_pips", "pips"), "X3": ("net_pips", "pips")}
+
+
+def dry_section(priv_records: list, month: str) -> list:
+    """REPORT-ONLY, MODELLED: the scored dry-run (order_check) and shadow trades of the month, from the DRYRUN_EXIT records (entry and exit at the logged bid/ask quotes, $4/lot commission, swap if held over a rollover).
+    Not gated, not real fills, no verdict."""
+    ex = [r["payload"] for r in priv_records if r["kind"] == "DRYRUN_EXIT" and str(r["payload"].get("exit_server", r["payload"].get("recorded_server", "")))[:7] == month]
+    opened = {}
+    import f1_dry as DRY
+    for e in DRY.open_entries(priv_records):
+        opened[e.get("group", e["strategy"])] = opened.get(e.get("group", e["strategy"]), 0) + 1
+    lines = ["## Dry-run and shadow trades (MODELLED, report-only: order_check or shadow entries, exits at their rule time; not real fills)", ""]
+    groups = sorted({x.get("group", x["strategy"]) for x in ex} | set(opened))
+    if not groups:
+        return lines + ["- none yet", ""]
+    lines += ["| Group | unit | exits | void | late | wins | mean net | sum net | mean gross pts | mean commission pts | mean swap pts | mean spread at entry (pts) | mean spread at exit (pts) | still open |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for g in groups:
+        t = [x for x in ex if x.get("group", x["strategy"]) == g]
+        sc = [x for x in t if not x.get("void")]
+        key, unit = GROUP_UNIT.get(g.split("-")[0], ("net_pips", "pips"))
+        vals = [x[key] for x in sc if x.get(key) is not None]
+        f = lambda k: (f"{np.mean([x[k] for x in sc if x.get(k) is not None]):.2f}" if any(x.get(k) is not None for x in sc) else "n/a")
+        lines.append(f"| {g} | {unit} | {len(sc)} | {len(t) - len(sc)} | {sum(1 for x in sc if x.get('late'))} | {sum(1 for v in vals if v > 0)} | " + (f"{np.mean(vals):+.3f} | {sum(vals):+.3f}" if vals else "n/a | n/a") +
+                     f" | {f('gross_points')} | {f('commission_points')} | {f('swap_points')} | {f('entry_win_mean_all')} | {f('exit_win_mean_all')} | {opened.get(g, 0)} |")
+    return lines + [""]
+
+
 def s1c_section(priv_records: list, sig_records: list, month: str) -> list:
     """REPORT-ONLY shadow variant S1C = the S1 signals whose direction has a POSITIVE broker swap at the entry check (SHADOW_SIGNAL, strategy S1C, tag SHADOW_S1C).  Never traded, not gated, no outcome scoring.
     It came from a post-hoc look at the backtest trades, so the backtest cannot judge it; only these forward records can, and only descriptively."""
@@ -317,4 +430,5 @@ def monthly_report(priv_records: list, sig_records: list, month: str, now=None, 
                   f"- bootstrap p {e['p']:.4f}, Holm p {e['holm_p']:.4f}, MDE {e['mde']:.3f}, label {e['label']}" if e["p"] is not None else "- bootstrap: no trades",
                   f"- backtest expectation: {bt[st]}", ""]
     lines += s1c_section(priv_records, sig_records, month)
+    lines += dry_section(priv_records, month)
     return "\n".join(lines)
