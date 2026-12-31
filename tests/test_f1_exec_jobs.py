@@ -850,7 +850,7 @@ class TestMarketClosedFlag:
         add("2027-01-08", "SPREAD_H01", "EURUSD", 1000.0, closed=True)             # the same (date, hour, pair): counted once
         res = RP.spread_medians(recs, {p: 1000.0 for p in R.S1_PAIRS})
         c = res["table"][("SPREAD_H02", "EURUSD")]
-        assert c["median"] == 6.0 and c["n"] == 3 and c["pct_1r"] == pytest.approx(0.6)
+        assert c["median"] == 6.0 and c["n"] == 3 and c["pct_mean"] == pytest.approx(0.6)
         assert ("SPREAD_H01", "EURUSD") in res["table"] and res["table"][("SPREAD_H01", "EURUSD")]["n"] == 3
         assert res["clean_weekdays"] == ["2027-01-05", "2027-01-06", "2027-01-07"]
         assert res["excluded"]["holiday"] == 30 and res["excluded"]["market_closed"] == 1
@@ -944,71 +944,95 @@ def tick_arr(rows):
 
 
 class TestSpreadMeasurement:
-    """2026-12-31: every sample records bid, ask, flags, the broker symbol spread and the 60 s window of ticks; ask == bid / spread 0 is INVALID."""
+    """2026-12-31 (corrected): every sample records bid, ask, flags, the broker symbol spread and the 60 s window of ticks.  On a raw-spread account ask == bid is a REAL zero spread (VALID);
+    only ask < bid, no ticks, or MARKET_CLOSED is invalid.  Window statistics: mean, median, p90, share of ticks with spread > 0, tick count; the positive-only median is report-only."""
 
     def _sample(self, tmp_path, mt5):
         sig, priv = logs(tmp_path, start=False)
         out = J.spread_sample(mt5, priv, pd.Timestamp("2027-01-05 01:00:20"), "SPREAD_H01")
         return out, priv
 
-    def test_sample_records_every_source_and_the_window(self, tmp_path):
+    def test_sample_records_every_source_and_the_window_statistics(self, tmp_path):
         m = FakeMT5(all_bars(MON))
-        m.ticks = lambda s, a, b: tick_arr([(1.1, 1.1), (1.1, 1.1), (1.1, 1.10012), (1.1, 1.10016), (1.1, 1.10010)])    # 2 zero ticks, 3 valid (12, 16, 10 points)
+        m.ticks = lambda s, a, b: tick_arr([(1.1, 1.1), (1.1, 1.1), (1.1, 1.10012), (1.1, 1.10016), (1.1, 1.10010)])    # 2 zero ticks (VALID), 3 positive (12, 16, 10 points)
         out, priv = self._sample(tmp_path, m)
         p = out[0]
         assert p["bid"] and p["ask"] and p["tick_valid"] is True and p["symbol_spread_points"] == 6 and "tick_flags" in p
-        assert (p["win_n"], p["win_n_valid"], p["win_median_all"], p["win_median_valid"], p["win_s"]) == (5, 3, 10.0, 12.0, 60)
-        import datetime as dt
+        assert (p["win_n"], p["win_n_bad"], p["win_n_pos"], p["win_s"]) == (5, 0, 3, 60)
+        assert p["win_mean_all"] == pytest.approx(7.6) and p["win_median_all"] == 10.0 and p["win_p90_all"] == pytest.approx(14.4) and p["win_share_pos"] == 0.6
+        assert p["win_median_pos"] == 12.0                                                      # report-only
         sym, a, b = m.tick_calls[0]
         assert a.tzinfo is not None and b.tzinfo is not None and (b - a).total_seconds() == 60 and b.replace(tzinfo=None) == pd.Timestamp("2027-01-05 01:00:20").to_pydatetime()
 
-    def test_all_zero_window_has_no_valid_measure(self, tmp_path):
+    def test_all_zero_window_is_a_valid_zero_spread(self, tmp_path):
         m = FakeMT5(all_bars(MON))
         m.ticks = lambda s, a, b: tick_arr([(1.1, 1.1)] * 4)
         out, _ = self._sample(tmp_path, m)
-        assert out[0]["win_n"] == 4 and out[0]["win_n_valid"] == 0 and out[0]["win_median_all"] == 0.0 and out[0]["win_median_valid"] is None
+        p = out[0]
+        assert p["win_n"] == 4 and p["win_mean_all"] == 0.0 and p["win_median_all"] == 0.0 and p["win_p90_all"] == 0.0 and p["win_share_pos"] == 0.0 and p["win_median_pos"] is None and p["tick_valid"] is True
+        st, why = RP.sample_stats(p)
+        assert st["mean"] == 0.0 and why is None
+
+    def test_ask_below_bid_ticks_are_left_out_and_counted(self, tmp_path):
+        m = FakeMT5(all_bars(MON))
+        m.ticks = lambda s, a, b: tick_arr([(1.1, 1.1), (1.1, 1.09990), (1.1, 1.10010)])
+        p = self._sample(tmp_path, m)[0][0]
+        assert (p["win_n"], p["win_n_bad"]) == (2, 1) and p["win_mean_all"] == pytest.approx(5.0)
 
     def test_missing_ticks_or_missing_function_never_breaks_the_sample(self, tmp_path):
-        for kind in (lambda s, a, b: None, lambda s, a, b: tick_arr([]), "absent"):
+        for i, kind in enumerate((lambda s, a, b: None, lambda s, a, b: tick_arr([]), "absent")):
             m = FakeMT5(all_bars(MON))
             m.ticks = kind
-            out, _ = self._sample(tmp_path / str(id(kind)), m)
-            assert len(out) == 5 and out[0]["win_median_valid"] is None
+            out, _ = self._sample(tmp_path / str(i), m)
+            assert len(out) == 5 and out[0]["win_mean_all"] is None
+            assert RP.sample_stats(out[0])[1] == "no_ticks" or out[0]["win_n"] is None
 
-    def test_invalid_samples_are_excluded_and_duplicates_prefer_the_valid_one(self):
-        def rec(label, sym, day, win=None, last=None, closed=False):
-            p = {"label": label, "symbol": sym, "server_time": f"{day} 01:00:20", "spread_points": last, "market_closed": closed}
-            if win != "old":
-                p["win_median_valid"] = win
+    def test_old_samples_are_one_tick_windows_and_zero_counts_as_zero(self):
+        st, why = RP.sample_stats({"label": "SPREAD_H02", "symbol": "EURUSD", "server_time": "x", "spread_points": 0.0})
+        assert st["mean"] == st["median"] == st["p90"] == 0.0 and st["legacy"] and why is None
+        assert RP.sample_stats({"spread_points": None})[1] == "no_spread" and RP.sample_stats({"spread_points": -1.0})[1] == "invalid"
+
+    def test_tables_exclude_only_closed_holiday_no_ticks_and_ask_below_bid(self):
+        def rec(label, sym, day, closed=False, **kw):
+            p = {"label": label, "symbol": sym, "server_time": f"{day} 01:00:20", "spread_points": kw.pop("last", None), "market_closed": closed}
+            p.update(kw)
             return {"kind": "SPREAD_SAMPLE", "payload": p}
-        recs = [rec("SPREAD_H01", "USDCAD", "2027-01-05", win="old", last=123.0), rec("ENTRY_01_00", "USDCAD", "2027-01-05", win="old", last=0.0),       # same instant: 123 and 0 -> 123 counts
-                rec("SPREAD_H02", "EURUSD", "2027-01-05", win="old", last=0.0),                                                                             # old format, 0 -> invalid
-                rec("SPREAD_H02", "GBPUSD", "2027-01-05", win=None, last=3.0),                                                                              # new format, no valid tick -> invalid
-                rec("SPREAD_H02", "USDJPY", "2027-01-05", win=7.5, last=0.0),                                                                               # new format: the 60 s median is used
-                rec("SPREAD_H02", "AUDUSD", "2027-01-05", win=9.0, last=9.0, closed=True)]
-        res = RP.spread_medians(recs)
-        assert res["table"][("SPREAD_H01", "USDCAD")]["median"] == 123.0 and ("SPREAD_H02", "EURUSD") not in res["table"] and ("SPREAD_H02", "GBPUSD") not in res["table"]
-        assert res["table"][("SPREAD_H02", "USDJPY")]["median"] == 7.5 and ("SPREAD_H02", "AUDUSD") not in res["table"]
-        assert res["excluded"]["invalid"] == 2 and res["excluded"]["market_closed"] == 1
+        win = dict(win_n=10, win_mean_all=2.0, win_median_all=1.0, win_p90_all=6.0, win_share_pos=0.4, win_median_pos=5.0)
+        recs = [rec("SPREAD_H01", "USDCAD", "2027-01-05", last=123.0), rec("ENTRY_01_00", "USDCAD", "2027-01-05", last=0.0),       # same instant: the first sample counts
+                rec("SPREAD_H02", "EURUSD", "2027-01-05", last=0.0),                                                            # old format, 0 -> a VALID 0
+                rec("SPREAD_H02", "GBPUSD", "2027-01-05", last=3.0, win_n=0),                                                   # new format, no ticks -> excluded
+                rec("SPREAD_H02", "USDJPY", "2027-01-05", last=0.0, **win),                                                     # new format: the window is used, not the last tick
+                rec("SPREAD_H02", "AUDUSD", "2027-01-05", closed=True, last=9.0, **win),                                        # market closed -> excluded
+                rec("SPREAD_H03", "EURUSD", "2027-01-05", last=-2.0)]                                                           # ask < bid -> excluded
+        res = RP.spread_medians(recs, {s: 1000.0 for s in R.S1_PAIRS})
+        t = res["table"]
+        assert t[("SPREAD_H01", "USDCAD")]["mean"] == 123.0 and t[("SPREAD_H02", "EURUSD")]["mean"] == 0.0 and t[("SPREAD_H02", "EURUSD")]["n_legacy"] == 1
+        assert ("SPREAD_H02", "GBPUSD") not in t and ("SPREAD_H02", "AUDUSD") not in t and ("SPREAD_H03", "EURUSD") not in t
+        c = t[("SPREAD_H02", "USDJPY")]
+        assert (c["mean"], c["median"], c["p90"], c["share_pos"], c["ticks"], c["pos_median"]) == (2.0, 1.0, 6.0, 0.4, 10.0, 5.0) and c["pct_p90"] == pytest.approx(0.6) and c["n_legacy"] == 0
+        assert res["excluded"] == {"holiday": 0, "market_closed": 1, "no_spread": 0, "no_ticks": 1, "invalid": 1}
+        txt = RP.render_spread_table(res, J.MEDIANS_13A)
+        assert "MEAN spread" in txt and "90th PERCENTILE" in txt and "REPORT-ONLY" in txt and "Share of ticks with spread > 0" in txt
 
-    def test_candidate_hours_are_tabled_but_do_not_change_the_clean_weekday_definition(self):
-        recs = []
-        for lab in RP.SPREAD_HOURS:
-            for sym in R.S1_PAIRS:
-                recs.append({"kind": "SPREAD_SAMPLE", "payload": {"label": lab, "symbol": sym, "server_time": "2027-01-05 01:00:20", "spread_points": 2.0, "win_median_valid": 2.0, "market_closed": False}})
-        assert RP.spread_medians(recs)["clean_weekdays"] == ["2027-01-05"]
-        recs += [{"kind": "SPREAD_SAMPLE", "payload": {"label": "SPREAD_H00M10", "symbol": "EURUSD", "server_time": "2027-01-05 00:10:20", "spread_points": 1.0, "win_median_valid": 1.5, "market_closed": False}}]
+    def test_candidate_hours_are_tabled_and_have_their_own_clean_weekday_count(self):
+        def p(lab, sym, day, hh="01:00:20"):
+            return {"kind": "SPREAD_SAMPLE", "payload": {"label": lab, "symbol": sym, "server_time": f"{day} {hh}", "spread_points": 2.0, "market_closed": False, "win_n": 4, "win_mean_all": 1.5, "win_median_all": 1.0, "win_p90_all": 3.0, "win_share_pos": 0.5, "win_median_pos": 2.0}}
+        recs = [p(lab, sym, "2027-01-05") for lab in RP.SPREAD_HOURS for sym in R.S1_PAIRS]
         res = RP.spread_medians(recs)
-        assert res["clean_weekdays"] == ["2027-01-05"] and res["table"][("SPREAD_H00M10", "EURUSD")]["median"] == 1.5
+        assert res["clean_weekdays"] == ["2027-01-05"] and res["candidate_clean_weekdays"] == []
+        recs += [p(lab, sym, "2027-01-05", "00:10:20") for lab in RP.CANDIDATE_HOURS for sym in R.S1_PAIRS]
+        recs += [p("SPREAD_H00M10", "EURUSD", "2027-01-06", "00:10:20")]                    # incomplete day: not clean
+        res = RP.spread_medians(recs)
+        assert res["clean_weekdays"] == ["2027-01-05"] and res["candidate_clean_weekdays"] == ["2027-01-05"] and res["table"][("SPREAD_H00M10", "EURUSD")]["n"] == 2
         assert "00:10:20 (candidate)" in RP.render_spread_table(res, {})
 
-    def test_sources_report_counts_disagreements(self):
-        def rec(last, sym_sp, allm, valid, n):
-            return {"kind": "SPREAD_SAMPLE", "payload": {"label": "SPREAD_H01", "symbol": "USDCAD", "server_time": "x", "spread_points": last, "symbol_spread_points": sym_sp, "win_median_all": allm, "win_median_valid": valid, "win_n": n, "market_closed": False}}
-        recs = [rec(0.0, 0, 0.0, 123.0, 9), rec(5.0, 5, 5.0, 5.0, 9), rec(0.0, 0, 0.0, None, 0), {"kind": "SPREAD_SAMPLE", "payload": {"label": "SPREAD_H01", "symbol": "X", "server_time": "x", "spread_points": 0.0, "market_closed": False}}]
+    def test_sources_report_counts_disagreements_and_a_zero_is_a_value(self):
+        def rec(last, sym_sp, med, mean, n):
+            return {"kind": "SPREAD_SAMPLE", "payload": {"label": "SPREAD_H01", "symbol": "USDCAD", "server_time": "x", "spread_points": last, "symbol_spread_points": sym_sp, "win_median_all": med, "win_mean_all": mean, "win_n": n, "market_closed": False}}
+        recs = [rec(0.0, 0, 0.0, 41.0, 9), rec(5.0, 5, 5.0, 5.0, 9), rec(0.0, 0, None, None, 0), {"kind": "SPREAD_SAMPLE", "payload": {"label": "SPREAD_H01", "symbol": "X", "server_time": "x", "spread_points": 0.0, "market_closed": False}}]
         r = RP.spread_sources(recs)
-        assert r["n_new"] == 3 and r["n_old"] == 1 and r["old_invalid"] == 1 and r["no_ticks_in_window"] == 1
-        assert r["invalid"] == {"A": 2, "B": 2, "C": 1, "D": 2} and r["disagree"] == {"A-B": 0, "A-C": 1, "B-C": 1, "D-C": 1}
+        assert r["n_new"] == 3 and r["n_old"] == 1 and r["no_ticks_in_window"] == 1 and r["missing"] == {"A": 0, "B": 0, "C": 1, "D": 1}
+        assert r["disagree"] == {"A-B": 0, "A-C": 0, "B-C": 0, "D-C": 1}
         assert "Disagree" in RP.render_spread_sources(r)
 
 

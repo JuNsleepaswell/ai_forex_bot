@@ -177,9 +177,11 @@ SPREAD_WINDOW_S = 60                    # the spread measure of a sample: the me
 
 
 def tick_window_stats(mt5, pair: str, now, pt) -> dict:
-    """LOGGING ONLY.  The ticks of the SPREAD_WINDOW_S seconds ending at `now` (server clock; copy_ticks_range reads a datetime as server time, which is how MT5 stamps ticks).  A tick is VALID only if ask > bid;
-    ask == bid (spread 0) is INVALID.  win_median_all = median over ALL ticks (zeros included), win_median_valid = median over the VALID ticks only, which is the measure used in the tables (None if there is none)."""
-    out = {"win_s": SPREAD_WINDOW_S, "win_n": None, "win_n_valid": None, "win_median_all": None, "win_median_valid": None}
+    """LOGGING ONLY.  The ticks of the SPREAD_WINDOW_S seconds ending at `now` (server clock; copy_ticks_range reads a datetime as server time, which is how MT5 stamps ticks).
+    CORRECTION 2026-12-31: on a raw-spread account ask == bid (spread 0) is a REAL zero spread (the cost is the commission), so it is VALID.  Only ask < bid (or bid <= 0) ticks are bad and are left out (win_n_bad).
+    Over the good ticks: win_n (count), win_mean_all (the expected cost of a market order), win_median_all, win_p90_all, win_share_pos (share of ticks with spread > 0) and, REPORT-ONLY for comparison,
+    win_median_pos (median over the ticks with spread > 0).  No ticks (or no data) leaves the fields None: the sample has no window measure."""
+    out = {"win_s": SPREAD_WINDOW_S, "win_n": None, "win_n_bad": None, "win_n_pos": None, "win_mean_all": None, "win_median_all": None, "win_p90_all": None, "win_share_pos": None, "win_median_pos": None}
     try:
         end = pd.Timestamp(now).to_pydatetime().replace(tzinfo=dt.timezone.utc)
         ticks = mt5.copy_ticks_range(pair, end - dt.timedelta(seconds=SPREAD_WINDOW_S), end, mt5.COPY_TICKS_ALL)
@@ -188,20 +190,21 @@ def tick_window_stats(mt5, pair: str, now, pt) -> dict:
     if ticks is None or not pt:
         return out
     bid, ask = np.asarray(ticks["bid"], dtype=float), np.asarray(ticks["ask"], dtype=float)
-    sp = (ask - bid) / pt
-    valid = (ask > bid) & (bid > 0) & (sp > 0)
-    out["win_n"], out["win_n_valid"] = int(len(sp)), int(valid.sum())
+    good = (ask >= bid) & (bid > 0)
+    sp = ((ask - bid) / pt)[good]
+    out["win_n"], out["win_n_bad"], out["win_n_pos"] = int(len(sp)), int((~good).sum()), int((sp > 0).sum())
     if len(sp):
-        out["win_median_all"] = round(float(np.median(sp)), 1)
-    if valid.any():
-        out["win_median_valid"] = round(float(np.median(sp[valid])), 1)
+        out["win_mean_all"], out["win_median_all"] = round(float(np.mean(sp)), 3), round(float(np.median(sp)), 3)
+        out["win_p90_all"], out["win_share_pos"] = round(float(np.percentile(sp, 90)), 3), round(float((sp > 0).mean()), 4)
+    if (sp > 0).any():
+        out["win_median_pos"] = round(float(np.median(sp[sp > 0])), 3)
     return out
 
 
 def spread_sample(mt5, priv, now, label: str) -> list:
     """LOGGING ONLY (dry run): the spread of every F1 pair at this moment, with or without a position, to see whether the 23:55 exit check is clean.  Market data, no account data.
     Each sample carries tick_age_s (server clock minus the last tick's time) and market_closed (no tick, or the last tick is older than EX.TICK_FRESH_S = 10 minutes): such samples are EXCLUDED from the medians.
-    Spread sources recorded side by side (2026-12-31): spread_points (last tick, as before), bid, ask, tick_flags, tick_time_msc, symbol_spread_points (the broker-reported symbol spread), tick_valid (ask > bid),
+    Spread sources recorded side by side (2026-12-31): spread_points (last tick, as before), bid, ask, tick_flags, tick_time_msc, symbol_spread_points (the broker-reported symbol spread), tick_valid (ask >= bid: a zero spread is VALID),
     and the 60-second window of ticks (tick_window_stats).  Returns the payloads."""
     out = []
     for pair in R.S1_PAIRS:
@@ -215,7 +218,7 @@ def spread_sample(mt5, priv, now, label: str) -> list:
               "spread_points": round(float(tick.ask - tick.bid) / pt, 1) if ok else None, "tick_time": getattr(tick, "time", None) if tick is not None else None,
               "tick_age_s": (None if age is None or age == float("inf") else round(age, 1)), "market_closed": bool(closed),
               "bid": bid, "ask": ask, "tick_flags": getattr(tick, "flags", None) if tick is not None else None, "tick_time_msc": getattr(tick, "time_msc", None) if tick is not None else None,
-              "symbol_spread_points": getattr(info, "spread", None), "tick_valid": (ask > bid) if ok else None}
+              "symbol_spread_points": getattr(info, "spread", None), "tick_valid": (ask >= bid and bid > 0) if ok else None}
         pl.update(tick_window_stats(mt5, pair, now, pt))
         priv.append("SPREAD_SAMPLE", pl)
         out.append(pl)

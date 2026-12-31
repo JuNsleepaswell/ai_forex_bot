@@ -128,26 +128,32 @@ CANDIDATE_HOURS = ("SPREAD_H00M10", "SPREAD_H00M30")           # candidate entry
 TABLE_ROWS = ("S1_EXIT_CHECK", "SPREAD_H00", "SPREAD_H00M10", "SPREAD_H00M30", "SPREAD_H01", "SPREAD_H02", "SPREAD_H03", "SPREAD_H04")
 SPREAD_LABEL_ALIAS = {"ENTRY_01_00": "SPREAD_H01"}          # the entry job's 01:00:20 sample is the same instant as SPREAD_H01
 HOUR_LABEL = {"S1_EXIT_CHECK": "23:55", "SPREAD_H00": "00:00:20", "SPREAD_H00M10": "00:10:20 (candidate)", "SPREAD_H00M30": "00:30:20 (candidate)", "SPREAD_H01": "01:00:20", "SPREAD_H02": "02:00:20", "SPREAD_H03": "03:00:20", "SPREAD_H04": "04:00:20"}
-DISAGREE_TOL = 0.5                                             # points: two spread sources disagree if one is INVALID (0 / missing) and the other not, or both are valid and differ by more than this
+DISAGREE_TOL = 0.5                                             # points: two spread sources disagree if both are present and differ by more than this
 
 
-def sample_value(p: dict):
-    """The spread (points) of one sample and why it has none.  From 2026-12-31 the measure is win_median_valid: the median over the VALID ticks (ask > bid) of the 60 seconds ending at the sample time.
-    Older samples only have the last-tick spread_points.  A spread of 0 (ask == bid) is INVALID in both formats."""
-    if "win_median_valid" in p:
-        v = p.get("win_median_valid")
-    else:
-        v = p.get("spread_points")
-        if v is None:
-            return None, "no_spread"
-    return (float(v), None) if v is not None and v > 0 else (None, "invalid")
+def sample_stats(p: dict):
+    """The spread statistics (points) of one sample, or (None, why).  CORRECTION 2026-12-31: ask == bid is a REAL zero spread (raw-spread account, the cost is the commission) and counts as 0.
+    INVALID is only: no ticks in the window / no spread at all, ask < bid, and (checked by the caller) MARKET_CLOSED.
+    New samples (win_* fields): the 60 s window ending at the sample time: mean (the expected cost of a market order), median, 90th percentile, share of ticks with spread > 0, tick count, and the REPORT-ONLY median over
+    the positive ticks.  Older samples only have the last tick's spread: it is treated as a window of ONE tick (mean = median = p90 = that spread), flagged legacy."""
+    if "win_n" in p:
+        if not p.get("win_n"):
+            return None, "no_ticks"
+        return {"mean": p["win_mean_all"], "median": p["win_median_all"], "p90": p["win_p90_all"], "share_pos": p["win_share_pos"], "ticks": p["win_n"], "pos_median": p.get("win_median_pos"), "legacy": False}, None
+    v = p.get("spread_points")
+    if v is None:
+        return None, "no_spread"
+    if v < 0:
+        return None, "invalid"
+    return {"mean": float(v), "median": float(v), "p90": float(v), "share_pos": 1.0 if v > 0 else 0.0, "ticks": 1, "pos_median": float(v) if v > 0 else None, "legacy": True}, None
 
 
 def spread_medians(priv_records: list, one_r_points: dict | None = None, holidays=HOLIDAY_DATES) -> dict:
-    """Median spread (points) per hour and pair from SPREAD_SAMPLE records.  EXCLUDED automatically: HOLIDAY server dates, samples flagged market_closed, samples with no spread, INVALID samples (spread 0 / ask == bid,
-    or no valid tick in the 60-second window).  One value per (date, hour, pair): the first VALID of the duplicates (the entry job's ENTRY_01_00 is the same instant as SPREAD_H01), else the first.
-    clean_weekdays = non-holiday server weekdays with ALL 6 hours x 5 pairs present (a closed-market or invalid sample counts as present but never enters a median)."""
-    seen, cells, excl = {}, {}, {"holiday": 0, "market_closed": 0, "no_spread": 0, "invalid": 0}
+    """Per hour and pair, across the clean sample days: the average of the daily window mean, median and 90th percentile (points and % of 1R), the average share of ticks with spread > 0 and the tick count, and (report-only)
+    the median over the positive ticks.  EXCLUDED automatically: HOLIDAY server dates, samples flagged market_closed, samples with no spread or no ticks, ask < bid.  One value per (date, hour, pair): the first valid of the
+    duplicates (the entry job's ENTRY_01_00 is the same instant as SPREAD_H01), else the first.  clean_weekdays = non-holiday server weekdays with ALL 6 hours x 5 pairs present (an excluded sample counts as present but never
+    enters a table); candidate_clean_weekdays = the same for the two candidate times (00:10:20, 00:30:20)."""
+    seen, cells, excl = {}, {}, {"holiday": 0, "market_closed": 0, "no_spread": 0, "no_ticks": 0, "invalid": 0}
     for r in priv_records:
         if r["kind"] != "SPREAD_SAMPLE":
             continue
@@ -157,79 +163,99 @@ def spread_medians(priv_records: list, one_r_points: dict | None = None, holiday
             continue
         key = (p["server_time"][:10], label, p["symbol"])
         cur = seen.get(key)
-        if cur is None or (sample_value(cur)[0] is None and sample_value(p)[0] is not None and not p.get("market_closed")):
+        if cur is None or (sample_stats(cur)[0] is None and sample_stats(p)[0] is not None and not p.get("market_closed")):
             seen[key] = p
     for (date, label, sym), p in seen.items():
-        v, why = sample_value(p)
+        st, why = sample_stats(p)
         if date in holidays:
             excl["holiday"] += 1
         elif p.get("market_closed"):
             excl["market_closed"] += 1
-        elif v is None:
+        elif st is None:
             excl[why] += 1
         else:
-            cells.setdefault((label, sym), []).append(v)
+            cells.setdefault((label, sym), []).append(st)
     table = {}
     for (label, sym), v in cells.items():
-        m = float(np.median(v))
-        table[(label, sym)] = {"median": m, "n": len(v), "pct_1r": (100.0 * m / one_r_points[sym]) if one_r_points and sym in one_r_points else None}
-    days = {}
+        c = {k: float(np.mean([x[k] for x in v])) for k in ("mean", "median", "p90", "share_pos", "ticks")}
+        pos = [x["pos_median"] for x in v if x["pos_median"] is not None]
+        c.update({"pos_median": float(np.median(pos)) if pos else None, "n": len(v), "n_legacy": sum(1 for x in v if x["legacy"])})
+        for k in ("mean", "median", "p90"):
+            c["pct_" + k] = (100.0 * c[k] / one_r_points[sym]) if one_r_points and sym in one_r_points else None
+        table[(label, sym)] = c
+    days, cdays = {}, {}
     for (date, label, sym) in seen:
         if label in SPREAD_HOURS:
             days.setdefault(date, set()).add((label, sym))
-    clean = sorted(d for d, got in days.items() if d not in holidays and pd.Timestamp(d).weekday() < 5 and len(got) == len(SPREAD_HOURS) * 5 and len({s for (_, s) in got}) == 5)
-    return {"table": table, "clean_weekdays": clean, "excluded": excl}
+        elif label in CANDIDATE_HOURS:
+            cdays.setdefault(date, set()).add((label, sym))
+    ok = lambda d: d not in holidays and pd.Timestamp(d).weekday() < 5
+    clean = sorted(d for d, got in days.items() if ok(d) and len(got) == len(SPREAD_HOURS) * 5 and len({s for (_, s) in got}) == 5)
+    cclean = sorted(d for d, got in cdays.items() if ok(d) and len(got) == len(CANDIDATE_HOURS) * 5 and len({s for (_, s) in got}) == 5)
+    return {"table": table, "clean_weekdays": clean, "candidate_clean_weekdays": cclean, "excluded": excl}
 
 
 def spread_sources(priv_records: list) -> dict:
-    """How often the spread sources disagree (all non-market-closed samples).  Sources: A = last tick (ask - bid), B = broker symbol spread, C = median of the VALID ticks in the 60 s window, D = median of ALL ticks in
-    the window (zeros included).  A value of 0 or None is INVALID.  Samples taken before 2026-12-31 only have source A."""
+    """How often the spread sources disagree (all non-market-closed samples).  A = last tick (ask - bid), B = broker symbol spread, C = window median over all ticks, D = window mean over all ticks.  A zero is a VALID value;
+    a source is MISSING if None (or negative).  Two sources disagree if both are present and differ by more than DISAGREE_TOL points.  Samples taken before 2026-12-31 only have source A."""
     def val(x):
-        return float(x) if x is not None and x > 0 else None
+        return float(x) if x is not None and x >= 0 else None
 
-    def differ(a, b):
-        return (a is None) != (b is None) or (a is not None and b is not None and abs(a - b) > DISAGREE_TOL)
-    out = {"n_old": 0, "old_invalid": 0, "n_new": 0, "invalid": {"A": 0, "B": 0, "C": 0, "D": 0}, "disagree": {"A-B": 0, "A-C": 0, "B-C": 0, "D-C": 0}, "no_ticks_in_window": 0}
+    out = {"n_old": 0, "n_new": 0, "missing": {"A": 0, "B": 0, "C": 0, "D": 0}, "disagree": {"A-B": 0, "A-C": 0, "B-C": 0, "D-C": 0}, "no_ticks_in_window": 0}
     for r in priv_records:
         if r["kind"] != "SPREAD_SAMPLE" or r["payload"].get("market_closed"):
             continue
         p = r["payload"]
-        a = val(p.get("spread_points"))
-        if "win_median_valid" not in p:
+        if "win_n" not in p:
             out["n_old"] += 1
-            out["old_invalid"] += a is None
             continue
         out["n_new"] += 1
-        s = {"A": a, "B": val(p.get("symbol_spread_points")), "C": val(p.get("win_median_valid")), "D": val(p.get("win_median_all"))}
+        s = {"A": val(p.get("spread_points")), "B": val(p.get("symbol_spread_points")), "C": val(p.get("win_median_all")), "D": val(p.get("win_mean_all"))}
         for k, v in s.items():
-            out["invalid"][k] += v is None
+            out["missing"][k] += v is None
         out["no_ticks_in_window"] += not p.get("win_n")
         for pair in out["disagree"]:
             x, y = pair.split("-")
-            out["disagree"][pair] += differ(s[x], s[y])
+            out["disagree"][pair] += s[x] is not None and s[y] is not None and abs(s[x] - s[y]) > DISAGREE_TOL
     return out
 
 
 def render_spread_sources(res: dict) -> str:
     n, d = res["n_new"], res["disagree"]
-    lines = [f"Spread sources (non-closed samples): before 2026-12-31 {res['n_old']} samples with the last-tick spread only ({res['old_invalid']} of them 0 = INVALID); since then {n} samples with all sources."]
+    lines = [f"Spread sources (non-closed samples): before 2026-12-31 {res['n_old']} samples with the last-tick spread only (treated as a one-tick window; 0 counts as 0); since then {n} samples with all sources."]
     if n:
-        iv = res["invalid"]
-        lines.append(f"  INVALID (0 or none) of {n}: A last tick {iv['A']}, B broker symbol spread {iv['B']}, C valid-tick median of the 60 s window {iv['C']}, D all-tick median of the window {iv['D']}; samples with no tick in the window: {res['no_ticks_in_window']}.")
-        lines.append(f"  Disagree (one invalid and the other not, or differ by more than {DISAGREE_TOL} points) of {n}: " + ", ".join(f"{k} {v}" for k, v in d.items()) + ".")
+        lines.append(f"  Missing of {n}: " + ", ".join(f"{k} {v}" for k, v in res["missing"].items()) + f"; samples with no tick in the window: {res['no_ticks_in_window']}.  (A last tick, B broker symbol spread, C window median, D window mean.)")
+        lines.append(f"  Disagree (both present, differ by more than {DISAGREE_TOL} points) of {n}: " + ", ".join(f"{k} {v}" for k, v in d.items()) + ".")
     return "\n".join(lines)
 
 
-def render_spread_table(res: dict, medians13a: dict, pairs=("EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD"), sources: dict | None = None) -> str:
-    lines = ["| Hour (server) | " + " | ".join(pairs) + " |", "|---|" + "---|" * len(pairs), "| Study 13a median | " + " | ".join(f"{medians13a.get(p, float('nan')):.2f}" for p in pairs) + " |"]
+def _stat_table(res: dict, title: str, cell, pairs, first_row: str = "") -> list:
+    lines = ["", f"**{title}**", "", "| Hour (server) | " + " | ".join(pairs) + " |", "|---|" + "---|" * len(pairs)]
+    if first_row:
+        lines.append(first_row)
     for lab in TABLE_ROWS:
         cells = []
         for p in pairs:
             c = res["table"].get((lab, p))
-            cells.append("n/a" if not c else f"{c['median']:.1f}" + (f" ({c['pct_1r']:.2f}% 1R)" if c["pct_1r"] is not None else "") + f" n={c['n']}")
+            cells.append("n/a" if not c else cell(c))
         lines.append(f"| {HOUR_LABEL[lab]} | " + " | ".join(cells) + " |")
+    return lines
+
+
+def render_spread_table(res: dict, medians13a: dict, pairs=("EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD"), sources: dict | None = None) -> str:
+    def stat(k):
+        return lambda c: f"{c[k]:.2f}" + (f" ({c['pct_' + k]:.3f}% 1R)" if c["pct_" + k] is not None else "") + f" n={c['n']}" + (f" (legacy {c['n_legacy']})" if c["n_legacy"] else "")
+    row13a = "| Study 13a median | " + " | ".join(f"{medians13a.get(p, float('nan')):.2f}" for p in pairs) + " |"
+    lines = ["Spread in points over the 60 s of ticks ending at each sample time, averaged over the clean days (n); a spread of 0 (ask == bid) is a real 0 on a raw-spread account; % of 1R in brackets."]
+    lines += _stat_table(res, "MEAN spread (expected cost of a market order)", stat("mean"), pairs)
+    lines += _stat_table(res, "MEDIAN spread", stat("median"), pairs, row13a)
+    lines += _stat_table(res, "90th PERCENTILE spread", stat("p90"), pairs)
+    lines += _stat_table(res, "Share of ticks with spread > 0 (and ticks per window)", lambda c: f"{100 * c['share_pos']:.0f}% of {c['ticks']:.0f} ticks", pairs)
+    lines += _stat_table(res, "REPORT-ONLY: median over the ticks with spread > 0", lambda c: "none > 0" if c["pos_median"] is None else f"{c['pos_median']:.1f}", pairs)
     ex = res["excluded"]
-    lines += ["", f"Clean weekdays (all 6 hours x 5 pairs, non-holiday): {len(res['clean_weekdays'])} ({', '.join(res['clean_weekdays']) or 'none'}).  Excluded samples: holiday {ex['holiday']}, market closed {ex['market_closed']}, no spread {ex['no_spread']}, invalid (spread 0) {ex['invalid']}."]
+    lines += ["", f"Clean weekdays (all 6 hours x 5 pairs, non-holiday): {len(res['clean_weekdays'])} ({', '.join(res['clean_weekdays']) or 'none'}).  "
+                  f"Clean weekdays for the candidate times 00:10:20 / 00:30:20: {len(res['candidate_clean_weekdays'])} ({', '.join(res['candidate_clean_weekdays']) or 'none'}).  "
+                  f"Excluded samples: holiday {ex['holiday']}, market closed {ex['market_closed']}, no spread {ex['no_spread']}, no ticks in the window {ex['no_ticks']}, ask < bid {ex['invalid']}."]
     if sources is not None:
         lines += ["", render_spread_sources(sources)]
     return "\n".join(lines)
