@@ -1,0 +1,144 @@
+{
+ "gates": {
+  "A1": {
+   "hyp": "A1",
+   "evaluable": true,
+   "why": "",
+   "n": 602,
+   "n_shifts": null,
+   "mean_net": 0.44678727722406697,
+   "mean_gross": 1.2406976744186036,
+   "mean_cost": 0.7939103971945367,
+   "p": 0.2696,
+   "mde": 1.8517185412049013,
+   "se": 0.7447163917385776,
+   "weeks": 413,
+   "mean_net_2x": -0.3471231199704697,
+   "half1": 0.5352833104467007,
+   "half2": 0.35829124400143353,
+   "n_half": [
+    301,
+    301
+   ],
+   "null_p95": -0.060209566629784626,
+   "null_median": -0.9388724270949188,
+   "stops": 107,
+   "win": 0.49667774086378735,
+   "G2": true,
+   "G3": true,
+   "G4": false,
+   "placebo_n": 1341,
+   "placebo_mean_net": -0.94346167337809,
+   "placebo_mean_gross": -0.14988814317674795,
+   "p_holm": 1.0,
+   "G1": false,
+   "verdict": "NOT CONFIRMED"
+  },
+  "A2": {
+   "hyp": "A2",
+   "evaluable": true,
+   "why": "",
+   "n": 601,
+   "n_shifts": null,
+   "mean_net": 0.39002711111102045,
+   "mean_gross": 1.1838602329450008,
+   "mean_cost": 0.7938331218339805,
+   "p": 0.1836,
+   "mde": 1.0612650341344765,
+   "se": 0.4268151175851356,
+   "weeks": 413,
+   "mean_net_2x": -0.4038060107229599,
+   "half1": -0.16311799187898582,
+   "half2": 0.9450160311109933,
+   "n_half": [
+    301,
+    300
+   ],
+   "null_p95": -0.13132664296552418,
+   "null_median": -0.6663900203365415,
+   "stops": 111,
+   "win": 0.4891846921797005,
+   "G2": true,
+   "G3": false,
+   "G4": false,
+   "placebo_n": 1341,
+   "placebo_mean_net": -0.6448918627890406,
+   "placebo_mean_gross": 0.1486950037284834,
+   "p_holm": 0.918,
+   "G1": false,
+   "verdict": "NOT CONFIRMED"
+  },
+  "B_short": {
+   "hyp": "B_short",
+   "evaluable": false,
+   "why": "no start year passes the EURUSD H1 clock rule through 2025 (2024 and 2025 miss the +-1 h gap)",
+   "n": 2991,
+   "n_shifts": 17,
+   "verdict": "NOT EVALUABLE",
+   "p": 1.0,
+   "sample_start": null,
+   "p_holm": 1.0
+  },
+  "B_long": {
+   "hyp": "B_long",
+   "evaluable": false,
+   "why": "no start year passes the EURUSD H1 clock rule through 2025 (2024 and 2025 miss the +-1 h gap)",
+   "n": 2952,
+   "n_shifts": 15,
+   "verdict": "NOT EVALUABLE",
+   "p": 1.0,
+   "sample_start": null,
+   "p_holm": 1.0
+  },
+  "C": {
+   "hyp": "C",
+   "evaluable": true,
+   "why": "",
+   "n": 924,
+   "n_shifts": 85,
+   "mean_net": -1.348045454545433,
+   "mean_gross": -0.8045454545454327,
+   "mean_cost": 0.5435,
+   "p": 0.8776,
+   "mde": 2.93648681533193,
+   "se": 1.1809839437471596,
+   "weeks": 51,
+   "mean_net_2x": -1.8915454545454324,
+   "half1": 0.5454610389610597,
+   "half2": -3.241551948051925,
+   "n_half": [
+    462,
+    462
+   ],
+   "null_p95": 0.7216949411906356,
+   "null_median": -0.7001017316017701,
+   "stops": 0,
+   "win": 0.4642857142857143,
+   "G2": false,
+   "G3": false,
+   "G4": false,
+   "years_used": [
+    2022
+   ],
+   "p_holm": 1.0,
+   "G1": false,
+   "verdict": "KILLED"
+  }
+ },
+ "clock": {
+  "B_start_year": null,
+  "C_ok_years": [
+   2022
+  ],
+  "JPY": {
+   "n": 2049,
+   "hit": 0.9355783308931186,
+   "hit_m1h": 0.4782820888238165,
+   "hit_p1h": 0.3463605276013679,
+   "pass": true
+  },
+  "spread_a": 2.888888888888889,
+  "f1_mean": 2.888888888888889,
+  "f1_n": 9
+ }
+}

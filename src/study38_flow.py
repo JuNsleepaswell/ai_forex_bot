@@ -124,4 +124,270 @@ ECB_TOL_JPY = 0.02
 # IMPLEMENTATION (added after the gates commit; the constants block above is frozen by tests/test_study38_flow.py)
 # =============================================================================================
 AMENDMENTS = []   # dated post-result decisions go here, outside the constants block
-NOTES = []
+NOTES = [   # dated implementation notes (nothing in the frozen rules changed)
+    ("2026-12-31", "The frozen block's parenthetical shift counts (B_short 18, B_long 15, C 86) are one too high for B_short and C: its own rule (the window must stay inside [00:00, 24:00) with the last exit label <= 24:00 minus one grid step) gives B_short 17, B_long 15, C 85; the rule is what is implemented, the counts are what the run reports."),
+    ("2026-12-31", "A calendar year with fewer than 20 ECB reference-rate days on the data (the 2026 stub) is pooled with the previous year for the per-year clock check."),
+]
+
+# ----------------------------------------------------------------------------------------------------------------------------------------------------
+# ENGINE (implementation; nothing below is part of the frozen block)
+# ----------------------------------------------------------------------------------------------------------------------------------------------------
+import datetime as dt  # noqa: E402
+import hashlib  # noqa: E402
+import json  # noqa: E402
+import math  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+sys.path.insert(0, SRC)
+import bug31_clock as BC  # noqa: E402
+import study38_calendar as CAL  # noqa: E402
+
+LON = "Europe/London"
+BER = "Europe/Berlin"
+SERVER_PLUS = pd.Timedelta(hours=2)
+SAMPLES = {"A": ("2018-01-01", "2026-01-05"), "B": ("2014-01-01", "2026-01-21"), "C": ("2022-01-13", "2026-01-21"), "C_H1": ("2019-01-01", "2026-01-21")}
+ECB_CSV = os.path.join(REPO, "results", "bug31", "ecb_eurofxref_2010_2026.csv")
+ECB_MIN_DAYS = 20                          # implementation detail: a calendar year with fewer ECB days than this is pooled with the previous year
+F1_LOG = os.environ.get("F1_PRIVATE_DRYRUN_LOG", "D:/ai_forex_bot_f1/forward_f1/private/dryrun_fills.jsonl")
+HOLIDAY_DATES_F1 = ("2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01")      # the F1 holiday server dates excluded from spread medians
+STOP = {"A1": 0.25, "A2": 0.12, "B_short": 0.0060, "B_long": 0.0060, "C": None}
+DIR = {"A1": +1, "A2": -1, "B_short": -1, "B_long": +1}
+
+
+def sharing_dir() -> str:
+    return os.environ.get("AI_FOREX_SHARING_DIR", SHARING_DIR)
+
+
+def load_bars(name: str):
+    """Pinned file -> Bug #31 corrected bars (index = server bar-open label), the final forming row dropped."""
+    p = os.path.join(sharing_dir(), name)
+    size, sha = DATA_PINS[name]
+    if os.path.getsize(p) != size or hashlib.sha256(open(p, "rb").read()).hexdigest() != sha:
+        raise RuntimeError(f"{name}: size or SHA-256 differs from the pin in the frozen block")
+    df = pd.read_csv(p, parse_dates=["time"]).drop_duplicates("time").sort_values("time").set_index("time")[["Open", "High", "Low", "Close"]].astype(float).iloc[:-1]
+    df = BC.correct_clock(df, name[:6], name[7:-4])
+    return bars_from(df)
+
+
+def bars_from(df: pd.DataFrame):
+    return SimpleNamespace(ix=df.index.values.astype("datetime64[ns]").astype(np.int64), O=df["Open"].to_numpy(), H=df["High"].to_numpy(), L=df["Low"].to_numpy(), C=df["Close"].to_numpy(), df=df)
+
+
+def utc_to_server(t_utc) -> pd.Timestamp:
+    """server wall clock = London wall clock + 2 hours, at that exact UTC instant."""
+    return pd.Timestamp(t_utc).tz_localize("UTC").tz_convert(LON).tz_localize(None) + SERVER_PLUS
+
+
+def london_to_server(t_london_naive) -> pd.Timestamp:
+    return pd.Timestamp(t_london_naive) + SERVER_PLUS
+
+
+def find(b, t) -> int:
+    k = np.int64(pd.Timestamp(t).value)
+    i = int(np.searchsorted(b.ix, k))
+    return i if i < len(b.ix) and b.ix[i] == k else -1
+
+
+def commission_pips(pair: str, entry: float) -> float:
+    return COMMISSION_USD_PER_LOT_RT * (entry if pair in QUOTE_JPY else 1.0) / LOT_UNITS / PIP_SIZE[pair]
+
+
+def simulate(b, t0, t1, d: int, stop, pair: str, spread_pts: float):
+    """One trade from the open of bar t0 to the open of bar t1.  Returns (record | None, drop reason | None)."""
+    if t0.date() != t1.date():
+        return None, "crosses_server_midnight"
+    i0, i1 = find(b, t0), find(b, t1)
+    if i0 < 0 or i1 < 0 or i1 <= i0:
+        return None, "missing_bar"
+    entry, exit_px, why = float(b.O[i0]), float(b.O[i1]), "time"
+    if stop:
+        sp = entry - d * stop
+        hit = (b.L[i0:i1] <= sp) if d > 0 else (b.H[i0:i1] >= sp)
+        if hit.any():
+            j = i0 + int(np.argmax(hit))
+            exit_px = min(sp, float(b.O[j])) if d > 0 else max(sp, float(b.O[j]))
+            why = "stop"
+    pip = PIP_SIZE[pair]
+    gross = d * (exit_px - entry) / pip
+    cost = spread_pts * POINT_SIZE[pair] / pip + commission_pips(pair, entry)
+    return {"entry": entry, "exit": exit_px, "gross": gross, "cost": cost, "reason": why, "t0": t0}, None
+
+
+# ---- events -------------------------------------------------------------------------------------------------------------------------------------
+def ts(date, hh, mm=0):
+    return pd.Timestamp(dt.datetime(date.year, date.month, date.day, hh, mm))
+
+
+def events_a(rule: str, days: list) -> list:
+    out = []
+    for D in days:
+        e_utc = ts(D - dt.timedelta(days=1), 23) if rule == "A1" else ts(D, 1)
+        x_utc = ts(D, 1) if rule == "A1" else ts(D, 1, 30)
+        out.append({"date": D, "pair": "USDJPY", "t0": utc_to_server(e_utc), "t1": utc_to_server(x_utc), "d": DIR[rule], "leg": rule})
+    return out
+
+
+def london_days(first: str, last: str, skip_month_end: bool = False, skip_year_end: bool = False) -> list:
+    a, z = dt.date.fromisoformat(first), dt.date.fromisoformat(last)
+    me = CAL.london_month_end_days(a, z) if skip_month_end else set()
+    out, d = [], a
+    while d <= z:
+        if CAL.is_london_business_day(d) and d not in me and not (skip_year_end and CAL.in_year_end_skip(d)):
+            out.append(d)
+        d += dt.timedelta(days=1)
+    return out
+
+
+def events_b(rule: str, days: list) -> list:
+    h0, h1 = (7, 13) if rule == "B_short" else (13, 21)
+    return [{"date": D, "pair": "EURUSD", "t0": london_to_server(ts(D, h0)), "t1": london_to_server(ts(D, h1)), "d": DIR[rule], "leg": rule} for D in days]
+
+
+def events_c(days: list, h1_version: bool = False) -> list:
+    out = []
+    for D in days:
+        for pair in ("EURUSD", "GBPUSD"):
+            out.append({"date": D, "pair": pair, "t0": london_to_server(ts(D, 15)), "t1": london_to_server(ts(D, 16)), "d": -1, "leg": "C1"})
+            out.append({"date": D, "pair": pair, "t0": london_to_server(ts(D, 16)), "t1": london_to_server(ts(D, 17, 0 if h1_version else 30)), "d": +1, "leg": "C2"})
+    return out
+
+
+def run_events(events: list, bars_by_pair: dict, spread_pts: dict, stop, mult_cost: float = 1.0, shift=None):
+    """-> (DataFrame of trades, drop counter).  `shift` moves entry and exit of every event by a Timedelta (the same shift for both legs of C)."""
+    rows, drops = [], {}
+    for e in events:
+        t0, t1 = e["t0"], e["t1"]
+        if shift is not None:
+            t0, t1 = t0 + shift, t1 + shift
+        r, why = simulate(bars_by_pair[e["pair"]], t0, t1, e["d"], stop, e["pair"], spread_pts[e["pair"]])
+        if r is None:
+            drops[why] = drops.get(why, 0) + 1
+            continue
+        r.update({"date": e["date"], "pair": e["pair"], "leg": e["leg"]})
+        rows.append(r)
+    df = pd.DataFrame(rows)
+    if len(df):
+        df["net"] = df["gross"] - mult_cost * df["cost"]
+    return df, drops
+
+
+# ---- statistics ----------------------------------------------------------------------------------------------------------------------------------
+def week_keys(dates) -> np.ndarray:
+    return np.array([f"{d.isocalendar()[0]}-{d.isocalendar()[1]:02d}" for d in dates])
+
+
+def boot_mean(x: np.ndarray, weeks: np.ndarray, draws: int = BOOT_DRAWS, seed: int = BOOT_SEED) -> dict:
+    """One-sided recentred weekly-block bootstrap for mean > 0."""
+    u, inv = np.unique(weeks, return_inverse=True)
+    s, c = np.bincount(inv, weights=x), np.bincount(inv).astype(float)
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, len(u), size=(draws, len(u)))
+    m = s[idx].sum(1) / c[idx].sum(1)
+    mh = float(x.mean())
+    return {"mean": mh, "p": float((m - mh >= mh).mean()), "se": float(m.std(ddof=1)), "mde": float((1.6448536 + 0.8416212) * m.std(ddof=1)), "weeks": int(len(u))}
+
+
+def holm(p: dict) -> dict:
+    items = sorted(p.items(), key=lambda kv: kv[1])
+    m, out, run = len(items), {}, 0.0
+    for i, (k, v) in enumerate(items):
+        run = max(run, min(1.0, (m - i) * v))
+        out[k] = run
+    return out
+
+
+def halves(df: pd.DataFrame) -> tuple:
+    d = df.sort_values(["date", "t0"]).reset_index(drop=True)
+    k = math.ceil(len(d) / 2)
+    return d.iloc[:k], d.iloc[k:]
+
+
+def shift_grid(events: list, step_min: int, last_label_ok_min: int = None) -> list:
+    """Allowed non-zero shifts (minutes): the window, first entry to last exit, stays inside ONE server day [00:00, 24:00): last exit label <= 24:00 - step."""
+    first = min(e["t0"].hour * 60 + e["t0"].minute for e in events)
+    last = max(e["t1"].hour * 60 + e["t1"].minute for e in events)
+    lo, hi = -(first // step_min), (24 * 60 - step_min - last) // step_min
+    return [k * step_min for k in range(lo, hi + 1) if k != 0]
+
+
+def p95(x) -> float:
+    return float(np.percentile(np.asarray(x, float), 95))
+
+
+# ---- clock checks ----------------------------------------------------------------------------------------------------------------------------------
+def load_ecb() -> pd.DataFrame:
+    e = pd.read_csv(ECB_CSV, usecols=["Date", "USD", "JPY"]).dropna()
+    e["date"] = pd.to_datetime(e["Date"]).dt.date
+    e["usd"], e["jpy"] = e["USD"].astype(float), e["JPY"].astype(float)
+    return e[["date", "usd", "jpy"]]
+
+
+def ecb_instant_server(d: dt.date) -> pd.Timestamp:
+    t = pd.Timestamp(dt.datetime(d.year, d.month, d.day, 14, 15)).tz_localize(BER).tz_convert("UTC").tz_localize(None)
+    return utc_to_server(t)
+
+
+def ecb_hit(b, e: pd.DataFrame, freq: str, rate_col, tol: float, shift_h: int = 0) -> tuple:
+    hits = []
+    for d, r in zip(e["date"], rate_col):
+        t = ecb_instant_server(d).floor(freq) + pd.Timedelta(hours=shift_h)
+        i = find(b, t)
+        if i >= 0:
+            hits.append(b.L[i] - tol <= r <= b.H[i] + tol)
+    return (float(np.mean(hits)) if hits else float("nan")), len(hits)
+
+
+def clock_check(b, e: pd.DataFrame, freq: str, rate_col, tol: float, min_hit: float) -> dict:
+    h0, n = ecb_hit(b, e, freq, rate_col, tol, 0)
+    hm, _ = ecb_hit(b, e, freq, rate_col, tol, -1)
+    hp, _ = ecb_hit(b, e, freq, rate_col, tol, +1)
+    return {"n": n, "hit": h0, "hit_m1h": hm, "hit_p1h": hp, "pass": bool(n > 0 and h0 >= min_hit and h0 - hm >= ECB_SHIFT_MIN_GAP and h0 - hp >= ECB_SHIFT_MIN_GAP)}
+
+
+def yearly_checks(b, e: pd.DataFrame, freq: str, first_year: int, last_year: int) -> dict:
+    """Per calendar year; a year with fewer than ECB_MIN_DAYS usable ECB days is pooled with the previous year."""
+    out, carry = {}, None
+    for y in range(first_year, last_year + 1):
+        sub = e[[d.year == y for d in e["date"]]]
+        if carry is not None:
+            sub = pd.concat([carry, sub])
+        r = clock_check(b, sub, freq, sub["usd"], ECB_TOL, ECB_MIN_HIT)
+        if r["n"] < ECB_MIN_DAYS and y < last_year:
+            carry = sub
+            continue
+        out[y] = r
+        carry = None
+    return out
+
+
+# ---- F1 spread samples -------------------------------------------------------------------------------------------------------------------------------
+def f1_usdjpy_spread() -> dict:
+    """Mean of the F1 dry-run SPREAD_SAMPLE USDJPY spread (points) over the samples inside 23:00-01:30 UTC (see the block)."""
+    rows = []
+    if not os.path.exists(F1_LOG):
+        return {"mean": float("nan"), "n": 0, "rows": rows}
+    for line in open(F1_LOG, encoding="utf-8"):
+        r = json.loads(line)
+        if r.get("kind") != "SPREAD_SAMPLE":
+            continue
+        p = r["payload"]
+        if p.get("symbol") != "USDJPY" or not str(p.get("label", "")).startswith("SPREAD_H0") or p.get("market_closed") or p.get("tick_valid") is False:
+            continue
+        srv = pd.Timestamp(p["server_time"])
+        if str(srv.date()) in HOLIDAY_DATES_F1:
+            continue
+        try:
+            utc = (srv - SERVER_PLUS).tz_localize(LON, ambiguous="NaT", nonexistent="NaT").tz_convert("UTC").tz_localize(None)
+        except Exception:
+            continue
+        if pd.isna(utc):
+            continue
+        tod = utc.hour * 60 + utc.minute
+        if not (tod >= 23 * 60 or tod <= 90):
+            continue
+        v = p["win_mean_all"] if p.get("win_mean_all") is not None else p["spread_points"]
+        rows.append({"label": p["label"], "server_time": str(srv), "utc": str(utc), "spread_points": float(v), "legacy": p.get("win_mean_all") is None})
+    return {"mean": float(np.mean([r["spread_points"] for r in rows])) if rows else float("nan"), "n": len(rows), "rows": rows}
