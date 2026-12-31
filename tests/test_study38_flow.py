@@ -40,11 +40,14 @@ class TestFreeze:
 
     def test_twenty_registry_rows(self):
         raw = open(os.path.join(REPO, "results", "gate_registry.csv"), "rb").read().decode("utf-8")
-        rows = [ln for ln in raw.split("\r\n") if ln.startswith('"Study 38')]
+        rows = [ln for ln in raw.split("\r\n") if ln.startswith('"Study 38') and not ln.startswith('"Study 38 holdout')]
         assert len(rows) == 20 == m.GATES_COUNTED_IN_TALLY
         for h in m.HYPOTHESES:
             for g in m.GATES:
                 assert sum(1 for r in rows if f" {h} {g} (" in r) == 1, (h, g)
+
+    def test_amendment_1_is_recorded_outside_the_block(self):
+        assert len(m.AMENDMENTS) == 1 and "post-result" in m.AMENDMENTS[0][1] and "pooled" in m.AMENDMENTS[0][1]
 
     def test_data_pins_match_files_if_present(self):
         d = os.environ.get("AI_FOREX_SHARING_DIR", m.SHARING_DIR)

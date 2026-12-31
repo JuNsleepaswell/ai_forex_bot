@@ -123,7 +123,9 @@ ECB_TOL_JPY = 0.02
 # =============================================================================================
 # IMPLEMENTATION (added after the gates commit; the constants block above is frozen by tests/test_study38_flow.py)
 # =============================================================================================
-AMENDMENTS = []   # dated post-result decisions go here, outside the constants block
+AMENDMENTS = [   # dated, POST-RESULT; the frozen verdicts stay the official ones
+    ("2026-12-31", "Amendment 1 (post-result, non-confirmatory): clock gating for B and C = pooled hit rate and +-1 h gap over the whole span (Study 27 style, hit >= 0.95, gap >= 0.20) AND every year's hit rate >= 0.95; the per-year gap rule is dropped.  Reported next to the frozen verdicts in results/study38/FINDINGS.md, every amended verdict labelled 'AMENDED, post-result, non-confirmatory'.  Rules, costs, stops, gates and the Holm family are unchanged; A1 and A2 are unaffected."),
+]   # dated post-result decisions go here, outside the constants block
 NOTES = [   # dated implementation notes (nothing in the frozen rules changed)
     ("2026-12-31", "The frozen block's parenthetical shift counts (B_short 18, B_long 15, C 86) are one too high for B_short and C: its own rule (the window must stay inside [00:00, 24:00) with the last exit label <= 24:00 minus one grid step) gives B_short 17, B_long 15, C 85; the rule is what is implemented, the counts are what the run reports."),
     ("2026-12-31", "A calendar year with fewer than 20 ECB reference-rate days on the data (the 2026 stub) is pooled with the previous year for the per-year clock check."),

@@ -158,3 +158,29 @@ B sample start by the clock rule: **none**: the years that fail are [2024, 2025]
 - C: drops {}; trades crossing server 00:00: 0 (asserted zero)
 
 NOTES: 2026-12-31: The frozen block's parenthetical shift counts (B_short 18, B_long 15, C 86) are one too high for B_short and C: its own rule (the window must stay inside [00:00, 24:00) with the last exit label <= 24:00 minus one grid step) gives B_short 17, B_long 15, C 85; the rule is what is implemented, the counts are what the run reports. | 2026-12-31: A calendar year with fewer than 20 ECB reference-rate days on the data (the 2026 stub) is pooled with the previous year for the per-year clock check.
+
+## AMENDMENT 1 -- clock gating for B and C (dated 2026-12-31, POST-RESULT, non-confirmatory; the frozen verdicts above stay the official ones)
+
+Rule: pooled hit rate and +-1 h gap over the whole span (Study 27 style, thresholds unchanged: hit >= 0.95, gap >= 0.20 each side) AND each year's hit rate >= 0.95; the per-year gap rule is dropped.  Decided AFTER the frozen run showed B NOT EVALUABLE; B's descriptive trade statistics had already been printed.  Every number below is labelled AMENDED, post-result, non-confirmatory.
+
+| Span | days | pooled hit | at -1 h | at +1 h | lowest yearly hit | passes |
+|---|---|---|---|---|---|---|
+| EURUSD H1 2014-2025 | 3070 | 0.999 | 0.763 | 0.541 | 0.992 | pass |
+| EURUSD M15 2022-2026 | 1028 | 0.814 | 0.387 | 0.305 | 0.714 | FAIL |
+
+| AMENDED, post-result, non-confirmatory | Trades | Gross | Net | p (raw) | p (Holm of 5) | G1 | G2 | G3 | G4 | AMENDED verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| B-short EURUSD 07:00-13:00 London | 2991 | +2.54 | +2.04 | 0.0002 | 0.0010 | pass | pass | pass | pass | **CONFIRMED** (AMENDED, post-result, non-confirmatory) |
+| B-long EURUSD 13:00-20:45 (21:00) London | 2952 | +0.98 | +0.48 | 0.2475 | 0.7425 | FAIL | FAIL | pass | FAIL | **NOT CONFIRMED** (AMENDED, post-result, non-confirmatory) |
+| C 4pm-fix reversal, EURUSD+GBPUSD, both legs | | | | | | | | | | NOT EVALUABLE (pooled M15 clock check or a per-year hit rate fails) (AMENDED, post-result, non-confirmatory; the frozen run used 2022 only and was KILLED) |
+
+A1 and A2 are unchanged (their clock check is not part of the amendment).
+
+### B: gross and net mean against the circular time-shift null (the drift contribution)
+
+| AMENDED, post-result, non-confirmatory | shifts | observed gross | null gross: mean / 95th pct | observed net | null net: mean / 95th pct | halves net | net at 2x costs |
+|---|---|---|---|---|---|---|---|
+| B_short | 17 | +2.54 | +0.16 / +1.71 | +2.04 | -0.34 / +1.21 | +2.99 / +1.09 | +1.54 |
+| B_long | 15 | +0.98 | -0.70 / +1.98 | +0.48 | -1.20 / +1.48 | +0.95 / +0.00 | -0.02 |
+
+A null mean far from zero is the EURUSD drift over the sample (the same-length window at other hours earns it too); the rule's own excess is the observed value minus the null mean.

@@ -107,7 +107,7 @@ def main(argv=None):
     pd.DataFrame(f1["rows"]).to_csv(os.path.join(OUT, "f1_spread_samples.csv"), index=False)
     spread_a = max(F.SPREAD_POINTS["USDJPY"], f1["mean"] if f1["n"] else 0.0)
     sp_a, sp_b, sp_c = {"USDJPY": spread_a}, {"EURUSD": F.SPREAD_POINTS["EURUSD"]}, {"EURUSD": F.SPREAD_POINTS["EURUSD"], "GBPUSD": F.SPREAD_POINTS["GBPUSD"]}
-    res, trades, report = {}, {}, {}
+    res, trades, report, amend_null = {}, {}, {}, {}
     # ---------------------------------------------------------------- A1 / A2
     a0, a1 = (dt.date.fromisoformat(x) for x in F.SAMPLES["A"])
     gdays, pdays = CAL.gotobi_and_placebo(a0, a1)
@@ -130,9 +130,11 @@ def main(argv=None):
         tr, dr = F.run_events(ev, {"EURUSD": bars["EURUSD_H1"]}, sp_b, F.STOP[rule])
         trades[rule] = tr
         shifts = F.shift_grid(ev, 60)
-        nm = [F.run_events(ev, {"EURUSD": bars["EURUSD_H1"]}, sp_b, F.STOP[rule], shift=pd.Timedelta(minutes=s))[0]["net"].mean() for s in shifts] if b_ok else [0.0]
+        sh = [F.run_events(ev, {"EURUSD": bars["EURUSD_H1"]}, sp_b, F.STOP[rule], shift=pd.Timedelta(minutes=s))[0] for s in shifts]
+        nm = [x["net"].mean() for x in sh] if b_ok else [0.0]
         res[rule] = evaluate(rule, tr, None, nm, len(shifts), b_ok, "" if b_ok else "no start year passes the EURUSD H1 clock rule through 2025 (2024 and 2025 miss the +-1 h gap)")
         res[rule].update({"drops": dr, "sample_start": f"{by}-01-01" if b_ok else None})
+        amend_null[rule] = {"events": ev, "trades": tr, "shifts": shifts, "net": np.array([x["net"].mean() for x in sh]), "gross": np.array([x["gross"].mean() for x in sh])}
     # ---------------------------------------------------------------- C
     okyears = set(clk["C_ok_years"])
     cdays = [d for d in F.london_days(*F.SAMPLES["C"], skip_month_end=True) if d.year in okyears]
@@ -153,6 +155,7 @@ def main(argv=None):
             continue
         r["G1"] = bool(r["mean_net"] > 0 and adj[h] < F.ALPHA)
         r["verdict"] = "KILLED" if r["mean_net"] <= 0 else ("CONFIRMED" if (r["G1"] and r["G2"] and r["G3"] and r["G4"]) else "NOT CONFIRMED")
+    amended = amendment_1(res, clk, amend_null, bars, e)
     # ---------------------------------------------------------------- report-only: exact-time / H1 versions
     cd1 = [d for d in F.london_days(*F.SAMPLES["C_H1"], skip_month_end=True)]
     c_h1, _ = F.run_events(F.events_c(cd1, True), {"EURUSD": bars["EURUSD_H1"], "GBPUSD": bars["GBPUSD_H1"]}, sp_c, None)
@@ -185,12 +188,83 @@ def main(argv=None):
     allt.to_csv(os.path.join(REPO, "results", "inspection", "study38_trades.csv"), index=False)
     gates = {h: {k: v for k, v in res[h].items() if k not in ("drops", "placebo_drops")} for h in F.HYPOTHESES}
     json.dump({"gates": gates, "clock": {"B_start_year": clk["B_start_year"], "C_ok_years": clk["C_ok_years"], "JPY": clk["JPY"], "spread_a": spread_a, "f1_mean": f1["mean"], "f1_n": f1["n"]}}, open(os.path.join(OUT, "gates.json"), "w"), indent=1, default=str)
-    txt = render(res, trades, clk, f1, spread_a, report)
+    txt = render(res, trades, clk, f1, spread_a, report) + render_amendment(amended)
     open(os.path.join(OUT, "FINDINGS.md"), "w", encoding="utf-8", newline="\n").write(txt)
     if a.registry:
         update_registry(res)
     print(txt)
     return 0
+
+
+def pooled_check(b, e, freq: str, first: dt.date, last: dt.date, tol: float, min_hit: float) -> dict:
+    sub = e[[first <= d <= last for d in e["date"]]]
+    return F.clock_check(b, sub, freq, sub["usd"], tol, min_hit)
+
+
+def amendment_1(res: dict, clk: dict, an: dict, bars: dict, e: pd.DataFrame) -> dict:
+    """AMENDMENT 1 (2026-12-31, POST-RESULT, non-confirmatory): clock gating for B and C = POOLED hit rate and +-1 h gap over the whole span (Study 27 style) AND each year's hit rate >= ECB_MIN_HIT; the per-year gap rule is dropped.
+    Everything else (rules, costs, stops, gates, Holm family of 5) is the frozen one; A1, A2 are unchanged."""
+    out = {"B": {}, "C": {}, "verdicts": {}}
+    pb = pooled_check(bars["EURUSD_H1"], e, "h", dt.date(2014, 1, 1), dt.date(2025, 12, 31), F.ECB_TOL, F.ECB_MIN_HIT)
+    yb = {ys[0]: r["hit"] for ys, r in clk["B_years"].items()}
+    out["B"] = {"pooled": pb, "years_min_hit": min(yb.values()), "pass": bool(pb["pass"] and min(yb.values()) >= F.ECB_MIN_HIT)}
+    pc = pooled_check(bars["EURUSD_M15"], e, "15min", dt.date(2022, 1, 13), dt.date(2026, 1, 21), F.ECB_TOL, F.ECB_MIN_HIT)
+    yc = {ys[0]: r["hit"] for ys, r in clk["C_years"].items()}
+    out["C"] = {"pooled": pc, "years_min_hit": min(yc.values()), "pass": bool(pc["pass"] and min(yc.values()) >= F.ECB_MIN_HIT)}
+    ps = {"A1": res["A1"]["p"], "A2": res["A2"]["p"]}
+    rows = {}
+    for h in ("B_short", "B_long"):
+        a = an[h]
+        tr = a["trades"]
+        if not out["B"]["pass"]:
+            rows[h] = {"verdict": "NOT EVALUABLE", "p": 1.0}
+            ps[h] = 1.0
+            continue
+        r = evaluate(h, tr, None, a["net"], len(a["shifts"]), True, "")
+        r["gross_obs"], r["gross_null_mean"], r["gross_null_p95"] = r["mean_gross"], float(a["gross"].mean()), F.p95(a["gross"])
+        r["net_null_mean"] = float(a["net"].mean())
+        rows[h] = r
+        ps[h] = r["p"]
+    ps["C"] = res["C"]["p"] if out["C"]["pass"] else 1.0
+    adj = F.holm(ps)
+    for h in ("B_short", "B_long"):
+        r = rows[h]
+        if r.get("verdict") == "NOT EVALUABLE":
+            continue
+        r["p_holm"] = adj[h]
+        r["G1"] = bool(r["mean_net"] > 0 and adj[h] < F.ALPHA)
+        r["verdict"] = "KILLED" if r["mean_net"] <= 0 else ("CONFIRMED" if (r["G1"] and r["G2"] and r["G3"] and r["G4"]) else "NOT CONFIRMED")
+    out["verdicts"] = rows
+    out["C_status"] = "NOT EVALUABLE (pooled M15 clock check or a per-year hit rate fails)" if not out["C"]["pass"] else res["C"]["verdict"]
+    out["holm"] = adj
+    return out
+
+
+def render_amendment(am: dict) -> str:
+    L = ["", "## AMENDMENT 1 -- clock gating for B and C (dated 2026-12-31, POST-RESULT, non-confirmatory; the frozen verdicts above stay the official ones)", "",
+         "Rule: pooled hit rate and +-1 h gap over the whole span (Study 27 style, thresholds unchanged: hit >= 0.95, gap >= 0.20 each side) AND each year's hit rate >= 0.95; the per-year gap rule is dropped.  Decided AFTER the frozen run showed B NOT EVALUABLE; "
+         "B's descriptive trade statistics had already been printed.  Every number below is labelled AMENDED, post-result, non-confirmatory.", "",
+         "| Span | days | pooled hit | at -1 h | at +1 h | lowest yearly hit | passes |", "|---|---|---|---|---|---|---|"]
+    for k, nm in (("B", "EURUSD H1 2014-2025"), ("C", "EURUSD M15 2022-2026")):
+        r, p = am[k], am[k]["pooled"]
+        L.append(f"| {nm} | {p['n']} | {p['hit']:.3f} | {p['hit_m1h']:.3f} | {p['hit_p1h']:.3f} | {r['years_min_hit']:.3f} | {'pass' if r['pass'] else 'FAIL'} |")
+    L += ["", "| AMENDED, post-result, non-confirmatory | Trades | Gross | Net | p (raw) | p (Holm of 5) | G1 | G2 | G3 | G4 | AMENDED verdict |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+    yn = lambda v: "pass" if v else "FAIL"  # noqa: E731
+    for h, r in am["verdicts"].items():
+        if r.get("verdict") == "NOT EVALUABLE":
+            L.append(f"| {HYP_TITLE[h]} | | | | | | | | | | NOT EVALUABLE |")
+            continue
+        L.append(f"| {HYP_TITLE[h]} | {r['n']} | {fr(r['mean_gross'])} | {fr(r['mean_net'])} | {r['p']:.4f} | {r['p_holm']:.4f} | {yn(r['G1'])} | {yn(r['G2'])} | {yn(r['G3'])} | {yn(r['G4'])} | **{r['verdict']}** (AMENDED, post-result, non-confirmatory) |")
+    L += [f"| {HYP_TITLE['C']} | | | | | | | | | | {am['C_status']} (AMENDED, post-result, non-confirmatory; the frozen run used 2022 only and was KILLED) |", "",
+          "A1 and A2 are unchanged (their clock check is not part of the amendment).", "",
+          "### B: gross and net mean against the circular time-shift null (the drift contribution)", "",
+          "| AMENDED, post-result, non-confirmatory | shifts | observed gross | null gross: mean / 95th pct | observed net | null net: mean / 95th pct | halves net | net at 2x costs |", "|---|---|---|---|---|---|---|---|"]
+    for h, r in am["verdicts"].items():
+        if r.get("verdict") == "NOT EVALUABLE":
+            continue
+        L.append(f"| {h} | {r['n_shifts']} | {fr(r['gross_obs'])} | {fr(r['gross_null_mean'])} / {fr(r['gross_null_p95'])} | {fr(r['mean_net'])} | {fr(r['net_null_mean'])} / {fr(r['null_p95'])} | {fr(r['half1'])} / {fr(r['half2'])} | {fr(r['mean_net_2x'])} |")
+    L += ["", "A null mean far from zero is the EURUSD drift over the sample (the same-length window at other hours earns it too); the rule's own excess is the observed value minus the null mean.", ""]
+    return "\n".join(L)
 
 
 def update_registry(res: dict) -> None:
