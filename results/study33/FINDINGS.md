@@ -171,3 +171,7 @@ USDJPY 2010-01-04 2026-12-14  4401                20          0
 AUDUSD 2010-01-04 2026-12-14  4404                17          1
 USDCAD 2010-01-04 2026-12-14  4403                18          0
 XAUUSD 2010-01-04 2026-12-14  4369                52          0
+
+## Note (appended, outside the generated report; no result above changed)
+
+Bias audit 2026-12-31: same-bar ambiguity zero; Bug #31 D1 correction +0.004R DEV, HOLDOUT unchanged; swap sensitivity pending real Fusion swaps (>=90 days). See results/s1_bias_audit/REPORT.md.
